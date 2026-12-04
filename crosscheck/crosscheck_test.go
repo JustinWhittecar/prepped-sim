@@ -80,3 +80,14 @@ func TestMissingItemOutsideTopKIsEstimatedAndPasses(t *testing.T) {
 		t.Fatalf("estimated = %v, want [226815]", rep.Estimated)
 	}
 }
+
+func TestMissingItemInTopKFailsTheRun(t *testing.T) {
+	rep := crosscheck.Run([]crosscheck.Candidate{feralheart(5)}, load(t, capeDB), 5)
+
+	if rep.OK() {
+		t.Fatal("a missing item ranked 5th with K=5 must fail the run")
+	}
+	if len(rep.Missing) != 1 || rep.Missing[0] != 226815 || len(rep.Estimated) != 0 {
+		t.Fatalf("missing = %v, estimated = %v; want missing [226815], none estimated", rep.Missing, rep.Estimated)
+	}
+}

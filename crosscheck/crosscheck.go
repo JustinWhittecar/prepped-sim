@@ -31,10 +31,11 @@ type Mismatch struct {
 
 type Report struct {
 	Mismatches []Mismatch
+	Missing    []int // missing upstream and in its slot's top K by weights: fails the run
 	Estimated  []int // missing upstream but outside its slot's top K: ranked by weights, not simmed
 }
 
-func (r Report) OK() bool { return len(r.Mismatches) == 0 }
+func (r Report) OK() bool { return len(r.Mismatches) == 0 && len(r.Missing) == 0 }
 
 // statNames is upstream's proto Stat enum (proto/common.proto at v1.0.25), in index order.
 // Replaced by the generated proto.Stat_value once prepped-sim imports the engine.
@@ -92,7 +93,11 @@ func Run(cands []Candidate, up Upstream, topK int) Report {
 	var rep Report
 	for _, c := range cands {
 		if _, ok := up[c.ID]; !ok {
-			rep.Estimated = append(rep.Estimated, c.ID)
+			if c.WeightRank <= topK {
+				rep.Missing = append(rep.Missing, c.ID)
+			} else {
+				rep.Estimated = append(rep.Estimated, c.ID)
+			}
 			continue
 		}
 		prepped := map[int]float64{}
