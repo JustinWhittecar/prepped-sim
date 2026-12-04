@@ -1,0 +1,48 @@
+// Package profile builds the reference profile's sim request (spec §4): the shared fight, raid and buffs every
+// ranking is made against, with one gear set worn.
+package profile
+
+import (
+	"fmt"
+
+	"github.com/JustinWhittecar/prepped-sim/search"
+	"github.com/wowsims/forever/sim/core"
+	"github.com/wowsims/forever/sim/core/proto"
+	googleProto "google.golang.org/protobuf/proto"
+)
+
+// slots: search.Set positions -> upstream's equipment slots.
+var slots = map[string]proto.ItemSlot{
+	"head": proto.ItemSlot_ItemSlotHead, "neck": proto.ItemSlot_ItemSlotNeck, "shoulder": proto.ItemSlot_ItemSlotShoulder,
+	"back": proto.ItemSlot_ItemSlotBack, "chest": proto.ItemSlot_ItemSlotChest, "wrist": proto.ItemSlot_ItemSlotWrist,
+	"hands": proto.ItemSlot_ItemSlotHands, "waist": proto.ItemSlot_ItemSlotWaist, "legs": proto.ItemSlot_ItemSlotLegs,
+	"feet": proto.ItemSlot_ItemSlotFeet, "finger 1": proto.ItemSlot_ItemSlotFinger1, "finger 2": proto.ItemSlot_ItemSlotFinger2,
+	"trinket 1": proto.ItemSlot_ItemSlotTrinket1, "trinket 2": proto.ItemSlot_ItemSlotTrinket2,
+	"main hand": proto.ItemSlot_ItemSlotMainHand, "off hand": proto.ItemSlot_ItemSlotOffHand, "ranged": proto.ItemSlot_ItemSlotRanged,
+}
+
+// Build: the request for player (the spec map's template: class, race, talents, rotation, consumables) wearing set,
+// at a fixed seed. Single target: one level-63 raid boss, 5 min ± 20%.
+func Build(player *proto.Player, set search.Set, seed int64) (*proto.RaidSimRequest, error) {
+	p := googleProto.Clone(player).(*proto.Player)
+	gear := &proto.EquipmentSpec{Items: make([]*proto.ItemSpec, len(slots))}
+	for i := range gear.Items {
+		gear.Items[i] = &proto.ItemSpec{}
+	}
+	for pos, id := range set {
+		slot, ok := slots[pos]
+		if !ok {
+			return nil, fmt.Errorf("no equipment slot for %q", pos)
+		}
+		gear.Items[slot].Id = int32(id)
+	}
+	p.Equipment = gear
+	return &proto.RaidSimRequest{
+		Raid: &proto.Raid{Parties: []*proto.Party{{Players: []*proto.Player{p}}}},
+		Encounter: &proto.Encounter{
+			Duration: 300, DurationVariation: 60, ExecuteProportion_20: 0.2, ExecuteProportion_35: 0.35,
+			Targets: []*proto.Target{core.FreshDefaultTargetConfig()},
+		},
+		SimOptions: &proto.SimOptions{RandomSeed: seed},
+	}, nil
+}
