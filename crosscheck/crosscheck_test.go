@@ -125,3 +125,13 @@ func TestArmorComparesAsTheTotalOfArmorAndBonusArmor(t *testing.T) {
 		t.Fatalf("mismatches = %+v, want [%+v]", rep.Mismatches, want)
 	}
 }
+
+func TestHealingPowerIsNotCompared(t *testing.T) {
+	// Prepped's one spell power number can't say whether the item heals too; upstream has 7 of each.
+	ring := crosscheck.Candidate{ID: 862, Name: "Runed Ring", Slot: "finger", WeightRank: 1,
+		Stats: map[string]float64{"StatSpellDamage": 7}}
+
+	if rep := crosscheck.Run([]crosscheck.Candidate{ring}, load(t, sharedDB), 5); !rep.OK() {
+		t.Fatalf("upstream's healing power must not fail the run: %+v", rep.Mismatches)
+	}
+}

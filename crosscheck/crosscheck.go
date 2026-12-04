@@ -69,6 +69,9 @@ var notCompared = map[string]bool{
 	"StatSpellPiercing": true, "StatHasteRating": true, "StatExpertiseRating": true, "StatPhysicalDamage": true, "StatHP5": true,
 	"StatArcaneResistance": true, "StatFireResistance": true, "StatFrostResistance": true, "StatNatureResistance": true,
 	"StatShadowResistance": true,
+	// SimGear folds "spell damage" and "spell damage and healing" into one SpellPower, so upstream's healing
+	// power can't be predicted from it.
+	"StatHealingPower": true,
 }
 
 // comparable is an upstream item's stats as Prepped expresses them: Prepped's armor is one number, upstream
