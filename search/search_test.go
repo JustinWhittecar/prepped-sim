@@ -235,3 +235,48 @@ func TestRingRowsReplaceWhicheverWornRingCostsLeast(t *testing.T) {
 		}
 	}
 }
+
+func rowsEqual(t *testing.T, name string, got, want []search.Row) {
+	t.Helper()
+	if len(got) != len(want) {
+		t.Fatalf("%s rows = %+v, want %+v", name, got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("%s rows = %+v, want %+v", name, got, want)
+		}
+	}
+}
+
+func TestMainHandRowsCompareWholeWeaponSetups(t *testing.T) {
+	// Best: 402 + 501 = 105 (beats two-hander 401 = 100 by 5). Main hand rows: 401 alone = -5; 403 with its best
+	// off hand 501 = 90, -15. Off hand rows beside main hand 402: 502 = 95, -10.
+	cands := []search.Candidate{
+		{ID: 401, Slot: "main hand", WeightRank: 1, TwoHand: true}, {ID: 402, Slot: "main hand", WeightRank: 2},
+		{ID: 403, Slot: "main hand", WeightRank: 3},
+		{ID: 501, Slot: "off hand", WeightRank: 1}, {ID: 502, Slot: "off hand", WeightRank: 2},
+	}
+	racer := fakeRacer{value: map[int]float64{401: 100, 402: 65, 403: 50, 501: 40, 502: 30}, pairedErr: 1}
+
+	out := search.Run(racer, cands, search.Options{K: 5, Rows: 15})
+
+	rowsEqual(t, "main hand", out.Rows["main hand"], []search.Row{
+		{ID: 402, Tie: true}, {ID: 401, Delta: -5, PairedErr: 1}, {ID: 403, Delta: -15, PairedErr: 1}})
+	rowsEqual(t, "off hand", out.Rows["off hand"], []search.Row{
+		{ID: 501, Tie: true}, {ID: 502, Delta: -10, PairedErr: 1}})
+}
+
+func TestNoOffHandRowsBesideATwoHander(t *testing.T) {
+	cands := []search.Candidate{
+		{ID: 401, Slot: "main hand", WeightRank: 1, TwoHand: true}, {ID: 402, Slot: "main hand", WeightRank: 2},
+		{ID: 501, Slot: "off hand", WeightRank: 1},
+	}
+	racer := fakeRacer{value: map[int]float64{401: 100, 402: 30, 501: 40}, pairedErr: 1}
+
+	out := search.Run(racer, cands, search.Options{K: 5, Rows: 15})
+
+	if rows, ok := out.Rows["off hand"]; ok {
+		t.Fatalf("off hand rows = %+v, want none (the best set wields a two-hander)", rows)
+	}
+	rowsEqual(t, "main hand", out.Rows["main hand"], []search.Row{{ID: 401, Tie: true}, {ID: 402, Delta: -30, PairedErr: 1}})
+}

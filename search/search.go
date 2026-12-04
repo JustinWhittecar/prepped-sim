@@ -107,45 +107,80 @@ func ranked(cands []Candidate) map[string][]Candidate {
 }
 
 // rows: each slot's top n by weights, raced in place against the best set, best first. What the best set wears
-// is 0; a ring or trinket replaces whichever worn one costs least.
+// is 0. A ring or trinket replaces whichever worn one costs least. A main hand row is a whole weapon setup (a
+// two-hander alone, a one-hander with its best off hand); off hand rows only beside a one-handed main hand.
 func rows(r Racer, best Set, bySlot map[string][]Candidate, n int) map[string][]Row {
-	out := map[string][]Row{}
-	for slot, list := range bySlot {
-		if slot == "main hand" || slot == "off hand" {
-			continue
-		}
+	top := func(slot string) []Candidate {
+		list := bySlot[slot]
 		if len(list) > n {
 			list = list[:n]
 		}
-		pos := positions(slot)
-		worn := map[int]bool{}
-		for _, p := range pos {
-			worn[best[p]] = true
-		}
-		var rs []Row
-		var challengers []Set
-		var owner []int // owner[i]: the index in rs that challenger i is for
-		for _, c := range list {
-			if worn[c.ID] {
-				rs = append(rs, Row{ID: c.ID, Tie: true})
-				continue
+		return list
+	}
+	out := map[string][]Row{}
+	for slot := range bySlot {
+		switch slot {
+		case "main hand":
+			offs := top("off hand")
+			out[slot] = rank(r, best, top(slot), []string{"main hand"}, func(c Candidate) []move {
+				if c.TwoHand || len(offs) == 0 {
+					return []move{{"main hand": c.ID, "off hand": 0}}
+				}
+				var ms []move
+				for _, o := range offs {
+					ms = append(ms, move{"main hand": c.ID, "off hand": o.ID})
+				}
+				return ms
+			})
+		case "off hand":
+			if _, ok := best["off hand"]; ok {
+				out[slot] = rank(r, best, top(slot), []string{"off hand"}, func(c Candidate) []move {
+					return []move{{"off hand": c.ID}}
+				})
 			}
-			rs = append(rs, Row{ID: c.ID, Delta: math.Inf(-1)})
-			for _, p := range pos {
-				challengers = append(challengers, apply(best, move{p: c.ID}))
-				owner = append(owner, len(rs)-1)
-			}
+		default:
+			pos := positions(slot)
+			out[slot] = rank(r, best, top(slot), pos, func(c Candidate) []move {
+				var ms []move
+				for _, p := range pos {
+					ms = append(ms, move{p: c.ID})
+				}
+				return ms
+			})
 		}
-		for i, res := range r.Race(best, challengers) {
-			if row := &rs[owner[i]]; res.Delta > row.Delta {
-				row.Delta, row.PairedErr = res.Delta, res.PairedErr
-				row.Tie = math.Abs(res.Delta) < TieSE*res.PairedErr
-			}
-		}
-		sort.SliceStable(rs, func(i, j int) bool { return rs[i].Delta > rs[j].Delta })
-		out[slot] = rs
 	}
 	return out
+}
+
+// rank: a row per candidate, best first. One the best set wears in `worn` positions is 0 and a tie; any other
+// takes the best of its moves against the best set.
+func rank(r Racer, best Set, list []Candidate, worn []string, movesFor func(Candidate) []move) []Row {
+	wearing := map[int]bool{}
+	for _, p := range worn {
+		wearing[best[p]] = true
+	}
+	var rs []Row
+	var challengers []Set
+	var owner []int // owner[i]: the row challenger i is for
+	for _, c := range list {
+		if wearing[c.ID] {
+			rs = append(rs, Row{ID: c.ID, Tie: true})
+			continue
+		}
+		rs = append(rs, Row{ID: c.ID, Delta: math.Inf(-1)})
+		for _, m := range movesFor(c) {
+			challengers = append(challengers, apply(best, m))
+			owner = append(owner, len(rs)-1)
+		}
+	}
+	for i, res := range r.Race(best, challengers) {
+		if row := &rs[owner[i]]; res.Delta > row.Delta {
+			row.Delta, row.PairedErr = res.Delta, res.PairedErr
+			row.Tie = math.Abs(res.Delta) < TieSE*res.PairedErr
+		}
+	}
+	sort.SliceStable(rs, func(i, j int) bool { return rs[i].Delta > rs[j].Delta })
+	return rs
 }
 
 // move: positions to fill together (item ID by position; 0 empties it).
