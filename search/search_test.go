@@ -101,3 +101,25 @@ func TestOnlyTheTopKByWeightsAreTried(t *testing.T) {
 		t.Fatalf("head = %d, want 101 (106 is outside the top 5)", best["head"])
 	}
 }
+
+func pair(s search.Set, a, b string) [2]int {
+	x, y := s[a], s[b]
+	if x > y {
+		x, y = y, x
+	}
+	return [2]int{x, y}
+}
+
+func TestRingsAreRacedAsAPair(t *testing.T) {
+	// Seed: the weights' top two, 301 + 302 = 70. The pair 301 + 303 = 75 wins by 5 > 3 SE.
+	cands := []search.Candidate{
+		{ID: 301, Slot: "finger", WeightRank: 1}, {ID: 302, Slot: "finger", WeightRank: 2}, {ID: 303, Slot: "finger", WeightRank: 3},
+	}
+	racer := fakeRacer{value: map[int]float64{301: 40, 302: 30, 303: 35}, pairedErr: 1}
+
+	best := search.Run(racer, cands, search.Options{K: 5})
+
+	if got := pair(best, "finger 1", "finger 2"); got != [2]int{301, 303} {
+		t.Fatalf("rings = %v (set %v), want 301 and 303", got, best)
+	}
+}
