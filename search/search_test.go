@@ -123,3 +123,33 @@ func TestRingsAreRacedAsAPair(t *testing.T) {
 		t.Fatalf("rings = %v (set %v), want 301 and 303", got, best)
 	}
 }
+
+func TestMainHandAndOffHandAreRacedAgainstATwoHanderAsOneMove(t *testing.T) {
+	// Seed: the weights' two-hander 401 = 100, no off hand. Swapping one hand at a time can't leave it: 402 alone
+	// is 65, and nothing goes in the off hand beside a two-hander. 402 + 501 = 105 wins by 5 > 3 SE.
+	cands := []search.Candidate{
+		{ID: 401, Slot: "main hand", WeightRank: 1, TwoHand: true}, {ID: 402, Slot: "main hand", WeightRank: 2},
+		{ID: 501, Slot: "off hand", WeightRank: 1},
+	}
+	racer := fakeRacer{value: map[int]float64{401: 100, 402: 65, 501: 40}, pairedErr: 1}
+
+	best := search.Run(racer, cands, search.Options{K: 5})
+
+	if best["main hand"] != 402 || best["off hand"] != 501 {
+		t.Fatalf("best = %v, want main hand 402 + off hand 501", best)
+	}
+}
+
+func TestATwoHanderLeavesTheOffHandEmpty(t *testing.T) {
+	cands := []search.Candidate{
+		{ID: 401, Slot: "main hand", WeightRank: 1, TwoHand: true}, {ID: 402, Slot: "main hand", WeightRank: 2},
+		{ID: 501, Slot: "off hand", WeightRank: 1},
+	}
+	racer := fakeRacer{value: map[int]float64{401: 100, 402: 30, 501: 40}, pairedErr: 1}
+
+	best := search.Run(racer, cands, search.Options{K: 5})
+
+	if off, ok := best["off hand"]; best["main hand"] != 401 || ok {
+		t.Fatalf("best = %v, want two-hander 401 and no off hand (got off hand %d)", best, off)
+	}
+}

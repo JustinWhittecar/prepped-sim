@@ -24,6 +24,7 @@ type Candidate struct {
 	Name       string
 	Slot       string
 	WeightRank int
+	TwoHand    bool // a two-hander: fills main hand and off hand
 }
 
 type Options struct {
@@ -47,40 +48,19 @@ func positions(slot string) []string {
 // slot's choices from its top K by weights in place (a ring or trinket pair as one choice), keep a swap only if
 // it wins outside the tie group, until a pass changes nothing.
 func Run(r Racer, cands []Candidate, opts Options) Set {
-	bySlot := map[string][]Candidate{}
-	for _, c := range cands {
-		bySlot[c.Slot] = append(bySlot[c.Slot], c)
-	}
-	var slots []string
-	choices := map[string][][]int{}
-	for slot, list := range bySlot {
-		sort.Slice(list, func(i, j int) bool { return list[i].WeightRank < list[j].WeightRank })
-		var top []int
-		for i, c := range list {
-			if i >= opts.K {
-				break
-			}
-			top = append(top, c.ID)
-		}
-		choices[slot] = combinations(top, len(positions(slot)))
-		slots = append(slots, slot)
-	}
-	sort.Strings(slots)
+	groups := groupsOf(cands, opts.K)
 
 	best := Set{}
-	for _, slot := range slots {
-		if len(choices[slot]) > 0 {
-			best = with(best, positions(slot), choices[slot][0])
-		}
+	for _, g := range groups {
+		best = with(best, g.pos, g.choices[0])
 	}
 	for changed := true; changed; {
 		changed = false
-		for _, slot := range slots {
-			pos := positions(slot)
+		for _, g := range groups {
 			var challengers []Set
-			for _, ids := range choices[slot] {
-				if !holds(best, pos, ids) {
-					challengers = append(challengers, with(best, pos, ids))
+			for _, ids := range g.choices {
+				if !holds(best, g.pos, ids) {
+					challengers = append(challengers, with(best, g.pos, ids))
 				}
 			}
 			if win, ok := winner(r.Race(best, challengers)); ok {
@@ -89,6 +69,66 @@ func Run(r Racer, cands []Candidate, opts Options) Set {
 		}
 	}
 	return best
+}
+
+// group: set positions that change together, and the choices for them (item IDs by position; 0 = empty).
+type group struct {
+	pos     []string
+	choices [][]int
+}
+
+// groupsOf: one group per export slot, with its top K by weights; the main and off hand are one group, so a
+// two-hander races a main hand + off hand pair. Choices keep weights' order, so the first is the seed.
+func groupsOf(cands []Candidate, k int) []group {
+	bySlot := map[string][]Candidate{}
+	for _, c := range cands {
+		bySlot[c.Slot] = append(bySlot[c.Slot], c)
+	}
+	top := map[string][]Candidate{}
+	var slots []string
+	for slot, list := range bySlot {
+		sort.Slice(list, func(i, j int) bool { return list[i].WeightRank < list[j].WeightRank })
+		if len(list) > k {
+			list = list[:k]
+		}
+		top[slot] = list
+		if slot != "main hand" && slot != "off hand" {
+			slots = append(slots, slot)
+		}
+	}
+	sort.Strings(slots)
+
+	var out []group
+	for _, slot := range slots {
+		var ids []int
+		for _, c := range top[slot] {
+			ids = append(ids, c.ID)
+		}
+		pos := positions(slot)
+		if ch := combinations(ids, len(pos)); len(ch) > 0 {
+			out = append(out, group{pos: pos, choices: ch})
+		}
+	}
+	if w := weapons(top["main hand"], top["off hand"]); len(w.choices) > 0 {
+		out = append(out, w)
+	}
+	return out
+}
+
+// weapons: each two-hander alone, and each one-handed main hand with each off hand (alone if there is none).
+func weapons(mains, offs []Candidate) group {
+	g := group{pos: []string{"main hand", "off hand"}}
+	for _, m := range mains {
+		switch {
+		case m.TwoHand || len(offs) == 0:
+			g.choices = append(g.choices, []int{m.ID, 0})
+		default:
+			for _, o := range offs {
+				g.choices = append(g.choices, []int{m.ID, o.ID})
+			}
+		}
+	}
+	return g
 }
 
 // combinations: every choice of n different items from ids, keeping ids' order (best by weights first).
@@ -142,7 +182,11 @@ func with(s Set, pos []string, ids []int) Set {
 		out[k] = v
 	}
 	for i, p := range pos {
-		out[p] = ids[i]
+		if ids[i] == 0 {
+			delete(out, p)
+		} else {
+			out[p] = ids[i]
+		}
 	}
 	return out
 }
