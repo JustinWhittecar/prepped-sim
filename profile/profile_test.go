@@ -50,3 +50,41 @@ func TestTheSetIsWornInUpstreamsSlotOrder(t *testing.T) {
 		}
 	}
 }
+
+func TestBloodElfIsNeverTheReferenceRace(t *testing.T) {
+	// Forever has no Blood Elves; upstream's Race enum still has one.
+	elf := cat()
+	elf.Race = proto.Race_RaceBloodElf
+	if _, err := profile.Build(elf, search.Set{}, 7); err == nil {
+		t.Fatal("a Blood Elf reference race must be refused")
+	}
+}
+
+func TestTheRaidHasBlessingsAndTotems(t *testing.T) {
+	// Paladins and shamans are on both factions in Forever: one raid gets both.
+	req, err := profile.Build(cat(), search.Set{}, 7)
+	if err != nil {
+		t.Fatal(err)
+	}
+	party := req.GetRaid().GetParties()[0]
+	me := party.GetPlayers()[0].GetBuffs()
+	raid := req.GetRaid().GetBuffs()
+	if !me.GetGreaterBlessingOfKings() || me.GetGreaterBlessingOfMight() == 0 {
+		t.Fatalf("individual buffs = %v, want Greater Blessings of Kings and Might", me)
+	}
+	if !raid.GetWindfuryTotem() || raid.GetStrengthOfEarthTotem() == 0 || raid.GetGraceOfAirTotem() == 0 {
+		t.Fatalf("raid buffs = %v, want Windfury, Strength of Earth and Grace of Air totems", raid)
+	}
+}
+
+func TestNoRaidLootBuffsInThePreRaidProfile(t *testing.T) {
+	// Atiesh is Naxxramas loot: no Pre-raid raid has one.
+	req, err := profile.Build(cat(), search.Set{}, 7)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pb := req.GetRaid().GetParties()[0].GetBuffs()
+	if pb.GetAtieshDruid()+pb.GetAtieshMage()+pb.GetAtieshPriest()+pb.GetAtieshWarlock() != 0 {
+		t.Fatalf("party buffs = %v, want no Atiesh", pb)
+	}
+}

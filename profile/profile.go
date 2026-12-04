@@ -24,7 +24,11 @@ var slots = map[string]proto.ItemSlot{
 // Build: the request for player (the spec map's template: class, race, talents, rotation, consumables) wearing set,
 // at a fixed seed. Single target: one level-63 raid boss, 5 min ± 20%.
 func Build(player *proto.Player, set search.Set, seed int64) (*proto.RaidSimRequest, error) {
+	if player.GetRace() == proto.Race_RaceBloodElf {
+		return nil, fmt.Errorf("Blood Elf can't be the reference race: Forever has no Blood Elves")
+	}
 	p := googleProto.Clone(player).(*proto.Player)
+	p.Buffs = clone(core.FullIndividualBuffs)
 	gear := &proto.EquipmentSpec{Items: make([]*proto.ItemSpec, len(slots))}
 	for i := range gear.Items {
 		gear.Items[i] = &proto.ItemSpec{}
@@ -38,7 +42,11 @@ func Build(player *proto.Player, set search.Set, seed int64) (*proto.RaidSimRequ
 	}
 	p.Equipment = gear
 	return &proto.RaidSimRequest{
-		Raid: &proto.Raid{Parties: []*proto.Party{{Players: []*proto.Player{p}}}},
+		Raid: &proto.Raid{
+			Parties: []*proto.Party{{Players: []*proto.Player{p}, Buffs: partyBuffs()}},
+			Buffs:   clone(core.FullRaidBuffs),
+			Debuffs: clone(core.FullDebuffs),
+		},
 		Encounter: &proto.Encounter{
 			Duration: 300, DurationVariation: 60, ExecuteProportion_20: 0.2, ExecuteProportion_35: 0.35,
 			Targets: []*proto.Target{core.FreshDefaultTargetConfig()},
@@ -46,3 +54,13 @@ func Build(player *proto.Player, set search.Set, seed int64) (*proto.RaidSimRequ
 		SimOptions: &proto.SimOptions{RandomSeed: seed},
 	}, nil
 }
+
+// The raid (spec §4): upstream's full 40-player buffs and debuffs, blessings and totems both (paladins and shamans
+// are on both factions in Forever). Upstream has no world buff fields, so none can be set. Pre-raid: no Atiesh.
+func partyBuffs() *proto.PartyBuffs {
+	b := clone(core.FullPartyBuffs)
+	b.AtieshDruid, b.AtieshMage, b.AtieshPriest, b.AtieshWarlock = 0, 0, 0, 0
+	return b
+}
+
+func clone[T googleProto.Message](m T) T { return googleProto.Clone(m).(T) }
