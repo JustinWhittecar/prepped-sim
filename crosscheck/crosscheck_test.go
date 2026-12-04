@@ -48,3 +48,18 @@ func TestStatOnlyUpstreamHasIsAMismatch(t *testing.T) {
 		t.Fatalf("mismatches = %+v, want [%+v]", rep.Mismatches, want)
 	}
 }
+
+func TestStatNameUpstreamDoesNotKnowIsReportedByName(t *testing.T) {
+	cape := crosscheck.Candidate{ID: 13340, Name: "Cape of the Black Baron", Slot: "back", WeightRank: 1,
+		Stats: map[string]float64{"StatAgilty": 15, "StatAttackPower": 20, "StatRangedAttackPower": 20, "StatArmor": 45}}
+
+	rep := crosscheck.Run([]crosscheck.Candidate{cape}, load(t, capeDB), 5)
+
+	want := []crosscheck.Mismatch{
+		{ItemID: 13340, Stat: "StatAgility", Prepped: 0, Upstream: 15},
+		{ItemID: 13340, Stat: "StatAgilty", Prepped: 15, Upstream: 0},
+	}
+	if len(rep.Mismatches) != 2 || rep.Mismatches[0] != want[0] || rep.Mismatches[1] != want[1] {
+		t.Fatalf("mismatches = %+v, want %+v", rep.Mismatches, want)
+	}
+}

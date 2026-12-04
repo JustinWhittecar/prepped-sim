@@ -5,6 +5,7 @@ package crosscheck
 import (
 	"encoding/json"
 	"io"
+	"sort"
 	"strconv"
 )
 
@@ -90,13 +91,23 @@ func Run(cands []Candidate, up Upstream, topK int) Report {
 	var rep Report
 	for _, c := range cands {
 		prepped := map[int]float64{}
+		var unknown []string
 		for name, v := range c.Stats {
-			prepped[statIndex[name]] = v
+			if i, ok := statIndex[name]; ok {
+				prepped[i] = v
+			} else {
+				unknown = append(unknown, name)
+			}
 		}
 		for i, name := range statNames {
 			if p, u := prepped[i], up[c.ID][i]; p != u {
 				rep.Mismatches = append(rep.Mismatches, Mismatch{ItemID: c.ID, Stat: name, Prepped: p, Upstream: u})
 			}
+		}
+		// A name upstream has no stat for can never match: report it as itself, never as some other stat.
+		sort.Strings(unknown)
+		for _, name := range unknown {
+			rep.Mismatches = append(rep.Mismatches, Mismatch{ItemID: c.ID, Stat: name, Prepped: c.Stats[name]})
 		}
 	}
 	return rep
