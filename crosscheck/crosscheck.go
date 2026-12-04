@@ -89,9 +89,13 @@ func LoadUpstream(r io.Reader) (Upstream, error) {
 func Run(cands []Candidate, up Upstream, topK int) Report {
 	var rep Report
 	for _, c := range cands {
+		prepped := map[int]float64{}
 		for name, v := range c.Stats {
-			if u := up[c.ID][statIndex[name]]; u != v {
-				rep.Mismatches = append(rep.Mismatches, Mismatch{ItemID: c.ID, Stat: name, Prepped: v, Upstream: u})
+			prepped[statIndex[name]] = v
+		}
+		for i, name := range statNames {
+			if p, u := prepped[i], up[c.ID][i]; p != u {
+				rep.Mismatches = append(rep.Mismatches, Mismatch{ItemID: c.ID, Stat: name, Prepped: p, Upstream: u})
 			}
 		}
 	}

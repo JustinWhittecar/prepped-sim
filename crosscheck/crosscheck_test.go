@@ -35,3 +35,16 @@ func TestStatMismatchFailsTheRun(t *testing.T) {
 		t.Fatalf("mismatches = %+v, want [%+v]", rep.Mismatches, want)
 	}
 }
+
+func TestStatOnlyUpstreamHasIsAMismatch(t *testing.T) {
+	// The export forgot that upstream stores "+20 Attack Power" as ranged attack power too.
+	cape := crosscheck.Candidate{ID: 13340, Name: "Cape of the Black Baron", Slot: "back", WeightRank: 1,
+		Stats: map[string]float64{"StatAgility": 15, "StatAttackPower": 20, "StatArmor": 45}}
+
+	rep := crosscheck.Run([]crosscheck.Candidate{cape}, load(t, capeDB), 5)
+
+	want := crosscheck.Mismatch{ItemID: 13340, Stat: "StatRangedAttackPower", Prepped: 0, Upstream: 20}
+	if len(rep.Mismatches) != 1 || rep.Mismatches[0] != want {
+		t.Fatalf("mismatches = %+v, want [%+v]", rep.Mismatches, want)
+	}
+}
