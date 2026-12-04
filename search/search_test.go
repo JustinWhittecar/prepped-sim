@@ -42,7 +42,7 @@ func TestSimBeatsWeightsWhenItWinsOutsideTheTieGroup(t *testing.T) {
 	}
 	racer := fakeRacer{value: map[int]float64{101: 50, 102: 60, 201: 30}, pairedErr: 1}
 
-	best := search.Run(racer, cands, search.Options{K: 5})
+	best := search.Run(racer, cands, search.Options{K: 5}).Best
 
 	if best["head"] != 102 || best["hands"] != 201 {
 		t.Fatalf("best = %v, want head 102, hands 201", best)
@@ -54,7 +54,7 @@ func TestAWinInsideTheTieGroupKeepsTheSeed(t *testing.T) {
 	cands := []search.Candidate{{ID: 101, Slot: "head", WeightRank: 1}, {ID: 102, Slot: "head", WeightRank: 2}}
 	racer := fakeRacer{value: map[int]float64{101: 50, 102: 52.5}, pairedErr: 1}
 
-	if best := search.Run(racer, cands, search.Options{K: 5}); best["head"] != 101 {
+	if best := search.Run(racer, cands, search.Options{K: 5}).Best; best["head"] != 101 {
 		t.Fatalf("head = %d, want the seed 101", best["head"])
 	}
 }
@@ -78,7 +78,7 @@ func TestPassesRepeatUntilNothingChanges(t *testing.T) {
 			return 0
 		}}
 
-	best := search.Run(racer, cands, search.Options{K: 5})
+	best := search.Run(racer, cands, search.Options{K: 5}).Best
 
 	if best["head"] != 102 || best["hands"] != 202 {
 		t.Fatalf("best = %v, want head 102, hands 202", best)
@@ -97,7 +97,7 @@ func TestOnlyTheTopKByWeightsAreTried(t *testing.T) {
 	value[106] = 500
 	racer := fakeRacer{value: value, pairedErr: 1}
 
-	if best := search.Run(racer, cands, search.Options{K: 5}); best["head"] != 101 {
+	if best := search.Run(racer, cands, search.Options{K: 5}).Best; best["head"] != 101 {
 		t.Fatalf("head = %d, want 101 (106 is outside the top 5)", best["head"])
 	}
 }
@@ -117,7 +117,7 @@ func TestRingsAreRacedAsAPair(t *testing.T) {
 	}
 	racer := fakeRacer{value: map[int]float64{301: 40, 302: 30, 303: 35}, pairedErr: 1}
 
-	best := search.Run(racer, cands, search.Options{K: 5})
+	best := search.Run(racer, cands, search.Options{K: 5}).Best
 
 	if got := pair(best, "finger 1", "finger 2"); got != [2]int{301, 303} {
 		t.Fatalf("rings = %v (set %v), want 301 and 303", got, best)
@@ -133,7 +133,7 @@ func TestMainHandAndOffHandAreRacedAgainstATwoHanderAsOneMove(t *testing.T) {
 	}
 	racer := fakeRacer{value: map[int]float64{401: 100, 402: 65, 501: 40}, pairedErr: 1}
 
-	best := search.Run(racer, cands, search.Options{K: 5})
+	best := search.Run(racer, cands, search.Options{K: 5}).Best
 
 	if best["main hand"] != 402 || best["off hand"] != 501 {
 		t.Fatalf("best = %v, want main hand 402 + off hand 501", best)
@@ -147,7 +147,7 @@ func TestATwoHanderLeavesTheOffHandEmpty(t *testing.T) {
 	}
 	racer := fakeRacer{value: map[int]float64{401: 100, 402: 30, 501: 40}, pairedErr: 1}
 
-	best := search.Run(racer, cands, search.Options{K: 5})
+	best := search.Run(racer, cands, search.Options{K: 5}).Best
 
 	if off, ok := best["off hand"]; best["main hand"] != 401 || ok {
 		t.Fatalf("best = %v, want two-hander 401 and no off hand (got off hand %d)", best, off)
@@ -176,9 +176,36 @@ func TestSetPiecesAreTriedTogether(t *testing.T) {
 			return 0
 		}}
 
-	best := search.Run(racer, cands, search.Options{K: 5})
+	best := search.Run(racer, cands, search.Options{K: 5}).Best
 
 	if best["head"] != 102 || best["hands"] != 202 {
 		t.Fatalf("best = %v, want set 7: head 102 + hands 202", best)
+	}
+}
+
+func TestSlotRowsRankAlternativesAgainstTheBestSet(t *testing.T) {
+	// Best head is 102 (60). 103 is 1 DPS behind: inside 3 SE, so "≈". 101 is 10 behind. Rows best first;
+	// each against the best set with only that slot changed.
+	cands := []search.Candidate{
+		{ID: 101, Slot: "head", WeightRank: 1}, {ID: 102, Slot: "head", WeightRank: 2}, {ID: 103, Slot: "head", WeightRank: 3},
+		{ID: 201, Slot: "hands", WeightRank: 1},
+	}
+	racer := fakeRacer{value: map[int]float64{101: 50, 102: 60, 103: 59, 201: 30}, pairedErr: 1}
+
+	out := search.Run(racer, cands, search.Options{K: 5, Rows: 15})
+
+	want := []search.Row{
+		{ID: 102, Delta: 0, PairedErr: 0, Tie: true},
+		{ID: 103, Delta: -1, PairedErr: 1, Tie: true},
+		{ID: 101, Delta: -10, PairedErr: 1, Tie: false},
+	}
+	got := out.Rows["head"]
+	if len(got) != len(want) {
+		t.Fatalf("head rows = %+v, want %+v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("head rows = %+v, want %+v", got, want)
+		}
 	}
 }

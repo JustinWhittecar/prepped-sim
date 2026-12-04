@@ -3,6 +3,7 @@ package search
 
 import (
 	"fmt"
+	"math"
 	"sort"
 	"strings"
 )
@@ -32,8 +33,23 @@ type Candidate struct {
 	SetID      int  // the item set it belongs to; 0 for none
 }
 
+// Row is one item in a slot's ranking: raced in place against the best set (spec §5 step 5).
+type Row struct {
+	ID        int
+	Delta     float64 // DPS against the best set, the rest of it equipped
+	PairedErr float64
+	Tie       bool // |Delta| < TieSE x PairedErr: shown "≈ BiS", sorts as a tie, never an upgrade arrow
+}
+
+// Outcome: the best set, and each slot's ranking.
+type Outcome struct {
+	Best Set
+	Rows map[string][]Row
+}
+
 type Options struct {
-	K int // candidates tried per slot: the top K of those given (already filtered), best by weights first
+	Rows int // items ranked per slot, best by weights first
+	K    int // candidates tried per slot: the top K of those given (already filtered), best by weights first
 }
 
 // TieSE: a challenger replaces the baseline only when it wins by more than this many paired standard errors
@@ -52,7 +68,7 @@ func positions(slot string) []string {
 // Run: seed each slot with its best items by weights (step 1), then improve slot by slot (step 2): race the
 // slot's choices from its top K by weights in place (a ring or trinket pair as one choice), keep a swap only if
 // it wins outside the tie group, until a pass changes nothing.
-func Run(r Racer, cands []Candidate, opts Options) Set {
+func Run(r Racer, cands []Candidate, opts Options) Outcome {
 	groups := groupsOf(cands, opts.K)
 
 	best := Set{}
@@ -75,7 +91,48 @@ func Run(r Racer, cands []Candidate, opts Options) Set {
 			}
 		}
 	}
-	return best
+	return Outcome{Best: best, Rows: rows(r, best, ranked(cands), opts.Rows)}
+}
+
+// ranked: each export slot's candidates, best by weights first.
+func ranked(cands []Candidate) map[string][]Candidate {
+	bySlot := map[string][]Candidate{}
+	for _, c := range cands {
+		bySlot[c.Slot] = append(bySlot[c.Slot], c)
+	}
+	for _, list := range bySlot {
+		sort.SliceStable(list, func(i, j int) bool { return list[i].WeightRank < list[j].WeightRank })
+	}
+	return bySlot
+}
+
+// rows: each one-item slot's top n by weights, raced in place against the best set, best first.
+func rows(r Racer, best Set, bySlot map[string][]Candidate, n int) map[string][]Row {
+	out := map[string][]Row{}
+	for slot, list := range bySlot {
+		if len(positions(slot)) != 1 || slot == "main hand" || slot == "off hand" {
+			continue
+		}
+		if len(list) > n {
+			list = list[:n]
+		}
+		var challengers []Set
+		var ids []int
+		for _, c := range list {
+			if c.ID != best[slot] {
+				challengers = append(challengers, apply(best, move{slot: c.ID}))
+				ids = append(ids, c.ID)
+			}
+		}
+		rs := []Row{{ID: best[slot], Tie: true}}
+		for i, res := range r.Race(best, challengers) {
+			rs = append(rs, Row{ID: ids[i], Delta: res.Delta, PairedErr: res.PairedErr,
+				Tie: math.Abs(res.Delta) < TieSE*res.PairedErr})
+		}
+		sort.SliceStable(rs, func(i, j int) bool { return rs[i].Delta > rs[j].Delta })
+		out[slot] = rs
+	}
+	return out
 }
 
 // move: positions to fill together (item ID by position; 0 empties it).
@@ -92,14 +149,9 @@ type group struct {
 // off hand as one group, so a two-hander races a main hand + off hand pair), then one per item set with two or
 // more pieces among them. Moves keep weights' order, so a slot's first is its seed.
 func groupsOf(cands []Candidate, k int) []group {
-	bySlot := map[string][]Candidate{}
-	for _, c := range cands {
-		bySlot[c.Slot] = append(bySlot[c.Slot], c)
-	}
 	top := map[string][]Candidate{}
 	var slots []string
-	for slot, list := range bySlot {
-		sort.Slice(list, func(i, j int) bool { return list[i].WeightRank < list[j].WeightRank })
+	for slot, list := range ranked(cands) {
 		if len(list) > k {
 			list = list[:k]
 		}
