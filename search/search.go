@@ -106,28 +106,41 @@ func ranked(cands []Candidate) map[string][]Candidate {
 	return bySlot
 }
 
-// rows: each one-item slot's top n by weights, raced in place against the best set, best first.
+// rows: each slot's top n by weights, raced in place against the best set, best first. What the best set wears
+// is 0; a ring or trinket replaces whichever worn one costs least.
 func rows(r Racer, best Set, bySlot map[string][]Candidate, n int) map[string][]Row {
 	out := map[string][]Row{}
 	for slot, list := range bySlot {
-		if len(positions(slot)) != 1 || slot == "main hand" || slot == "off hand" {
+		if slot == "main hand" || slot == "off hand" {
 			continue
 		}
 		if len(list) > n {
 			list = list[:n]
 		}
+		pos := positions(slot)
+		worn := map[int]bool{}
+		for _, p := range pos {
+			worn[best[p]] = true
+		}
+		var rs []Row
 		var challengers []Set
-		var ids []int
+		var owner []int // owner[i]: the index in rs that challenger i is for
 		for _, c := range list {
-			if c.ID != best[slot] {
-				challengers = append(challengers, apply(best, move{slot: c.ID}))
-				ids = append(ids, c.ID)
+			if worn[c.ID] {
+				rs = append(rs, Row{ID: c.ID, Tie: true})
+				continue
+			}
+			rs = append(rs, Row{ID: c.ID, Delta: math.Inf(-1)})
+			for _, p := range pos {
+				challengers = append(challengers, apply(best, move{p: c.ID}))
+				owner = append(owner, len(rs)-1)
 			}
 		}
-		rs := []Row{{ID: best[slot], Tie: true}}
 		for i, res := range r.Race(best, challengers) {
-			rs = append(rs, Row{ID: ids[i], Delta: res.Delta, PairedErr: res.PairedErr,
-				Tie: math.Abs(res.Delta) < TieSE*res.PairedErr})
+			if row := &rs[owner[i]]; res.Delta > row.Delta {
+				row.Delta, row.PairedErr = res.Delta, res.PairedErr
+				row.Tie = math.Abs(res.Delta) < TieSE*res.PairedErr
+			}
 		}
 		sort.SliceStable(rs, func(i, j int) bool { return rs[i].Delta > rs[j].Delta })
 		out[slot] = rs

@@ -209,3 +209,29 @@ func TestSlotRowsRankAlternativesAgainstTheBestSet(t *testing.T) {
 		}
 	}
 }
+
+func TestRingRowsReplaceWhicheverWornRingCostsLeast(t *testing.T) {
+	// Best rings 301 (40) + 303 (35) = 75. 302 (30) in place of 303 = 70, of 301 = 65: its row is -5.
+	// 304 (20) in place of 303 = 60: -15. Both worn rings are 0, in weights' order.
+	cands := []search.Candidate{
+		{ID: 301, Slot: "finger", WeightRank: 1}, {ID: 302, Slot: "finger", WeightRank: 2},
+		{ID: 303, Slot: "finger", WeightRank: 3}, {ID: 304, Slot: "finger", WeightRank: 4},
+	}
+	racer := fakeRacer{value: map[int]float64{301: 40, 302: 30, 303: 35, 304: 20}, pairedErr: 1}
+
+	out := search.Run(racer, cands, search.Options{K: 5, Rows: 15})
+
+	want := []search.Row{
+		{ID: 301, Tie: true}, {ID: 303, Tie: true},
+		{ID: 302, Delta: -5, PairedErr: 1}, {ID: 304, Delta: -15, PairedErr: 1},
+	}
+	got := out.Rows["finger"]
+	if len(got) != len(want) {
+		t.Fatalf("finger rows = %+v, want %+v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("finger rows = %+v, want %+v", got, want)
+		}
+	}
+}
