@@ -62,6 +62,15 @@ var statIndex = func() map[string]int {
 	return m
 }()
 
+// notCompared: upstream stats Prepped's stat vocabulary (SimGear's) has no word for, so a difference there
+// says nothing about whether the two agree on the item (owner decision 2026-12-04: compare shared stats only).
+// Upstream stays authoritative for them; they're simmed as upstream has them.
+var notCompared = map[string]bool{
+	"StatSpellPiercing": true, "StatHasteRating": true, "StatExpertiseRating": true, "StatPhysicalDamage": true, "StatHP5": true,
+	"StatArcaneResistance": true, "StatFireResistance": true, "StatFrostResistance": true, "StatNatureResistance": true,
+	"StatShadowResistance": true,
+}
+
 func LoadUpstream(r io.Reader) (Upstream, error) {
 	var db struct {
 		Items []struct {
@@ -110,6 +119,9 @@ func Run(cands []Candidate, up Upstream, topK int) Report {
 			}
 		}
 		for i, name := range statNames {
+			if notCompared[name] {
+				continue
+			}
 			if p, u := prepped[i], up[c.ID][i]; p != u {
 				rep.Mismatches = append(rep.Mismatches, Mismatch{ItemID: c.ID, Stat: name, Prepped: p, Upstream: u})
 			}

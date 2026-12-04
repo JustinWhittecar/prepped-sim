@@ -91,3 +91,21 @@ func TestMissingItemInTopKFailsTheRun(t *testing.T) {
 		t.Fatalf("missing = %v, estimated = %v; want missing [226815], none estimated", rep.Missing, rep.Estimated)
 	}
 }
+
+// Real v1.0.25 records whose extra upstream stats Prepped can't express (spec §3: compare only the stats both
+// sides have words for; upstream stays authoritative for the rest, which is what gets simmed).
+const sharedDB = `{"items":[
+ {"id":872,"name":"Rockslicer","scalingOptions":{"0":{"stats":{"0":7,"35":7}}}},
+ {"id":868,"name":"Ardent Custodian","scalingOptions":{"0":{"stats":{"22":5,"28":100}}}},
+ {"id":862,"name":"Runed Ring","scalingOptions":{"0":{"stats":{"4":7,"5":7}}}}]}`
+
+func TestStatsPreppedCannotExpressAreNotCompared(t *testing.T) {
+	rockslicer := crosscheck.Candidate{ID: 872, Name: "Rockslicer", Slot: "main hand", WeightRank: 1,
+		Stats: map[string]float64{"StatStrength": 7}}
+
+	rep := crosscheck.Run([]crosscheck.Candidate{rockslicer}, load(t, sharedDB), 5)
+
+	if !rep.OK() {
+		t.Fatalf("upstream's Nature Resistance must not fail the run: %+v", rep.Mismatches)
+	}
+}
