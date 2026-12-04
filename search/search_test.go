@@ -300,3 +300,32 @@ func TestReadsPreppedsExport(t *testing.T) {
 		t.Fatalf("got %+v, want %+v", got, want)
 	}
 }
+
+func TestIdenticalDPSIsATie(t *testing.T) {
+	// Two items with the same stats give the same DPS every iteration: a 0 difference with no spread is a tie
+	// (upstream's rule: tied unless past 3 paired SE; with no spread, unless the difference isn't 0).
+	cands := []search.Candidate{{ID: 101, Slot: "head", WeightRank: 1}, {ID: 102, Slot: "head", WeightRank: 2}}
+	racer := fakeRacer{value: map[int]float64{101: 50, 102: 50}, pairedErr: 0}
+
+	out := search.Run(racer, cands, search.Options{K: 5, Rows: 15})
+
+	rowsEqual(t, "head", out.Rows["head"], []search.Row{{ID: 101, Tie: true}, {ID: 102, Tie: true}})
+}
+
+func TestPairsAreFilledWhateverK(t *testing.T) {
+	// K 1 still seeds both rings with the weights' top two; a slot with one trinket wears it.
+	cands := []search.Candidate{
+		{ID: 301, Slot: "finger", WeightRank: 1}, {ID: 302, Slot: "finger", WeightRank: 2}, {ID: 303, Slot: "finger", WeightRank: 3},
+		{ID: 401, Slot: "trinket", WeightRank: 1},
+	}
+	racer := fakeRacer{value: map[int]float64{301: 40, 302: 30, 303: 20, 401: 10}, pairedErr: 1}
+
+	best := search.Run(racer, cands, search.Options{K: 1}).Best
+
+	if got := pair(best, "finger 1", "finger 2"); got != [2]int{301, 302} {
+		t.Fatalf("rings = %v, want the weights' top two 301 and 302", got)
+	}
+	if best["trinket 1"] != 401 {
+		t.Fatalf("trinkets = %v / %v, want 401 worn", best["trinket 1"], best["trinket 2"])
+	}
+}

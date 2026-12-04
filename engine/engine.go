@@ -1,0 +1,75 @@
+// Package engine is the search's Racer on upstream wowsims/forever's bulk sim (sim/core/bulk): every challenger
+// raced against the baseline at common seeds, adaptive racing to 3 paired standard errors (ranking.go).
+package engine
+
+import (
+	"fmt"
+	"sync/atomic"
+
+	"github.com/JustinWhittecar/prepped-sim/profile"
+	"github.com/JustinWhittecar/prepped-sim/search"
+	"github.com/wowsims/forever/sim"
+	"github.com/wowsims/forever/sim/core/bulk"
+	"github.com/wowsims/forever/sim/core/proto"
+)
+
+func init() { sim.RegisterAll() }
+
+// Racer races sets for one spec map entry. Precision: the run's target error, in percent of the mean (upstream's
+// SimPrecision.target_error_pct); it sets the smallest difference the ranking tells apart.
+type Racer struct {
+	Player    *proto.Player
+	Seed      int64
+	Precision float64
+	Sims      atomic.Int64 // bulk runs made, for the cost report
+}
+
+var requests atomic.Int64
+
+func (r *Racer) Race(baseline search.Set, challengers []search.Set) []search.Result {
+	if len(challengers) == 0 {
+		return nil
+	}
+	base, err := profile.Build(r.Player, baseline, r.Seed)
+	if err != nil {
+		panic(err)
+	}
+	base.SimOptions.Precision = &proto.SimPrecision{TargetErrorPct: r.Precision}
+	req := &proto.BulkSimRequest{BaseRequest: base, AllResults: true}
+	for i, c := range challengers {
+		cr, err := profile.Build(r.Player, c, r.Seed)
+		if err != nil {
+			panic(err)
+		}
+		req.Candidates = append(req.Candidates, &proto.BulkGearCandidate{Index: int32(i), Gear: cr.Raid.Parties[0].Players[0].Equipment})
+	}
+	progress := make(chan *proto.ProgressMetrics, 64)
+	bulk.BulkSimAsync(req, progress, fmt.Sprintf("prepped-sim-%d", requests.Add(1)))
+	var final *proto.BulkSimResult
+	for p := range progress {
+		if p.FinalBulkSimResult != nil {
+			final = p.FinalBulkSimResult
+		}
+	}
+	r.Sims.Add(1)
+	if final == nil || final.Error != nil {
+		panic(fmt.Sprintf("bulk sim failed: %v", final.GetError()))
+	}
+	baseDPS := final.GetBaseline().GetDpsMetrics().GetAvg()
+	out := make([]search.Result, len(challengers))
+	seen := make([]bool, len(challengers))
+	for _, res := range final.GetTopResults() {
+		i := res.GetCandidateIndex()
+		if i < 0 || int(i) >= len(challengers) {
+			continue
+		}
+		out[i] = search.Result{Set: challengers[i], Delta: res.GetDpsMetrics().GetAvg() - baseDPS, PairedErr: res.GetPairedErrorToBaseline()}
+		seen[i] = true
+	}
+	for i, ok := range seen {
+		if !ok {
+			panic(fmt.Sprintf("bulk sim returned no row for candidate %d of %d", i, len(challengers)))
+		}
+	}
+	return out
+}

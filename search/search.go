@@ -38,7 +38,7 @@ type Row struct {
 	ID        int
 	Delta     float64 // DPS against the best set, the rest of it equipped
 	PairedErr float64
-	Tie       bool // |Delta| < TieSE x PairedErr: shown "≈ BiS", sorts as a tie, never an upgrade arrow
+	Tie       bool // |Delta| <= TieSE x PairedErr (upstream's tie rule): shown "≈ BiS", sorts as a tie, never an upgrade arrow
 }
 
 // Outcome: the best set, and each slot's ranking.
@@ -176,7 +176,7 @@ func rank(r Racer, best Set, list []Candidate, worn []string, movesFor func(Cand
 	for i, res := range r.Race(best, challengers) {
 		if row := &rs[owner[i]]; res.Delta > row.Delta {
 			row.Delta, row.PairedErr = res.Delta, res.PairedErr
-			row.Tie = math.Abs(res.Delta) < TieSE*res.PairedErr
+			row.Tie = math.Abs(res.Delta) <= TieSE*res.PairedErr
 		}
 	}
 	sort.SliceStable(rs, func(i, j int) bool { return rs[i].Delta > rs[j].Delta })
@@ -200,7 +200,8 @@ func groupsOf(cands []Candidate, k int) []group {
 	top := map[string][]Candidate{}
 	var slots []string
 	for slot, list := range ranked(cands) {
-		if len(list) > k {
+		// A pair slot always offers two, so K 1 still fills both rings.
+		if k := max(k, len(positions(slot))); len(list) > k {
 			list = list[:k]
 		}
 		top[slot] = list
@@ -217,6 +218,7 @@ func groupsOf(cands []Candidate, k int) []group {
 			ids = append(ids, c.ID)
 		}
 		pos := positions(slot)
+		pos = pos[:min(len(pos), len(ids))] // one ring candidate: one ring worn
 		g := group{seed: true}
 		for _, ch := range combinations(ids, len(pos)) {
 			g.moves = append(g.moves, fill(pos, ch))
