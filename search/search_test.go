@@ -11,12 +11,16 @@ import (
 type fakeRacer struct {
 	value     map[int]float64
 	pairedErr float64
+	bonus     func(search.Set) float64 // what the items do together (a hit cap, a set bonus); nil for none
 }
 
 func (f fakeRacer) dps(s search.Set) float64 {
 	total := 0.0
 	for _, id := range s {
 		total += f.value[id]
+	}
+	if f.bonus != nil {
+		total += f.bonus(s)
 	}
 	return total
 }
@@ -42,5 +46,51 @@ func TestSimBeatsWeightsWhenItWinsOutsideTheTieGroup(t *testing.T) {
 
 	if best["head"] != 102 || best["hands"] != 201 {
 		t.Fatalf("best = %v, want head 102, hands 201", best)
+	}
+}
+
+func TestAWinInsideTheTieGroupKeepsTheSeed(t *testing.T) {
+	// 102 is 2.5 DPS better, inside 3 paired SE (3): a tie, so the weights' pick stays.
+	cands := []search.Candidate{{ID: 101, Slot: "head", WeightRank: 1}, {ID: 102, Slot: "head", WeightRank: 2}}
+	racer := fakeRacer{value: map[int]float64{101: 50, 102: 52.5}, pairedErr: 1}
+
+	if best := search.Run(racer, cands, search.Options{K: 5}); best["head"] != 101 {
+		t.Fatalf("head = %d, want the seed 101", best["head"])
+	}
+}
+
+func TestPassesRepeatUntilNothingChanges(t *testing.T) {
+	// One hit item reaches the cap (+20); a second adds nothing. Hands is raced before head.
+	// Seed: head 101 (hit) + hands 201 = 50+30+20 = 100. Pass 1: hands 202 = 95, no; head 102 = 75+30 = 105, yes.
+	// Pass 2: with the hit gone from the head, hands 202 = 75+25+20 = 120, yes. Pass 3: nothing.
+	hit := map[int]bool{101: true, 202: true}
+	cands := []search.Candidate{
+		{ID: 101, Slot: "head", WeightRank: 1}, {ID: 102, Slot: "head", WeightRank: 2},
+		{ID: 201, Slot: "hands", WeightRank: 1}, {ID: 202, Slot: "hands", WeightRank: 2},
+	}
+	racer := fakeRacer{value: map[int]float64{101: 50, 102: 75, 201: 30, 202: 25}, pairedErr: 1,
+		bonus: func(s search.Set) float64 {
+			for _, id := range s {
+				if hit[id] {
+					return 20
+				}
+			}
+			return 0
+		}}
+
+	best := search.Run(racer, cands, search.Options{K: 5})
+
+	if best["head"] != 102 || best["hands"] != 202 {
+		t.Fatalf("best = %v, want head 102, hands 202", best)
+	}
+}
+
+func TestOnlyTheTopKByWeightsAreTried(t *testing.T) {
+	// 106 would win by a mile, but weights rank it 6th and K is 5: the search never tries it.
+	cands := []search.Candidate{{ID: 101, Slot: "head", WeightRank: 1}, {ID: 106, Slot: "head", WeightRank: 6}}
+	racer := fakeRacer{value: map[int]float64{101: 50, 106: 500}, pairedErr: 1}
+
+	if best := search.Run(racer, cands, search.Options{K: 5}); best["head"] != 101 {
+		t.Fatalf("head = %d, want 101 (106 is outside the top 5)", best["head"])
 	}
 }
