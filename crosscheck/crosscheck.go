@@ -1,0 +1,99 @@
+// Package crosscheck compares Prepped's candidate items with upstream wowsims/forever's item database
+// (spec §3): Prepped is authoritative on which items exist, upstream on their stats.
+package crosscheck
+
+import (
+	"encoding/json"
+	"io"
+	"strconv"
+)
+
+// Candidate is one item from Prepped's candidate export. Stats use upstream's proto Stat names
+// (StatAgility, StatArmor, ...); the export translates Prepped's keys into them.
+type Candidate struct {
+	ID         int                `json:"id"`
+	Name       string             `json:"name"`
+	Slot       string             `json:"slot"`
+	WeightRank int                `json:"weightRank"` // 1 = best in its slot by SimGear weights
+	Stats      map[string]float64 `json:"stats"`
+}
+
+// Upstream is the part of db.json the check needs: base stats by item ID, keyed by proto Stat index.
+type Upstream map[int]map[int]float64
+
+type Mismatch struct {
+	ItemID   int
+	Stat     string
+	Prepped  float64
+	Upstream float64
+}
+
+type Report struct {
+	Mismatches []Mismatch
+}
+
+func (r Report) OK() bool { return len(r.Mismatches) == 0 }
+
+// statNames is upstream's proto Stat enum (proto/common.proto at v1.0.25), in index order.
+// Replaced by the generated proto.Stat_value once prepped-sim imports the engine.
+var statNames = []string{
+	"StatStrength", "StatAgility", "StatStamina", "StatIntellect",
+	"StatHealingPower", "StatSpellDamage", "StatArcaneDamage", "StatFireDamage", "StatFrostDamage",
+	"StatHolyDamage", "StatNatureDamage", "StatShadowDamage",
+	"StatSpellPiercing", "StatSpirit",
+	"StatAttackPower", "StatRangedAttackPower", "StatFeralAttackPower",
+	"StatHitRating", "StatCritRating", "StatHasteRating",
+	"StatArmorPenetration", "StatExpertiseRating",
+	"StatDefenseRating", "StatBlockRating", "StatBlockValue", "StatDodgeRating", "StatParryRating",
+	"StatArmor", "StatBonusArmor",
+	"StatHealth", "StatMana", "StatMP5",
+	"StatArcaneResistance", "StatFireResistance", "StatFrostResistance", "StatNatureResistance", "StatShadowResistance",
+	"StatPhysicalDamage", "StatArmorNoMods", "StatHP5",
+}
+
+var statIndex = func() map[string]int {
+	m := make(map[string]int, len(statNames))
+	for i, n := range statNames {
+		m[n] = i
+	}
+	return m
+}()
+
+func LoadUpstream(r io.Reader) (Upstream, error) {
+	var db struct {
+		Items []struct {
+			ID             int `json:"id"`
+			ScalingOptions map[string]struct {
+				Stats map[string]float64 `json:"stats"`
+			} `json:"scalingOptions"`
+		} `json:"items"`
+	}
+	if err := json.NewDecoder(r).Decode(&db); err != nil {
+		return nil, err
+	}
+	up := make(Upstream, len(db.Items))
+	for _, it := range db.Items {
+		stats := map[int]float64{}
+		for k, v := range it.ScalingOptions["0"].Stats {
+			i, err := strconv.Atoi(k)
+			if err != nil {
+				return nil, err
+			}
+			stats[i] = v
+		}
+		up[it.ID] = stats
+	}
+	return up, nil
+}
+
+func Run(cands []Candidate, up Upstream, topK int) Report {
+	var rep Report
+	for _, c := range cands {
+		for name, v := range c.Stats {
+			if u := up[c.ID][statIndex[name]]; u != v {
+				rep.Mismatches = append(rep.Mismatches, Mismatch{ItemID: c.ID, Stat: name, Prepped: v, Upstream: u})
+			}
+		}
+	}
+	return rep
+}

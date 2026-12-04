@@ -1,0 +1,233 @@
+# SPEC: prepped-sim — modelled gear rankings for Prepped
+
+Status: agreed with the owner 2026-12-04 (grill session); revised the same day after a PM, design and engineering review.
+All review decisions are settled. This file moves to the `prepped-sim` repo once that repo exists.
+
+## 1. Goal
+
+Prepped owns its primary sim. Prepped recommends gear by **simulating real gear options**, not by applying stat
+weights. Stat weights are used only to choose where the search starts and which candidates it tries, and as a
+labelled fallback. They never decide a ranking.
+
+Non-goals for now:
+- a public sim website
+- personal sims of a player's own gear (the design leaves room for a later export/import string)
+- forking the engine
+
+## 2. Architecture
+
+| Piece | Decision |
+|---|---|
+| Engine | Upstream [wowsims/forever](https://github.com/wowsims/forever) (MIT, Go), used at a **pinned tag** as a dependency and not forked. `prepped-sim` is a **Go program that imports `sim/core` and `sim/core/bulk`**, because `wowsimcli` has no bulk or stat command (v1.0.25 only offers `sim`, `siml` and `decodelink`). CI checks out the tag and generates the protos first (`sim/core/proto/*.pb.go` is gitignored; see the `makefile` proto step). Fixes go upstream as PRs. Fork only if upstream refuses or stalls a fix that changes Prepped's numbers. |
+| Pipeline repo | New **public** repo `prepped-sim`. Holds the pinned engine tag, the reference profile, the spec map (§4), the Forever facts ledger, the search code, the overrides and the GitHub Actions workflows. Public so the Actions minutes are free. |
+| Compute | GitHub Actions standard runners: 4 vCPU each, at most 6 h per job. The limit of 20 jobs at once is **per account**, so Prepped's own CI shares it. Each bulk race runs inside one process. To split the work, fix 2–3 slots per job, return each job's top 40, then re-race the combined list in one final job. All jobs share seeds, so results from different jobs are comparable. |
+| Trigger | Manual `workflow_dispatch`, given an upstream tag. A weekly scheduled run is added once manual runs are reliable. GitHub disables scheduled workflows in a public repo after 60 days with no activity. |
+| Handoff | A passing run opens a **PR against Prepped** with the regenerated data files and a change report, using a fine-grained PAT or a GitHub App token scoped to Prepped's contents and pull requests (`GITHUB_TOKEN` can't open a PR in another repo). The token also lets Prepped's own CI run on that PR. **The maintainer** reviews, merges, and releases through Prepped's normal tag → `release.yml` flow. |
+| Delivery | Results ship inside Prepped's data files. No website. If a run fails, **the last good data stays in place** with its provenance stamp (§10). |
+| Reproducibility | Every run uses a **fixed RNG seed** (`fixed_rng_seed`; the CLI picks a random seed unless one is set). The same seed, tag and inputs give identical results at any thread count (checked 2026-12-04: 502.12259431559335 DPS at GOMAXPROCS 1, 4 and 20). The change report records the seed, upstream tag, Go version and runner image. |
+
+## 3. Item data
+
+The two databases have separate jobs:
+- **Prepped is authoritative on which items exist and how players get them.** That covers SimGear Forever data, the `/prep harvest`
+  server-only items, `data/Excluded.lua`, `data/Overrides.lua`, sources, rep, attunement, and pattern/spec rules.
+  Prepped exports these as the candidate list.
+- **Upstream is authoritative on stats and proc effects** for simulation.
+- **Items are identified by ID, not by siml name.** Requests use `RaidSimRequest` protojson with item IDs, enchant effect IDs and
+  `random_suffix`.
+- **CI checks the two against each other, but only for the spec's candidates.** It compares Prepped's `raw` stats with upstream
+  `db.json` `scalingOptions.0.stats`.
+  - A **stat mismatch** fails the run and becomes a ledger entry.
+  - A **missing item** fails the run only if weights put it in its slot's top K. Any other missing item is marked
+    "estimated", listed in the change report and recorded in the ledger. As of 2026-12-04, 72 of the 216 harvested Forever items are
+    missing upstream (for example 226815–226822, the Feralheart pieces), so a hard gate on every missing item could never pass.
+  - **Missing-item triage (milestone 1, cat's candidates first):** upstream has seen these IDs (they're in
+    `assets/database/item_first_seen.json`) but removes them when it builds the database. The likely cause is `DropLowerSameNameSets`
+    (`tools/database/overrides.go`), which drops the lower set of two same-named sets unless the item is in `ItemAllowList`. Sort each
+    missing item into one of three cases: "upstream dropped a duplicate", "not in upstream's data at all", or "Prepped ID is stale". Check in game which ID
+    actually drops. A live item goes upstream as an `ItemAllowList` (or overrides) PR, batched. A stale ID is fixed in Prepped's data.
+    Items waiting on a PR stay "estimated".
+
+## 4. Reference profile
+
+Every ranking is made against one shared reference profile. CI never sees a player's character.
+
+- **Encounter, single target:** one level-63 raid boss, 5 min ±20% (`duration 300`, `duration_variation 60`),
+  for every role.
+- **Encounter, AoE:** 4 targets (`Encounter.targets` is a list), `duration 60`. No longer than about 1 min.
+- **Raid:** one faction-neutral raid with a standard 40-player raid's class buffs. Both factions have paladins and shamans, so the raid
+  gets blessings **and** totems. **No world buffs**, because they don't apply in Forever raids.
+- **Consumables:** read from Prepped's own consumables data for the spec, with the same role, floor and Jujus-filter
+  rules, so gear and consumable recommendations can't disagree. Requests built by `prepped-sim` set them explicitly (siml runs
+  leave out the potions and conjured items the upstream site adds).
+- **Filters:** the reference best set uses **Prepped's default filters**, the exclusions most players leave ticked (see §5 step 6 for other filter states).
+- **Race:** one reference race per spec (the best racials, since every class is on both factions). The **weapon slot only**
+  is also run once per race that has a weapon-type racial. No Blood Elves; Skyborne races are on both factions.
+- **Professions:** none. Profession-locked items stay in the candidate list, tagged, and Prepped hides them unless
+  the player has the profession.
+- **Spec map:** a pinned file mapping each Prepped spec to its upstream spec, talent string and APL. Upstream specs don't map one
+  to one; mage, for example, is a single `dps` spec with arcane, deepFire, ffb and frost APLs.
+- **Rotation and talents:** upstream's default APL and talents for each spec, pinned with the engine. `prepped-sim` can add
+  an **override for a single spec**, but only with evidence (for example logs), recorded the same way ledger entries are.
+- **Enchants:** a default enchant per slot during the gear search, then a separate enchant pass (§5).
+
+## 5. Search
+
+Built on upstream's `sim/core/bulk`:
+- It builds every combination per slot, including ring and trinket pairs with unique and limit-category checks, 2H versus MH+OH, and enchants.
+- It compares sets at **common seeds by paired differences**.
+- It **races adaptively**: weak candidates drop out early, and the leaders run until their order settles at **3 paired standard
+  errors** (`ranking.go`). That replaces the fixed 1k/10k passes and is about 4× cheaper.
+
+For each spec, tier and encounter:
+
+1. **Seed:** Prepped's top item per slot by SimGear's weights.
+2. **Slot-by-slot improvement:** for each slot, race the top K candidates in place. Set bonuses, weapon setups (2H versus
+   MH+OH) and ring and trinket pairs are tried as **groups**. Keep a swap only if it wins outside its tie group (3 paired SE).
+   Repeat until a full pass changes nothing.
+3. **Exhaustive check around the result:** race every combination of the **top 2 per slot**, single target only. That is
+   2^14 ≈ 16k combinations, because rings, trinkets and weapons each count as one group, so it is not 2^17.
+4. **Enchant pass:** for each slot, race the enchants Prepped's rules make available (no Nexus enchants, rep and pattern
+   checks) on the best set, and keep the best one.
+5. **Per-slot rankings:** race each slot's alternatives with the best set as the **baseline**. Each row gets its delta and
+   `paired_error_to_baseline`, and it is flagged **"≈"** when |delta| < 3 × that error. This is also the fallback order when a player filters an item out.
+6. **Filter cases:** group the filter combinations by **which best-set items they remove**. Expect 2–5 distinct cases per spec,
+   not 16. For each case, open up the slots that lost an item and the slots tied to them (other set pieces, or slots that carried
+   hit-cap gear), keep everything else fixed, and race them. That takes minutes per case. A row that fits no case is tagged "estimated".
+7. **Consumable values:** for each consumable, one paired sim against the best set with full consumables, taking that one away.
+   That is about 20–40 sims per spec. These values are used for tooltips and ordering (see §10 on readiness).
+
+**AoE runs** use steps 1, 2, 4 and 5 only. A **quick mode** (steps 1, 2, 4 and 5) is also available for fixes between full releases.
+
+Cost basis, measured 2026-12-04 with `wowsimcli` v1.0.25 on an i7-12700KF:
+- a 5-min feral cat fight takes about 21 ms of CPU per iteration on 20 hyperthreaded threads, or **about 11.4 ms on one P-core**;
+- the per-fight stdev is about 14.5 DPS on 502 DPS;
+- with racing, the exhaustive check is about 3.8M iterations per spec instead of 16.4M at a flat 1k each (upstream's `ranking.go` cost model);
+- exhaustive search over the top 3 per slot or more is out of scope (about 28,000 CPU-hours per spec).
+
+**Desktop figures are only indicative.** A standard runner's 4 vCPUs are 2 cores with SMT. Throughput is measured on a GitHub
+runner in milestone 1, before any release cadence is promised.
+
+## 6. Ranking objective by role
+
+| Role | Ranked by | First release |
+|---|---|---|
+| DPS | DPS | Yes |
+| Tank | Lowest TMI or chance of death, among sets whose TPS is at or above a threat floor. A threat-first setting is available per setup. `UnitMetrics` already reports TMI and chance of death. | Needs two things first: an **upstream PR making `sim/core/bulk` rank on TMI or chance of death** (it ranks on raid DPS only, see the TODO at `ranking.go:155`), and the boss damage model checked against logs (bear armor ×4.6 from enchants, the 75% armor cap). Those logs come from the raid that opens 2026-12-09. |
+| Healer | Effective HPS (no overhealing) among sets that last the fight on mana, against a healing-demand profile for each role | **No.** Healers stay on SimGear weights until the raid that opens 2026-12-09 produces logs with real demand numbers. |
+
+## 7. Tiers
+
+Cumulative candidate lists: **Pre-raid** (dungeons, rep, crafted, T0.5, PvP), then "up to raid 1", "up to raid 2",
+and so on. Each tier gets its own best set and per-slot rankings. A raid tier is added once Prepped has its loot data.
+There is **no tier selector until a second tier exists**. After that it defaults to "Auto", with a manual override in Setups.
+Inferring the tier from attunements and progress is an open item (§12).
+
+## 8. Getting Forever right
+
+- **Forever facts ledger** in `prepped-sim`. Each entry records the fact, its source (in-game measurement, Blizzard post, log,
+  or user statement) and the date. A failing fact blocks regeneration and becomes an upstream PR or an override. There are two kinds of entry:
+  - **Engine facts**, each with a test against the engine:
+    - 10 rating per 1% hit, expertise and haste; 14 per 1% crit. Tested with `ComputeStats` final stats.
+    - Hit cap 8% against a level-63 boss. Tested with a stat sweep that flattens at 8%.
+    - Weapon DPS gives about 14 cat AP per point (logs, 2026-11-26). Tested with a same-seed paired sim of +1 weapon DPS against
+      +14 AP, which must be equal within the paired error.
+    - Dire Bear Form multiplies enchant armor ×4.6 (in game, 2026-12-02). Tested with `ComputeStats` in Dire Bear Form.
+  - **Data facts**, tested against Prepped's candidate export and the reference profile:
+    - Manual Crowd Pummeler doesn't work on Forever.
+    - Major Troll's Blood isn't in the game.
+    - No Blood Elves; upstream's `Race` enum still has `RaceBloodElf`, and it must never be the reference race.
+    - Skyborne races are on both factions; paladins and shamans are on both factions.
+    - World buffs don't apply in raids.
+- **Combat-log checks:** a script compares the maintainer's logs (swing damage, crit rate, procs, armor) with sim
+  predictions for the same gear. Each confirmed discrepancy becomes a ledger fact. This is the only real ground truth, so it is part of milestone 1.
+- **MythicSim cross-check (advisory):** for each spec, the best set and top alternatives in each slot are also run through
+  [mythicsim-forever-engine](https://github.com/sage3648/mythicsim-forever-engine) (MIT). Rank flips or gaps over 2%
+  are listed in the change report as "investigate". They never block a run. The two engines share lineage, so agreement between them is weak
+  evidence and disagreement is the useful signal. It needs its own input adapter, so it is **not part of milestone 1**. Run it once by hand after milestone 1, then add it to CI.
+
+## 9. Change report (in every Prepped PR)
+
+For each spec, tier and encounter:
+- which picks moved, and by how much DPS/TMI/HPS
+- the cause of each move: upstream tag, Prepped item data, reference profile, override, or ledger change
+- missing-upstream items that were marked estimated, and (from milestone 2) MythicSim "investigate" flags
+- the pinned upstream tag, seed, Go version, runner image, ledger version and run ID
+
+The report also produces a **plain-language player changelog entry** for the release notes, for example
+"Cat: Blackstone Ring replaces X (+0.8%)".
+
+## 10. Prepped changes
+
+**Data**
+- The best set per spec, tier, encounter and filter case, plus per-slot rankings. Each row carries its **DPS/TMI/HPS difference
+  within the slot**, measured against the best set with the rest of that set equipped, plus an **"≈" flag**.
+- Keep the top 15 per slot, at 0.1 precision. That is about 5.5 KB per spec, tier and encounter, and about 300 KB per tier for all DPS specs and both encounters (`data/` is 336 KB today).
+- Each consumable's simmed DPS value.
+
+**Display**
+- Store the difference, but **show it as % of the best set's DPS**, which matches the existing "% of BiS" wording. The tooltip adds the raw figure.
+- Rows flagged "≈" show as **"≈ BiS"**, sort as ties, and **never trigger a bag arrow**.
+- For tanks, colour rows by better or worse and spell out the direction, for example "3% less damage taken", because lower TMI is better.
+- A **Two-hander versus MH+OH** row shows "Two-hander: see main hand" in Off hand, as it does today, and the main-hand row compares the full weapon setups.
+- Upgrade arrows, Equip best and the pick menus compare these differences instead of weight scores.
+
+**Labels and trust**
+- **Estimated items:** each item the sim didn't rank shows a short marker (for example "~3%"), explained in the legend and tooltip. It falls
+  back to the **SimGear weight score**, converted to the same unit.
+- **Whole specs without sim data** (healers, and bear until milestone 4) get one header label, "Estimated from weights", instead of a tag on every row.
+- **Provenance:** the panel header and About show "Rankings: wowsims/forever vX, run <date>, Pre-raid, single target", or "Estimated (weights)".
+- **Tooltip scope line:** "vs the best Pre-raid set, single target, 5-min boss, full raid buffs, no world buffs", or "4 targets, 1 min"
+  on AoE setups. The tooltip says the difference assumes the rest of the best set is equipped, not the player's own picks.
+- **Filtered BiS:** when a filter hides the top item, show why, for example "BiS: X (hidden: needs Leatherworking)".
+
+**Settings**
+- **Weights:** the sim is the default for simmed specs. The **MythicSim, Sixtysim and Custom** weight options all stay
+  available as an explicit opt-out: choosing one sets the sim aside for that spec or setup, and every row shows as estimated.
+  Unranked items and unsimmed specs use SimGear's weights, and the UI says so.
+- Setups with AoE turned on read the AoE rankings. Tank setups can switch to threat-first.
+- Healer specs keep SimGear scoring until §6 unlocks them.
+- The Enchants tab shows simmed enchant values.
+
+**Readiness (Prep %):** stays in **weight points** for milestone 1. Each slot's BiS item comes from the sim, so the tracker
+never disagrees with the slot panel. Sim differences appear only in slot views and tooltips. Prep % switches to DPS only once it
+can be computed honestly, which means simming the player's actual set (the deferred personal-sim feature, §12).
+
+**Rollout:** cat sim rankings are **on by default** in the first release, with a changelog entry. The MythicSim, Sixtysim and Custom weight options are the opt-out. No separate beta toggle. The player base is small, so the maintainer is effectively the first tester.
+
+**Store page:** update `docs/curseforge-description.md`. BiS is no longer "picked with SimGear's simmed scoring". SimGear stays a
+dependency, for healers and the estimated fallback. Credit wowsims/forever (MIT).
+
+## 11. Milestones
+
+1. **Feral cat, Pre-raid tier, single target, end to end:**
+   - candidate export and spec map
+   - missing-item triage and the first upstream item PR
+   - ledger gate with the feral facts
+   - full search on GitHub Actions, with runner throughput measured
+   - enchant pass and filter cases
+   - combat-log check
+   - cross-repo token and PR into Prepped
+   - Prepped displaying the differences
+
+   Also: test whether the exhaustive check (§5 step 3) ever beats quick mode by more than the noise on cat. That decides whether
+   quick mode is safe for milestone 2. The MythicSim cross-check is not in milestone 1 (§8).
+2. All DPS specs. They ship in **quick mode first** if the milestone 1 test shows the exhaustive check never beats quick mode by more than the noise on cat. The exhaustive run is added after. The MythicSim cross-check goes into CI here.
+3. AoE encounter.
+4. Tanks (needs the upstream bulk TMI PR and the boss model checked against logs).
+5. Healers (after the healing-demand model is built from raid logs).
+6. Raid tiers as loot data arrives, per-raid fight lengths from logs, and weekly scheduled runs.
+
+## 12. Open items carried forward
+
+- Exact threat floor for tanks and the TMI-versus-chance-of-death choice: decide once logs exist.
+- Inferring the tier from attunements and progress (for the "Auto" tier default).
+- Personal sims (Prepped export → local `prepped-sim` → import): later, not designed yet. Also the prerequisite for Prep % in DPS.
+
+## 13. Milestone 1 success criteria
+
+1. The sim's cat best set beats the weights-ranked set by more than its tie group, in the sim.
+2. The combat-log check on the maintainer's cat logs lands within a tolerance set before the check is run.
+3. Re-running the same inputs and seed gives identical picks.
+4. A full cat run finishes on GitHub Actions in under a day.
+5. The first release with sim data gets no new cat "wrong BiS" reports for two weeks.

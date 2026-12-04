@@ -1,0 +1,37 @@
+package crosscheck_test
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/JustinWhittecar/prepped-sim/crosscheck"
+)
+
+// Cape of the Black Baron as wowsims/forever v1.0.25 assets/database/db.json has it:
+// Agility 15, Attack Power 20, Ranged Attack Power 20, Armor 45.
+const capeDB = `{"items":[{"id":13340,"name":"Cape of the Black Baron","type":4,
+ "scalingOptions":{"0":{"randPropPoints":20,"stats":{"1":15,"14":20,"15":20,"27":45},"ilvl":63}}}]}`
+
+func load(t *testing.T, db string) crosscheck.Upstream {
+	t.Helper()
+	up, err := crosscheck.LoadUpstream(strings.NewReader(db))
+	if err != nil {
+		t.Fatalf("LoadUpstream: %v", err)
+	}
+	return up
+}
+
+func TestStatMismatchFailsTheRun(t *testing.T) {
+	cape := crosscheck.Candidate{ID: 13340, Name: "Cape of the Black Baron", Slot: "back", WeightRank: 1,
+		Stats: map[string]float64{"StatAgility": 14, "StatAttackPower": 20, "StatRangedAttackPower": 20, "StatArmor": 45}}
+
+	rep := crosscheck.Run([]crosscheck.Candidate{cape}, load(t, capeDB), 5)
+
+	if rep.OK() {
+		t.Fatal("a stat mismatch must fail the run")
+	}
+	want := crosscheck.Mismatch{ItemID: 13340, Stat: "StatAgility", Prepped: 14, Upstream: 15}
+	if len(rep.Mismatches) != 1 || rep.Mismatches[0] != want {
+		t.Fatalf("mismatches = %+v, want [%+v]", rep.Mismatches, want)
+	}
+}
