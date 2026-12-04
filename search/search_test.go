@@ -1,6 +1,7 @@
 package search_test
 
 import (
+	"encoding/json"
 	"testing"
 
 	"github.com/JustinWhittecar/prepped-sim/search"
@@ -279,4 +280,23 @@ func TestNoOffHandRowsBesideATwoHander(t *testing.T) {
 		t.Fatalf("off hand rows = %+v, want none (the best set wields a two-hander)", rows)
 	}
 	rowsEqual(t, "main hand", out.Rows["main hand"], []search.Row{{ID: 401, Tie: true}, {ID: 402, Delta: -30, PairedErr: 1}})
+}
+
+func TestReadsPreppedsExport(t *testing.T) {
+	// Lines as tools/sim_export.lua writes them (keys sorted).
+	export := `[
+{"id":226792,"name":"Feralheart Cap","setID":1667,"slot":"head","stats":{"StatAgility":16},"weightRank":2},
+{"id":18420,"name":"Bonecrusher","slot":"main hand","stats":{"StatStrength":26},"twoHand":true,"weightRank":1}
+]`
+	var got []search.Candidate
+	if err := json.Unmarshal([]byte(export), &got); err != nil {
+		t.Fatal(err)
+	}
+	want := []search.Candidate{
+		{ID: 226792, Name: "Feralheart Cap", Slot: "head", WeightRank: 2, SetID: 1667},
+		{ID: 18420, Name: "Bonecrusher", Slot: "main hand", WeightRank: 1, TwoHand: true},
+	}
+	if len(got) != 2 || got[0] != want[0] || got[1] != want[1] {
+		t.Fatalf("got %+v, want %+v", got, want)
+	}
 }

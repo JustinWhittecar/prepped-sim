@@ -25,12 +25,12 @@ type Racer interface {
 
 // Candidate is one item from Prepped's export, as the search needs it.
 type Candidate struct {
-	ID         int
-	Name       string
-	Slot       string
-	WeightRank int
-	TwoHand    bool // a two-hander: fills main hand and off hand
-	SetID      int  // the item set it belongs to; 0 for none
+	ID         int    `json:"id"`
+	Name       string `json:"name"`
+	Slot       string `json:"slot"`
+	WeightRank int    `json:"weightRank"`
+	TwoHand    bool   `json:"twoHand"` // a two-hander: fills main hand and off hand
+	SetID      int    `json:"setID"`   // the item set it belongs to; 0 for none
 }
 
 // Row is one item in a slot's ranking: raced in place against the best set (spec §5 step 5).
