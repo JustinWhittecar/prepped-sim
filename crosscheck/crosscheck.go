@@ -69,6 +69,8 @@ var notCompared = map[string]bool{
 	"StatSpellPiercing": true, "StatHasteRating": true, "StatExpertiseRating": true, "StatPhysicalDamage": true, "StatHP5": true,
 	"StatArcaneResistance": true, "StatFireResistance": true, "StatFrostResistance": true, "StatNatureResistance": true,
 	"StatShadowResistance": true,
+	// SimGear's stat list has no nature spell damage (no ITEM_MOD_NATURE_DAMAGE_DONE in its key map).
+	"StatNatureDamage": true,
 	// SimGear folds "spell damage" and "spell damage and healing" into one SpellPower, so upstream's healing
 	// power can't be predicted from it.
 	"StatHealingPower": true,

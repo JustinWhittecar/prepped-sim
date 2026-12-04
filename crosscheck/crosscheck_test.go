@@ -135,3 +135,14 @@ func TestHealingPowerIsNotCompared(t *testing.T) {
 		t.Fatalf("upstream's healing power must not fail the run: %+v", rep.Mismatches)
 	}
 }
+
+func TestNatureSpellDamageIsNotCompared(t *testing.T) {
+	// Prepped (SimGear) has no nature spell damage stat; v1.0.25 has 18289 as Stamina 7, Intellect 6, Nature 21.
+	db := `{"items":[{"id":18289,"name":"Barbed Thorn Necklace","scalingOptions":{"0":{"stats":{"2":7,"3":6,"10":21}}}}]}`
+	necklace := crosscheck.Candidate{ID: 18289, Name: "Barbed Thorn Necklace", Slot: "neck", WeightRank: 89,
+		Stats: map[string]float64{"StatStamina": 7, "StatIntellect": 6}}
+
+	if rep := crosscheck.Run([]crosscheck.Candidate{necklace}, load(t, db), 5); !rep.OK() {
+		t.Fatalf("upstream's nature damage must not fail the run: %+v", rep.Mismatches)
+	}
+}
