@@ -1,7 +1,11 @@
 // Package search finds a spec's best set by racing real gear options (spec §5), seeded by Prepped's weights.
 package search
 
-import "sort"
+import (
+	"fmt"
+	"sort"
+	"strings"
+)
 
 // Set is a full gear set: slot -> item ID.
 type Set map[string]int
@@ -25,6 +29,7 @@ type Candidate struct {
 	Slot       string
 	WeightRank int
 	TwoHand    bool // a two-hander: fills main hand and off hand
+	SetID      int  // the item set it belongs to; 0 for none
 }
 
 type Options struct {
@@ -52,15 +57,17 @@ func Run(r Racer, cands []Candidate, opts Options) Set {
 
 	best := Set{}
 	for _, g := range groups {
-		best = with(best, g.pos, g.choices[0])
+		if g.seed {
+			best = apply(best, g.moves[0])
+		}
 	}
 	for changed := true; changed; {
 		changed = false
 		for _, g := range groups {
 			var challengers []Set
-			for _, ids := range g.choices {
-				if !holds(best, g.pos, ids) {
-					challengers = append(challengers, with(best, g.pos, ids))
+			for _, m := range g.moves {
+				if next := apply(best, m); !same(next, best) {
+					challengers = append(challengers, next)
 				}
 			}
 			if win, ok := winner(r.Race(best, challengers)); ok {
@@ -71,14 +78,19 @@ func Run(r Racer, cands []Candidate, opts Options) Set {
 	return best
 }
 
-// group: set positions that change together, and the choices for them (item IDs by position; 0 = empty).
+// move: positions to fill together (item ID by position; 0 empties it).
+type move map[string]int
+
+// group: the moves raced against each other in one step. A slot's group seeds the set with its first move;
+// a set's group only offers its pieces together.
 type group struct {
-	pos     []string
-	choices [][]int
+	moves []move
+	seed  bool
 }
 
-// groupsOf: one group per export slot, with its top K by weights; the main and off hand are one group, so a
-// two-hander races a main hand + off hand pair. Choices keep weights' order, so the first is the seed.
+// groupsOf: one group per export slot, with its top K by weights (rings and trinkets as pairs; the main and
+// off hand as one group, so a two-hander races a main hand + off hand pair), then one per item set with two or
+// more pieces among them. Moves keep weights' order, so a slot's first is its seed.
 func groupsOf(cands []Candidate, k int) []group {
 	bySlot := map[string][]Candidate{}
 	for _, c := range cands {
@@ -105,26 +117,93 @@ func groupsOf(cands []Candidate, k int) []group {
 			ids = append(ids, c.ID)
 		}
 		pos := positions(slot)
-		if ch := combinations(ids, len(pos)); len(ch) > 0 {
-			out = append(out, group{pos: pos, choices: ch})
+		g := group{seed: true}
+		for _, ch := range combinations(ids, len(pos)) {
+			g.moves = append(g.moves, fill(pos, ch))
+		}
+		if len(g.moves) > 0 {
+			out = append(out, g)
 		}
 	}
-	if w := weapons(top["main hand"], top["off hand"]); len(w.choices) > 0 {
+	if w := weapons(top["main hand"], top["off hand"]); len(w.moves) > 0 {
 		out = append(out, w)
+	}
+	return append(out, sets(slots, top)...)
+}
+
+// sets: for each item set, its best piece by weights in each one-item slot, tried two or more at a time.
+func sets(slots []string, top map[string][]Candidate) []group {
+	pieces := map[int]move{}
+	var ids []int
+	for _, slot := range slots {
+		if len(positions(slot)) != 1 {
+			continue
+		}
+		for _, c := range top[slot] {
+			if c.SetID == 0 {
+				continue
+			}
+			if pieces[c.SetID] == nil {
+				pieces[c.SetID] = move{}
+				ids = append(ids, c.SetID)
+			}
+			if _, ok := pieces[c.SetID][slot]; !ok {
+				pieces[c.SetID][slot] = c.ID
+			}
+		}
+	}
+	sort.Ints(ids)
+	var out []group
+	for _, id := range ids {
+		var have []string
+		for _, slot := range slots {
+			if _, ok := pieces[id][slot]; ok {
+				have = append(have, slot)
+			}
+		}
+		var g group
+		for n := 2; n <= len(have); n++ {
+			for _, subset := range combinations(indexes(len(have)), n) {
+				m := move{}
+				for _, i := range subset {
+					m[have[i]] = pieces[id][have[i]]
+				}
+				g.moves = append(g.moves, m)
+			}
+		}
+		if len(g.moves) > 0 {
+			out = append(out, g)
+		}
 	}
 	return out
 }
 
+func indexes(n int) []int {
+	out := make([]int, n)
+	for i := range out {
+		out[i] = i
+	}
+	return out
+}
+
+func fill(pos []string, ids []int) move {
+	m := move{}
+	for i, p := range pos {
+		m[p] = ids[i]
+	}
+	return m
+}
+
 // weapons: each two-hander alone, and each one-handed main hand with each off hand (alone if there is none).
 func weapons(mains, offs []Candidate) group {
-	g := group{pos: []string{"main hand", "off hand"}}
+	g := group{seed: true}
 	for _, m := range mains {
 		switch {
 		case m.TwoHand || len(offs) == 0:
-			g.choices = append(g.choices, []int{m.ID, 0})
+			g.moves = append(g.moves, move{"main hand": m.ID, "off hand": 0})
 		default:
 			for _, o := range offs {
-				g.choices = append(g.choices, []int{m.ID, o.ID})
+				g.moves = append(g.moves, move{"main hand": m.ID, "off hand": o.ID})
 			}
 		}
 	}
@@ -145,22 +224,25 @@ func combinations(ids []int, n int) [][]int {
 	return out
 }
 
-// holds: whether the set already wears these items in these positions, in any order.
-func holds(s Set, pos []string, ids []int) bool {
-	want := map[int]int{}
-	for _, id := range ids {
-		want[id]++
+// same: whether two sets wear the same items, rings and trinkets in either order.
+func same(a, b Set) bool {
+	count := map[string]int{}
+	for p, id := range a {
+		count[pairName(p)+":"+fmt.Sprint(id)]++
 	}
-	for _, p := range pos {
-		want[s[p]]--
+	for p, id := range b {
+		count[pairName(p)+":"+fmt.Sprint(id)]--
 	}
-	for _, n := range want {
+	for _, n := range count {
 		if n != 0 {
 			return false
 		}
 	}
 	return true
 }
+
+// pairName: "finger 1" and "finger 2" are one slot for comparing sets.
+func pairName(p string) string { return strings.TrimSuffix(strings.TrimSuffix(p, " 1"), " 2") }
 
 // winner: the challenger with the biggest gain, if it wins outside the tie group.
 func winner(results []Result) (Set, bool) {
@@ -176,16 +258,16 @@ func winner(results []Result) (Set, bool) {
 	return top.Set, true
 }
 
-func with(s Set, pos []string, ids []int) Set {
-	out := make(Set, len(s)+len(pos))
+func apply(s Set, m move) Set {
+	out := make(Set, len(s)+len(m))
 	for k, v := range s {
 		out[k] = v
 	}
-	for i, p := range pos {
-		if ids[i] == 0 {
+	for p, id := range m {
+		if id == 0 {
 			delete(out, p)
 		} else {
-			out[p] = ids[i]
+			out[p] = id
 		}
 	}
 	return out

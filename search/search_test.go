@@ -153,3 +153,32 @@ func TestATwoHanderLeavesTheOffHandEmpty(t *testing.T) {
 		t.Fatalf("best = %v, want two-hander 401 and no off hand (got off hand %d)", best, off)
 	}
 }
+
+func TestSetPiecesAreTriedTogether(t *testing.T) {
+	// Set 7's two pieces give +20 together. Seed 101 + 201 = 80. One piece at a time loses (75 and 75);
+	// both together = 45 + 25 + 20 = 90, a win by 10.
+	set7 := map[int]bool{102: true, 202: true}
+	cands := []search.Candidate{
+		{ID: 101, Slot: "head", WeightRank: 1}, {ID: 102, Slot: "head", WeightRank: 2, SetID: 7},
+		{ID: 201, Slot: "hands", WeightRank: 1}, {ID: 202, Slot: "hands", WeightRank: 2, SetID: 7},
+	}
+	racer := fakeRacer{value: map[int]float64{101: 50, 102: 45, 201: 30, 202: 25}, pairedErr: 1,
+		bonus: func(s search.Set) float64 {
+			n := 0
+			for _, id := range s {
+				if set7[id] {
+					n++
+				}
+			}
+			if n >= 2 {
+				return 20
+			}
+			return 0
+		}}
+
+	best := search.Run(racer, cands, search.Options{K: 5})
+
+	if best["head"] != 102 || best["hands"] != 202 {
+		t.Fatalf("best = %v, want set 7: head 102 + hands 202", best)
+	}
+}
