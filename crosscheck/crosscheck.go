@@ -31,6 +31,7 @@ type Mismatch struct {
 
 type Report struct {
 	Mismatches []Mismatch
+	Estimated  []int // missing upstream but outside its slot's top K: ranked by weights, not simmed
 }
 
 func (r Report) OK() bool { return len(r.Mismatches) == 0 }
@@ -90,6 +91,10 @@ func LoadUpstream(r io.Reader) (Upstream, error) {
 func Run(cands []Candidate, up Upstream, topK int) Report {
 	var rep Report
 	for _, c := range cands {
+		if _, ok := up[c.ID]; !ok {
+			rep.Estimated = append(rep.Estimated, c.ID)
+			continue
+		}
 		prepped := map[int]float64{}
 		var unknown []string
 		for name, v := range c.Stats {

@@ -63,3 +63,20 @@ func TestStatNameUpstreamDoesNotKnowIsReportedByName(t *testing.T) {
 		t.Fatalf("mismatches = %+v, want %+v", rep.Mismatches, want)
 	}
 }
+
+// 226815 is a Forever Feralheart piece; wowsims/forever v1.0.25's db.json doesn't have it.
+var feralheart = func(rank int) crosscheck.Candidate {
+	return crosscheck.Candidate{ID: 226815, Name: "Feralheart", Slot: "head", WeightRank: rank,
+		Stats: map[string]float64{"StatAgility": 16, "StatArmor": 120}}
+}
+
+func TestMissingItemOutsideTopKIsEstimatedAndPasses(t *testing.T) {
+	rep := crosscheck.Run([]crosscheck.Candidate{feralheart(6)}, load(t, capeDB), 5)
+
+	if !rep.OK() {
+		t.Fatalf("a missing item outside the top 5 must not fail the run: %+v", rep)
+	}
+	if len(rep.Estimated) != 1 || rep.Estimated[0] != 226815 {
+		t.Fatalf("estimated = %v, want [226815]", rep.Estimated)
+	}
+}
