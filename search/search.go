@@ -27,7 +27,7 @@ type Candidate struct {
 }
 
 type Options struct {
-	K int // candidates tried per slot, best by weights first
+	K int // candidates tried per slot: the top K of those given (already filtered), best by weights first
 }
 
 // TieSE: a challenger replaces the baseline only when it wins by more than this many paired standard errors

@@ -86,9 +86,16 @@ func TestPassesRepeatUntilNothingChanges(t *testing.T) {
 }
 
 func TestOnlyTheTopKByWeightsAreTried(t *testing.T) {
-	// 106 would win by a mile, but weights rank it 6th and K is 5: the search never tries it.
-	cands := []search.Candidate{{ID: 101, Slot: "head", WeightRank: 1}, {ID: 106, Slot: "head", WeightRank: 6}}
-	racer := fakeRacer{value: map[int]float64{101: 50, 106: 500}, pairedErr: 1}
+	// K counts the candidates the search is given (already filtered), best by weights first. 106 would win by a
+	// mile, but it is the 6th of them and K is 5: the search never tries it.
+	var cands []search.Candidate
+	value := map[int]float64{}
+	for i := 1; i <= 6; i++ {
+		cands = append(cands, search.Candidate{ID: 100 + i, Slot: "head", WeightRank: i})
+		value[100+i] = 50
+	}
+	value[106] = 500
+	racer := fakeRacer{value: value, pairedErr: 1}
 
 	if best := search.Run(racer, cands, search.Options{K: 5}); best["head"] != 101 {
 		t.Fatalf("head = %d, want 101 (106 is outside the top 5)", best["head"])
