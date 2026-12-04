@@ -71,6 +71,19 @@ var notCompared = map[string]bool{
 	"StatShadowResistance": true,
 }
 
+// comparable is an upstream item's stats as Prepped expresses them: Prepped's armor is one number, upstream
+// splits it into Armor and BonusArmor.
+func comparable(stats map[int]float64) map[int]float64 {
+	out := make(map[int]float64, len(stats))
+	for i, v := range stats {
+		out[i] = v
+	}
+	armor, bonus := statIndex["StatArmor"], statIndex["StatBonusArmor"]
+	out[armor] += out[bonus]
+	delete(out, bonus)
+	return out
+}
+
 func LoadUpstream(r io.Reader) (Upstream, error) {
 	var db struct {
 		Items []struct {
@@ -118,11 +131,12 @@ func Run(cands []Candidate, up Upstream, topK int) Report {
 				unknown = append(unknown, name)
 			}
 		}
+		theirs := comparable(up[c.ID])
 		for i, name := range statNames {
 			if notCompared[name] {
 				continue
 			}
-			if p, u := prepped[i], up[c.ID][i]; p != u {
+			if p, u := prepped[i], theirs[i]; p != u {
 				rep.Mismatches = append(rep.Mismatches, Mismatch{ItemID: c.ID, Stat: name, Prepped: p, Upstream: u})
 			}
 		}

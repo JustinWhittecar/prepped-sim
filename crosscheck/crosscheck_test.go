@@ -109,3 +109,19 @@ func TestStatsPreppedCannotExpressAreNotCompared(t *testing.T) {
 		t.Fatalf("upstream's Nature Resistance must not fail the run: %+v", rep.Mismatches)
 	}
 }
+
+func TestArmorComparesAsTheTotalOfArmorAndBonusArmor(t *testing.T) {
+	custodian := crosscheck.Candidate{ID: 868, Name: "Ardent Custodian", Slot: "main hand", WeightRank: 1,
+		Stats: map[string]float64{"StatDefenseRating": 5, "StatArmor": 100}}
+	short := custodian
+	short.Stats = map[string]float64{"StatDefenseRating": 5, "StatArmor": 90}
+
+	if rep := crosscheck.Run([]crosscheck.Candidate{custodian}, load(t, sharedDB), 5); !rep.OK() {
+		t.Fatalf("100 armor = upstream's 0 armor + 100 bonus armor: %+v", rep.Mismatches)
+	}
+	rep := crosscheck.Run([]crosscheck.Candidate{short}, load(t, sharedDB), 5)
+	want := crosscheck.Mismatch{ItemID: 868, Stat: "StatArmor", Prepped: 90, Upstream: 100}
+	if len(rep.Mismatches) != 1 || rep.Mismatches[0] != want {
+		t.Fatalf("mismatches = %+v, want [%+v]", rep.Mismatches, want)
+	}
+}
