@@ -55,7 +55,7 @@ var EngineFacts = []Fact{
 	ratingFact("expertise-rating", "10 expertise rating = 1% expertise", stats.ExpertiseRating, proto.PseudoStat_PseudoStatExpertisePercent, 10),
 	{ID: "hit-cap", Statement: "melee hit caps at 8% against a level-63 boss", Source: "spec §8", Date: "2026-12-04", Want: 8,
 		measure: hitCap},
-	{ID: "weapon-dps", Statement: "1 weapon DPS is worth 14 cat attack power", Source: "logs, spec §8", Date: "2026-11-26", Want: 14,
+	{ID: "weapon-dps", Statement: "1 weapon DPS is worth 15 cat attack power", Source: "logs, EV-0259 (wowsims/forever#1399)", Date: "2026-12-04", Want: 15,
 		measure: weaponDPS},
 	{ID: "bear-enchant-armor", Statement: "Dire Bear Form multiplies armor from enchants by 4.6", Source: "in game, spec §8",
 		Date: "2026-12-02", Want: 4.6, measure: bearEnchantArmor},

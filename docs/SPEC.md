@@ -132,8 +132,9 @@ Inferring the tier from attunements and progress is an open item (§12).
   - **Engine facts**, each with a test against the engine:
     - 10 rating per 1% hit, expertise and haste; 14 per 1% crit. Tested with `ComputeStats` final stats.
     - Hit cap 8% against a level-63 boss. Tested with a stat sweep that flattens at 8%.
-    - Weapon DPS gives about 14 cat AP per point (logs, 2026-11-26). Tested with a same-seed paired sim of +1 weapon DPS against
-      +14 AP, which must be equal within the paired error.
+    - Weapon DPS gives 15 cat AP per point of table DPS (logs re-read 2026-12-04, upstream EV-0259; the earlier "about 14"
+      used rounded DPS). Tested with a same-seed paired sim of +1 weapon DPS against +15 AP, which must be equal within the
+      paired error. Fails on v1.0.25 (4.4 AP); fix in wowsims/forever#1399.
     - Dire Bear Form multiplies enchant armor ×4.6 (in game, 2026-12-02). Tested with `ComputeStats` in Dire Bear Form.
   - **Data facts**, tested against Prepped's candidate export and the reference profile:
     - Manual Crowd Pummeler doesn't work on Forever.
