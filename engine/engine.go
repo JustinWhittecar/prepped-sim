@@ -18,10 +18,12 @@ func init() { sim.RegisterAll() }
 // Racer races sets for one spec map entry. Precision: the run's target error, in percent of the mean (upstream's
 // SimPrecision.target_error_pct); it sets the smallest difference the ranking tells apart.
 type Racer struct {
-	Player    *proto.Player
-	Seed      int64
-	Precision float64
-	Sims      atomic.Int64 // bulk runs made, for the cost report
+	Player      *proto.Player
+	Consumables []profile.Consumable // Prepped's plan; the baseline's are fitted to its main hand, each challenger's by upstream
+	Seed        int64
+	Precision   float64
+	Sims        atomic.Int64 // bulk runs made, for the cost report
+	BaselineDPS float64      // the last race's baseline mean DPS, so a run can show the level it measured at
 }
 
 var requests atomic.Int64
@@ -35,6 +37,8 @@ func (r *Racer) Race(baseline search.Set, challengers []search.Set) []search.Res
 		panic(err)
 	}
 	base.SimOptions.Precision = &proto.SimPrecision{TargetErrorPct: r.Precision}
+	// Each challenger's lane fits the Dense stones to its own weapons (upstream's adjustCandidateImbues).
+	base.Raid.Parties[0].Players[0].Consumables, _ = profile.Consumes(r.Consumables, int32(baseline["main hand"]))
 	req := &proto.BulkSimRequest{BaseRequest: base, AllResults: true}
 	for i, c := range challengers {
 		cr, err := profile.Build(r.Player, c, r.Seed)
@@ -56,6 +60,7 @@ func (r *Racer) Race(baseline search.Set, challengers []search.Set) []search.Res
 		panic(fmt.Sprintf("bulk sim failed: %v", final.GetError()))
 	}
 	baseDPS := final.GetBaseline().GetDpsMetrics().GetAvg()
+	r.BaselineDPS = baseDPS
 	out := make([]search.Result, len(challengers))
 	seen := make([]bool, len(challengers))
 	for _, res := range final.GetTopResults() {

@@ -2,7 +2,8 @@
 //
 //	prepped-sim -candidates feral_cat.json -upstream ../src/forever -k 2
 //
-// Milestone 1 tracer: feral cat only, Tauren (owner 2026-12-04), upstream's default talents and rotation; no consumables yet.
+// Milestone 1 tracer: feral cat only, Tauren (owner 2026-12-04), upstream's default talents and rotation, Prepped's
+// consumable plan.
 package main
 
 import (
@@ -18,6 +19,7 @@ import (
 
 	"github.com/JustinWhittecar/prepped-sim/crosscheck"
 	"github.com/JustinWhittecar/prepped-sim/engine"
+	"github.com/JustinWhittecar/prepped-sim/profile"
 	"github.com/JustinWhittecar/prepped-sim/search"
 	"github.com/wowsims/forever/sim/core/proto"
 	"github.com/wowsims/forever/sim/siml"
@@ -25,6 +27,7 @@ import (
 
 func main() {
 	candPath := flag.String("candidates", "", "Prepped's candidate export (tools/sim_export.lua)")
+	consPath := flag.String("consumables", "", "Prepped's consumable plan (tools/sim_export.lua <Class> <SPEC> consumables)")
 	upstream := flag.String("upstream", "../src/forever", "the upstream checkout at the pinned tag")
 	k := flag.Int("k", 2, "candidates tried per slot")
 	rows := flag.Int("rows", 0, "items ranked per slot (0: no rows)")
@@ -60,7 +63,19 @@ func main() {
 		Consumables: &proto.ConsumesSpec{},
 		Spec:        &proto.Player_FeralCatDruid{FeralCatDruid: &proto.FeralCatDruid{Options: &proto.FeralCatDruid_Options{AssumeBleedActive: true}}},
 	}
-	racer := &engine.Racer{Player: player, Seed: *seed, Precision: *precision}
+	var cons []profile.Consumable
+	if *consPath != "" {
+		b, err := os.ReadFile(*consPath)
+		must(err)
+		must(json.Unmarshal(b, &cons))
+		_, skipped := profile.Consumes(cons, 0)
+		for _, c := range skipped {
+			if c.Family != "weapon" { // weapon buffs are fitted per set, not skipped
+				fmt.Printf("consumable not simmed (upstream lacks it): %d %s\n", c.ID, c.Name)
+			}
+		}
+	}
+	racer := &engine.Racer{Player: player, Consumables: cons, Seed: *seed, Precision: *precision}
 	fmt.Printf("candidates: %s (%d); rotation: %s; seed %d; precision %.2f%%; K %d\n", *candPath, len(cands), apl, *seed, *precision, *k)
 
 	start := time.Now()
@@ -84,6 +99,10 @@ func main() {
 	// Success criterion 1 (spec §13): the sim's best set against the weights' own picks (K 1: no racing).
 	seedSet := search.Run(noRace{}, cands, search.Options{K: 1, Exclude: exclude}).Best
 	vs := racer.Race(seedSet, []search.Set{out.Best})[0]
+	fmt.Printf("weights' set: %.1f DPS; consumables: %v\n", racer.BaselineDPS, func() any {
+		c, _ := profile.Consumes(cons, int32(seedSet["main hand"]))
+		return c
+	}())
 	fmt.Printf("best set vs weights' set: %+.2f DPS ± %.2f paired SE (tie group: < %.2f)\n", vs.Delta, vs.PairedErr, search.TieSE*vs.PairedErr)
 	for _, p := range pos {
 		if ids := out.Best[p]; seedSet[p] != ids {
