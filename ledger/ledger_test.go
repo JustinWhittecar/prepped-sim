@@ -8,6 +8,8 @@ import (
 	"github.com/JustinWhittecar/prepped-sim/ledger"
 )
 
+func init() { ledger.UpstreamDir = "../../src/forever" }
+
 // Every engine fact holds on the pinned engine. Each result names what it measured.
 func TestEveryEngineFactHoldsOnThePinnedEngine(t *testing.T) {
 	for _, f := range ledger.EngineFacts {
@@ -31,7 +33,7 @@ func TestAFactWithAWrongNumberFails(t *testing.T) {
 }
 
 func TestTheRatingFactsAreInTheLedger(t *testing.T) {
-	want := map[string]bool{"crit-rating": true, "hit-rating": true, "haste-rating": true, "expertise-rating": true, "hit-cap": true}
+	want := map[string]bool{"crit-rating": true, "hit-rating": true, "haste-rating": true, "expertise-rating": true, "hit-cap": true, "weapon-dps": true, "bear-enchant-armor": true}
 	for _, f := range ledger.EngineFacts {
 		delete(want, f.ID)
 	}

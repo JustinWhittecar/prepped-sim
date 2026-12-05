@@ -6,14 +6,17 @@ import (
 	"fmt"
 	"math"
 
+	"path/filepath"
+	"sync/atomic"
+
+	"github.com/JustinWhittecar/prepped-sim/engine" // registers the classes
 	"github.com/JustinWhittecar/prepped-sim/profile"
-	"github.com/wowsims/forever/sim"
+	"github.com/JustinWhittecar/prepped-sim/search"
 	"github.com/wowsims/forever/sim/core"
 	"github.com/wowsims/forever/sim/core/proto"
 	"github.com/wowsims/forever/sim/core/stats"
+	"github.com/wowsims/forever/sim/siml"
 )
-
-func init() { sim.RegisterAll() }
 
 // Fact: one engine fact. Want is the number the fact states; the check measures the engine's.
 type Fact struct {
@@ -22,7 +25,9 @@ type Fact struct {
 	Source    string // in-game measurement, Blizzard post, log, or user statement
 	Date      string
 	Want      float64
-	measure   func() (float64, string) // the engine's number, and how it was measured
+	// measure: the engine's number, and how it was measured. A fact the engine can't put a number on alone (a paired
+	// race) measures how far Want is off instead, in Want's units, and returns 0 when it is within the race's error.
+	measure func(want float64) (float64, string)
 }
 
 // Result: whether the engine agrees, and what was measured.
@@ -35,7 +40,7 @@ type Result struct {
 // moves in ComputeStats' final stats.
 func ratingFact(id, statement string, rating stats.Stat, percent proto.PseudoStat, want float64) Fact {
 	return Fact{ID: id, Statement: statement, Source: "spec §8 (Forever's rating table)", Date: "2026-12-04", Want: want,
-		measure: func() (float64, string) {
+		measure: func(float64) (float64, string) {
 			const added = 140
 			before, after := catPercent(rating, 0, percent), catPercent(rating, added, percent)
 			per := added / (after - before)
@@ -50,11 +55,91 @@ var EngineFacts = []Fact{
 	ratingFact("expertise-rating", "10 expertise rating = 1% expertise", stats.ExpertiseRating, proto.PseudoStat_PseudoStatExpertisePercent, 10),
 	{ID: "hit-cap", Statement: "melee hit caps at 8% against a level-63 boss", Source: "spec §8", Date: "2026-12-04", Want: 8,
 		measure: hitCap},
+	{ID: "weapon-dps", Statement: "1 weapon DPS is worth 14 cat attack power", Source: "logs, spec §8", Date: "2026-11-26", Want: 14,
+		measure: weaponDPS},
+	{ID: "bear-enchant-armor", Statement: "Dire Bear Form multiplies armor from enchants by 4.6", Source: "in game, spec §8",
+		Date: "2026-12-02", Want: 4.6, measure: bearEnchantArmor},
+}
+
+// bearEnchantArmor: a Tauren bear wearing Cape of the Black Baron (13340), with and without Enchant Cloak - Superior
+// Defense (effect 1889, +70 bonus armor in upstream's records): how many times 70 the bear's armor rises.
+func bearEnchantArmor(float64) (float64, string) {
+	const enchant, added = 1889, 70.0
+	armor := func(e int32) float64 {
+		p := &proto.Player{Name: "Bear", Class: proto.Class_ClassDruid, Race: proto.Race_RaceTauren,
+			TalentsString: "050021-53200032123012125001-055", Consumables: &proto.ConsumesSpec{},
+			Spec: &proto.Player_FeralBearDruid{FeralBearDruid: &proto.FeralBearDruid{Options: &proto.FeralBearDruid_Options{}}}}
+		req, err := profile.Build(p, search.Set{"back": 13340}, 1)
+		if err != nil {
+			panic(err)
+		}
+		req.Raid.Parties[0].Players[0].Equipment.Items[proto.ItemSlot_ItemSlotBack].Enchant = e
+		res := core.ComputeStats(&proto.ComputeStatsRequest{Raid: req.Raid, Encounter: req.Encounter, SkipRotation: true})
+		if res.ErrorResult != "" {
+			panic(res.ErrorResult)
+		}
+		return res.RaidStats.Parties[0].Players[0].FinalStats.Stats[stats.Armor]
+	}
+	without, with := armor(0), armor(enchant)
+	return (with - without) / added, fmt.Sprintf("bear armor %.1f -> %.1f with +%.0f enchant armor: x%.3f", without, with, added, (with-without)/added)
+}
+
+// UpstreamDir: the pinned engine's checkout, for the cat's rotation (ui/specs/druid/feralcat/apls/adaptive.apl.siml).
+var UpstreamDir = "../src/forever"
+
+// Precision of the paired races, in percent of the mean (upstream's SimPrecision.target_error_pct).
+var Precision = 0.05
+
+var testItemID atomic.Int32
+
+// weaponDPS races, same seed and paired, a cat with a plain 101 DPS two-hand mace against the same mace at 100 DPS
+// carrying `want` attack power. They must tie by the search's rule (search.TieSE paired errors); the result is the
+// difference converted to attack power at the measured rate, so a fact that holds measures exactly `want`.
+func weaponDPS(want float64) (float64, string) {
+	base := int32(990000) + testItemID.Add(3)
+	core.AddToDatabase(&proto.SimDatabase{Items: []*proto.SimItem{
+		testMace(base, 100, want), testMace(base+1, 101, 0), testMace(base+2, 100, 0),
+	}})
+	r := &engine.Racer{Player: ratedCat(), Seed: 20261204, Precision: Precision}
+	res := r.Race(search.Set{"main hand": int(base)}, []search.Set{{"main hand": int(base + 1)}, {"main hand": int(base + 2)}})
+	dps, bare := res[0], res[1]
+	// bare: the mace without the attack power, so -bare.Delta is what `want` attack power is worth.
+	perAP := -bare.Delta / want
+	how := fmt.Sprintf("at %.1f DPS: +1 weapon DPS vs +%g AP %+.3f ± %.3f; +%g AP = %.3f DPS", r.BaselineDPS, want, dps.Delta,
+		dps.PairedErr, want, -bare.Delta)
+	if math.Abs(dps.Delta) <= search.TieSE*dps.PairedErr {
+		return want, how + " (tie)"
+	}
+	return want + dps.Delta/perAP, how + fmt.Sprintf(" -> 1 weapon DPS = %.2f AP", want+dps.Delta/perAP)
+}
+
+// testMace: a two-hand mace with nothing but its damage (speed 3.0) and `ap` attack power, the engine's own record shape.
+func testMace(id int32, dps, ap float64) *proto.SimItem {
+	st := map[int32]float64{}
+	if ap != 0 {
+		st[int32(stats.AttackPower)] = ap
+	}
+	return &proto.SimItem{Id: id, Name: fmt.Sprintf("Ledger Mace %.0f DPS +%g AP", dps, ap),
+		Type: proto.ItemType_ItemTypeWeapon, WeaponType: proto.WeaponType_WeaponTypeMace, HandType: proto.HandType_HandTypeTwoHand,
+		WeaponSpeed: 3, ScalingOptions: map[int32]*proto.ScalingItemProperties{0: {
+			WeaponDamageMin: dps*3 - 50, WeaponDamageMax: dps*3 + 50, UnroundedDps: float32(dps), Stats: st,
+		}}}
+}
+
+// ratedCat: the reference cat with its rotation, for races.
+func ratedCat() *proto.Player {
+	f, err := siml.ReadFile(filepath.Join(UpstreamDir, "ui/specs/druid/feralcat/apls/adaptive.apl.siml"))
+	if err != nil {
+		panic(err)
+	}
+	p := cat()
+	p.Rotation, p.ReactionTimeMs = f.Rotation(), 250
+	return p
 }
 
 // hitCap sweeps hit rating on a cat against the reference boss: below the cap, sheet hit plus the miss left must be
 // one number (the cap); at and above it the miss left must be 0. Anything else isn't a cap, and measures as NaN.
-func hitCap() (float64, string) {
+func hitCap(float64) (float64, string) {
 	cap, steps := math.NaN(), ""
 	for rating := 0.0; rating <= 120; rating += 10 {
 		hit, left := catHit(rating)
@@ -83,8 +168,17 @@ func catHit(rating float64) (hit, left float64) {
 
 // Check measures the fact on the pinned engine. Equal to 1e-6 relative: the engine's numbers are exact ratios.
 func Check(f Fact) Result {
-	got, how := f.measure()
+	got, how := f.measure(f.Want)
 	return Result{Pass: math.Abs(got-f.Want) <= 1e-6*math.Abs(f.Want), Measured: how}
+}
+
+// cat: the reference feral cat (spec §4): Tauren, upstream's default talents, bleeds assumed.
+func cat() *proto.Player {
+	return &proto.Player{
+		Name: "Cat", Class: proto.Class_ClassDruid, Race: proto.Race_RaceTauren,
+		TalentsString: "050021-53200032123012125001-055", Consumables: &proto.ConsumesSpec{},
+		Spec: &proto.Player_FeralCatDruid{FeralCatDruid: &proto.FeralCatDruid{Options: &proto.FeralCatDruid_Options{AssumeBleedActive: true}}},
+	}
 }
 
 // catPercent: a Tauren feral cat with no gear and the reference raid's buffs, plus `amount` of `rating` as bonus
@@ -96,11 +190,7 @@ func catPercent(rating stats.Stat, amount float64, percent proto.PseudoStat) flo
 // computeCat: ComputeStats for the cat with `amount` of `rating` as bonus stats. The attack tables need the rotation
 // set up (skipRotation false).
 func computeCat(rating stats.Stat, amount float64, skipRotation bool) *proto.ComputeStatsResult {
-	player := &proto.Player{
-		Name: "Cat", Class: proto.Class_ClassDruid, Race: proto.Race_RaceTauren,
-		TalentsString: "050021-53200032123012125001-055", Consumables: &proto.ConsumesSpec{},
-		Spec: &proto.Player_FeralCatDruid{FeralCatDruid: &proto.FeralCatDruid{Options: &proto.FeralCatDruid_Options{AssumeBleedActive: true}}},
-	}
+	player := cat()
 	var bonus stats.Stats
 	bonus[rating] = amount
 	player.BonusStats = &proto.UnitStats{Stats: bonus.ToProtoArray()}
