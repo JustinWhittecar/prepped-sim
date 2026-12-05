@@ -6,16 +6,14 @@ import (
 	"fmt"
 	"math"
 
-	"path/filepath"
 	"sync/atomic"
 
-	"github.com/JustinWhittecar/prepped-sim/engine" // registers the classes
+	_ "github.com/JustinWhittecar/prepped-sim/engine" // registers the classes
 	"github.com/JustinWhittecar/prepped-sim/profile"
 	"github.com/JustinWhittecar/prepped-sim/search"
 	"github.com/wowsims/forever/sim/core"
 	"github.com/wowsims/forever/sim/core/proto"
 	"github.com/wowsims/forever/sim/core/stats"
-	"github.com/wowsims/forever/sim/siml"
 )
 
 // Fact: one engine fact. Want is the number the fact states; the check measures the engine's.
@@ -84,33 +82,29 @@ func bearEnchantArmor(float64) (float64, string) {
 	return (with - without) / added, fmt.Sprintf("bear armor %.1f -> %.1f with +%.0f enchant armor: x%.3f", without, with, added, (with-without)/added)
 }
 
-// UpstreamDir: the pinned engine's checkout, for the cat's rotation (ui/specs/druid/feralcat/apls/adaptive.apl.siml).
-var UpstreamDir = "../src/forever"
-
-// Precision of the paired races, in percent of the mean (upstream's SimPrecision.target_error_pct).
-var Precision = 0.05
-
 var testItemID atomic.Int32
 
-// weaponDPS races, same seed and paired, a cat with a plain 101 DPS two-hand mace against the same mace at 100 DPS
-// carrying `want` attack power. They must tie by the search's rule (search.TieSE paired errors); the result is the
-// difference converted to attack power at the measured rate, so a fact that holds measures exactly `want`.
-func weaponDPS(want float64) (float64, string) {
-	base := int32(990000) + testItemID.Add(3)
-	core.AddToDatabase(&proto.SimDatabase{Items: []*proto.SimItem{
-		testMace(base, 100, want), testMace(base+1, 101, 0), testMace(base+2, 100, 0),
-	}})
-	r := &engine.Racer{Player: ratedCat(), Seed: 20261204, Precision: Precision}
-	res := r.Race(search.Set{"main hand": int(base)}, []search.Set{{"main hand": int(base + 1)}, {"main hand": int(base + 2)}})
-	dps, bare := res[0], res[1]
-	// bare: the mace without the attack power, so -bare.Delta is what `want` attack power is worth.
-	perAP := -bare.Delta / want
-	how := fmt.Sprintf("at %.1f DPS: +1 weapon DPS vs +%g AP %+.3f ± %.3f; +%g AP = %.3f DPS", r.BaselineDPS, want, dps.Delta,
-		dps.PairedErr, want, -bare.Delta)
-	if math.Abs(dps.Delta) <= search.TieSE*dps.PairedErr {
-		return want, how + " (tie)"
+// weaponDPS: Cat Form attack power with a plain 110 DPS two-hand mace against the same mace at 100 DPS, per point of DPS.
+// Measured on the sheet (ComputeStats), not in a race: white hits keep the measured paw endpoints (EV-0041), so a race of
+// weapon DPS against attack power differs by the paw's share and can't test the rate.
+func weaponDPS(float64) (float64, string) {
+	const step = 10.0
+	base := int32(990000) + testItemID.Add(2)
+	core.AddToDatabase(&proto.SimDatabase{Items: []*proto.SimItem{testMace(base, 100, 0), testMace(base+1, 100+step, 0)}})
+	ap := func(id int32) float64 {
+		req, err := profile.Build(cat(), search.Set{"main hand": int(id)}, 1)
+		if err != nil {
+			panic(err)
+		}
+		res := core.ComputeStats(&proto.ComputeStatsRequest{Raid: req.Raid, Encounter: req.Encounter, SkipRotation: true})
+		if res.ErrorResult != "" {
+			panic(res.ErrorResult)
+		}
+		return res.RaidStats.Parties[0].Players[0].FinalStats.Stats[stats.AttackPower]
 	}
-	return want + dps.Delta/perAP, how + fmt.Sprintf(" -> 1 weapon DPS = %.2f AP", want+dps.Delta/perAP)
+	lo, hi := ap(base), ap(base+1)
+	per := (hi - lo) / step
+	return per, fmt.Sprintf("Cat Form attack power %.1f with a 100 DPS mace, %.1f at %.0f DPS: %.2f a point", lo, hi, 100+step, per)
 }
 
 // testMace: a two-hand mace with nothing but its damage (speed 3.0) and `ap` attack power, the engine's own record shape.
@@ -124,17 +118,6 @@ func testMace(id int32, dps, ap float64) *proto.SimItem {
 		WeaponSpeed: 3, ScalingOptions: map[int32]*proto.ScalingItemProperties{0: {
 			WeaponDamageMin: dps*3 - 50, WeaponDamageMax: dps*3 + 50, UnroundedDps: float32(dps), Stats: st,
 		}}}
-}
-
-// ratedCat: the reference cat with its rotation, for races.
-func ratedCat() *proto.Player {
-	f, err := siml.ReadFile(filepath.Join(UpstreamDir, "ui/specs/druid/feralcat/apls/adaptive.apl.siml"))
-	if err != nil {
-		panic(err)
-	}
-	p := cat()
-	p.Rotation, p.ReactionTimeMs = f.Rotation(), 250
-	return p
 }
 
 // hitCap sweeps hit rating on a cat against the reference boss: below the cap, sheet hit plus the miss left must be

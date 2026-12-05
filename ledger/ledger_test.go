@@ -8,8 +8,6 @@ import (
 	"github.com/JustinWhittecar/prepped-sim/ledger"
 )
 
-func init() { ledger.UpstreamDir = "../../src/forever" }
-
 // Every engine fact holds on the pinned engine. Each result names what it measured.
 func TestEveryEngineFactHoldsOnThePinnedEngine(t *testing.T) {
 	for _, f := range ledger.EngineFacts {
