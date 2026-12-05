@@ -2,7 +2,7 @@
 //
 //	prepped-sim -candidates feral_cat.json -upstream ../src/forever -k 2
 //
-// Milestone 1 tracer: feral cat only, upstream's default race, talents and rotation; no consumables yet.
+// Milestone 1 tracer: feral cat only, Tauren (owner 2026-12-04), upstream's default talents and rotation; no consumables yet.
 package main
 
 import (
@@ -64,7 +64,9 @@ func main() {
 	fmt.Printf("candidates: %s (%d); rotation: %s; seed %d; precision %.2f%%; K %d\n", *candPath, len(cands), apl, *seed, *precision, *k)
 
 	start := time.Now()
-	out := search.Run(racer, cands, search.Options{K: *k, Rows: *rows})
+	// The reference filters (spec §4, owner 2026-12-04): no PvP and no profession-locked items.
+	exclude := map[string]bool{"pvp": true, "profession": true}
+	out := search.Run(racer, cands, search.Options{K: *k, Rows: *rows, Exclude: exclude})
 	name := map[int]string{}
 	for _, c := range cands {
 		name[c.ID] = c.Name
@@ -80,7 +82,7 @@ func main() {
 	fmt.Printf("%d bulk runs in %s\n", racer.Sims.Load(), time.Since(start).Round(time.Second))
 
 	// Success criterion 1 (spec §13): the sim's best set against the weights' own picks (K 1: no racing).
-	seedSet := search.Run(noRace{}, cands, search.Options{K: 1}).Best
+	seedSet := search.Run(noRace{}, cands, search.Options{K: 1, Exclude: exclude}).Best
 	vs := racer.Race(seedSet, []search.Set{out.Best})[0]
 	fmt.Printf("best set vs weights' set: %+.2f DPS ± %.2f paired SE (tie group: < %.2f)\n", vs.Delta, vs.PairedErr, search.TieSE*vs.PairedErr)
 	for _, p := range pos {

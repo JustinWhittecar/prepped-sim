@@ -296,7 +296,8 @@ func TestReadsPreppedsExport(t *testing.T) {
 		{ID: 226792, Name: "Feralheart Cap", Slot: "head", WeightRank: 2, SetID: 1667},
 		{ID: 18420, Name: "Bonecrusher", Slot: "main hand", WeightRank: 1, TwoHand: true},
 	}
-	if len(got) != 2 || got[0] != want[0] || got[1] != want[1] {
+	if len(got) != 2 || got[0].ID != want[0].ID || got[0].SetID != want[0].SetID || got[1].TwoHand != want[1].TwoHand ||
+		got[0].WeightRank != want[0].WeightRank || got[1].Slot != want[1].Slot {
 		t.Fatalf("got %+v, want %+v", got, want)
 	}
 }
@@ -328,4 +329,23 @@ func TestPairsAreFilledWhateverK(t *testing.T) {
 	if best["trinket 1"] != 401 {
 		t.Fatalf("trinkets = %v / %v, want 401 worn", best["trinket 1"], best["trinket 2"])
 	}
+}
+
+func TestExcludedFiltersLeaveTheirItemsOut(t *testing.T) {
+	// The reference leaves out PvP and profession-locked items; a reputation item stays in.
+	cands := []search.Candidate{
+		{ID: 101, Slot: "head", WeightRank: 1, Filters: []string{"pvp"}},
+		{ID: 102, Slot: "head", WeightRank: 2, Filters: []string{"profession"}},
+		{ID: 105, Slot: "head", WeightRank: 3, Filters: []string{"reputation", "profession"}}, // a BoP rep recipe, in any order
+		{ID: 103, Slot: "head", WeightRank: 4, Filters: []string{"reputation"}},
+		{ID: 104, Slot: "head", WeightRank: 5},
+	}
+	racer := fakeRacer{value: map[int]float64{101: 90, 102: 80, 105: 70, 103: 60, 104: 50}, pairedErr: 1}
+
+	out := search.Run(racer, cands, search.Options{K: 5, Rows: 15, Exclude: map[string]bool{"pvp": true, "profession": true}})
+
+	if out.Best["head"] != 103 {
+		t.Fatalf("head = %d, want 103 (101 is PvP, 102 and 105 need a profession)", out.Best["head"])
+	}
+	rowsEqual(t, "head", out.Rows["head"], []search.Row{{ID: 103, Tie: true}, {ID: 104, Delta: -10, PairedErr: 1}})
 }

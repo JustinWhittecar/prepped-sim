@@ -4,6 +4,7 @@ package search
 import (
 	"fmt"
 	"math"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -25,12 +26,13 @@ type Racer interface {
 
 // Candidate is one item from Prepped's export, as the search needs it.
 type Candidate struct {
-	ID         int    `json:"id"`
-	Name       string `json:"name"`
-	Slot       string `json:"slot"`
-	WeightRank int    `json:"weightRank"`
-	TwoHand    bool   `json:"twoHand"` // a two-hander: fills main hand and off hand
-	SetID      int    `json:"setID"`   // the item set it belongs to; 0 for none
+	ID         int      `json:"id"`
+	Name       string   `json:"name"`
+	Slot       string   `json:"slot"`
+	WeightRank int      `json:"weightRank"`
+	TwoHand    bool     `json:"twoHand"` // a two-hander: fills main hand and off hand
+	SetID      int      `json:"setID"`   // the item set it belongs to; 0 for none
+	Filters    []string `json:"filters"` // every Prepped filter that hides it ("pvp", "profession", ...)
 }
 
 // Row is one item in a slot's ranking: raced in place against the best set (spec §5 step 5).
@@ -48,8 +50,9 @@ type Outcome struct {
 }
 
 type Options struct {
-	Rows int // items ranked per slot, best by weights first
-	K    int // candidates tried per slot: the top K of those given (already filtered), best by weights first
+	Exclude map[string]bool // candidates hidden by these filters are left out (the reference profile's filters)
+	Rows    int             // items ranked per slot, best by weights first
+	K       int             // candidates tried per slot: the top K of those given (already filtered), best by weights first
 }
 
 // TieSE: a challenger replaces the baseline only when it wins by more than this many paired standard errors
@@ -69,6 +72,13 @@ func positions(slot string) []string {
 // slot's choices from its top K by weights in place (a ring or trinket pair as one choice), keep a swap only if
 // it wins outside the tie group, until a pass changes nothing.
 func Run(r Racer, cands []Candidate, opts Options) Outcome {
+	var kept []Candidate
+	for _, c := range cands {
+		if !slices.ContainsFunc(c.Filters, func(f string) bool { return opts.Exclude[f] }) {
+			kept = append(kept, c)
+		}
+	}
+	cands = kept
 	groups := groupsOf(cands, opts.K)
 
 	best := Set{}

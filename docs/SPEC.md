@@ -60,8 +60,10 @@ Every ranking is made against one shared reference profile. CI never sees a play
 - **Consumables:** read from Prepped's own consumables data for the spec, with the same role, floor and Jujus-filter
   rules, so gear and consumable recommendations can't disagree. Requests built by `prepped-sim` set them explicitly (siml runs
   leave out the potions and conjured items the upstream site adds).
-- **Filters:** the reference best set uses **Prepped's default filters**, the exclusions most players leave ticked (see §5 step 6 for other filter states).
-- **Race:** one reference race per spec (the best racials, since every class is on both factions). The **weapon slot only**
+- **Filters:** the reference best set leaves out **PvP and profession-locked items** and keeps reputation and Darkmoon items
+  (owner, 2026-12-04). Prepped's own defaults hide nothing, which made the reference a Grand Marshal set. See §5 step 6 for other filter states.
+- **Race:** one reference race per spec (the best racials, since every class is on both factions). Feral cat: **Tauren**
+  (owner, 2026-12-04). The **weapon slot only**
   is also run once per race that has a weapon-type racial. No Blood Elves; Skyborne races are on both factions.
 - **Professions:** none. Profession-locked items stay in the candidate list, tagged, and Prepped hides them unless
   the player has the profession.
