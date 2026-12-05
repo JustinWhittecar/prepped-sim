@@ -141,6 +141,7 @@ Inferring the tier from attunements and progress is an open item (§12).
     - No Blood Elves; upstream's `Race` enum still has `RaceBloodElf`, and it must never be the reference race.
     - Skyborne races are on both factions; paladins and shamans are on both factions.
     - World buffs don't apply in raids.
+    - Druids can use polearms (user, 2026-12-04), unlike Classic 1.12; upstream and Prepped both allow them.
 - **Combat-log checks:** a script compares the maintainer's logs (swing damage, crit rate, procs, armor) with sim
   predictions for the same gear. Each confirmed discrepancy becomes a ledger fact. This is the only real ground truth, so it is part of milestone 1.
 - **MythicSim cross-check (advisory):** for each spec, the best set and top alternatives in each slot are also run through
