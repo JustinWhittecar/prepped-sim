@@ -207,3 +207,22 @@ func TestAFirstRunHasNothingToCompare(t *testing.T) {
 		t.Errorf("want a first-run note and no moves in\n%s", md)
 	}
 }
+
+func TestEachRunWithAMoveGetsItsOwnChangelogLine(t *testing.T) {
+	// Cat has two encounters, so each line names its own; Bear has one, so it doesn't.
+	old := run(101, []report.Row{{ID: 101, Tie: true}, {ID: 102, Delta: -1, PairedErr: 0.5}})
+	next := run(102, []report.Row{{ID: 102, Tie: true}, {ID: 101, Delta: -4, PairedErr: 0.5}})
+	oldAoE, nextAoE := old, next
+	oldAoE.Encounter, nextAoE.Encounter = "AoE", "AoE"
+	oldBear, nextBear := old, next
+	oldBear.Spec, nextBear.Spec = "Bear", "Bear"
+
+	_, changelog := report.Diff([]report.Run{old, oldAoE, oldBear}, []report.Run{next, nextAoE, nextBear})
+
+	want := "Cat (Pre-raid, single target): Helm B replaces Helm A (+0.8%)\n" +
+		"Cat (Pre-raid, AoE): Helm B replaces Helm A (+0.8%)\n" +
+		"Bear: Helm B replaces Helm A (+0.8%)"
+	if changelog != want {
+		t.Errorf("changelog =\n%s\nwant\n%s", changelog, want)
+	}
+}

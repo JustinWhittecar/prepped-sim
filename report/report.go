@@ -44,9 +44,15 @@ type Run struct {
 	Estimated             []int
 }
 
-// Diff: the change report from old to new, and the player changelog line ("" when no pick moved).
+// Diff: the change report from old to new, and the player changelog: a line per run whose picks moved, naming the
+// spec, and its tier and encounter too when the spec has more than one run ("" when no pick moved).
 func Diff(old, new []Run) (markdown, changelog string) {
-	var md, log strings.Builder
+	var md strings.Builder
+	var log []string
+	encounters := map[string]int{}
+	for _, n := range new {
+		encounters[n.Spec]++
+	}
 	for _, n := range new {
 		o, ok := find(old, n)
 		fmt.Fprintf(&md, "## %s, %s, %s\n\n", n.Spec, n.Tier, n.Encounter)
@@ -88,10 +94,14 @@ func Diff(old, new []Run) (markdown, changelog string) {
 			fmt.Fprintf(&md, "\nEstimated (missing upstream): %s\n", strings.Join(items, ", "))
 		}
 		if len(lines) > 0 {
-			fmt.Fprintf(&log, "%s: %s", n.Spec, strings.Join(lines, "; "))
+			who := n.Spec
+			if encounters[n.Spec] > 1 {
+				who += fmt.Sprintf(" (%s, %s)", n.Tier, n.Encounter)
+			}
+			log = append(log, fmt.Sprintf("%s: %s", who, strings.Join(lines, "; ")))
 		}
 	}
-	return md.String(), log.String()
+	return md.String(), strings.Join(log, "\n")
 }
 
 // stamp: both runs' provenance as a table.
