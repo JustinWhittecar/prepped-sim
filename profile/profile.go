@@ -21,9 +21,9 @@ var slots = map[string]proto.ItemSlot{
 	"main hand": proto.ItemSlot_ItemSlotMainHand, "off hand": proto.ItemSlot_ItemSlotOffHand, "ranged": proto.ItemSlot_ItemSlotRanged,
 }
 
-// Build: the request for player (the spec map's template: class, race, talents, rotation, consumables) wearing set,
-// at a fixed seed. Single target: one level-63 raid boss, 5 min ± 20%.
-func Build(player *proto.Player, set search.Set, seed int64) (*proto.RaidSimRequest, error) {
+// Build: the request for player (the spec map's template: class, race, talents, rotation, consumables) wearing set
+// with enchants on its items, at a fixed seed. Single target: one level-63 raid boss, 5 min ± 20%.
+func Build(player *proto.Player, set search.Set, enchants search.Enchants, seed int64) (*proto.RaidSimRequest, error) {
 	if player.GetRace() == proto.Race_RaceBloodElf {
 		return nil, fmt.Errorf("Blood Elf can't be the reference race: Forever has no Blood Elves")
 	}
@@ -39,6 +39,12 @@ func Build(player *proto.Player, set search.Set, seed int64) (*proto.RaidSimRequ
 			return nil, fmt.Errorf("no equipment slot for %q", pos)
 		}
 		gear.Items[slot].Id = int32(id)
+	}
+	for pos, e := range enchants {
+		if _, ok := set[pos]; !ok {
+			return nil, fmt.Errorf("enchant %d on %q, which has no item", e, pos)
+		}
+		gear.Items[slots[pos]].Enchant = int32(e)
 	}
 	p.Equipment = gear
 	return &proto.RaidSimRequest{

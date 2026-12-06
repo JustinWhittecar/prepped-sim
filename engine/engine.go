@@ -32,7 +32,7 @@ func (r *Racer) Race(baseline search.Set, challengers []search.Set) []search.Res
 	if len(challengers) == 0 {
 		return nil
 	}
-	base, err := profile.Build(r.Player, baseline, r.Seed)
+	base, err := profile.Build(r.Player, baseline, nil, r.Seed)
 	if err != nil {
 		panic(err)
 	}
@@ -41,7 +41,7 @@ func (r *Racer) Race(baseline search.Set, challengers []search.Set) []search.Res
 	base.Raid.Parties[0].Players[0].Consumables, _ = profile.Consumes(r.Consumables, int32(baseline["main hand"]))
 	req := &proto.BulkSimRequest{BaseRequest: base, AllResults: true}
 	for i, c := range challengers {
-		cr, err := profile.Build(r.Player, c, r.Seed)
+		cr, err := profile.Build(r.Player, c, nil, r.Seed)
 		if err != nil {
 			panic(err)
 		}
