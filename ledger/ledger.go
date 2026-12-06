@@ -159,13 +159,13 @@ func Check(f Fact) Result {
 	return Result{Pass: math.Abs(got-f.Want) <= 1e-6*math.Abs(f.Want), Measured: how}
 }
 
-// cat: the reference feral cat (spec §4): Tauren, upstream's default talents, bleeds assumed.
+// cat: the reference feral cat from the spec map (spec §4), without its rotation.
 func cat() *proto.Player {
-	return &proto.Player{
-		Name: "Cat", Class: proto.Class_ClassDruid, Race: proto.Race_RaceTauren,
-		TalentsString: "050021-53200032123012125001-055", Consumables: &proto.ConsumesSpec{},
-		Spec: &proto.Player_FeralCatDruid{FeralCatDruid: &proto.FeralCatDruid{Options: &proto.FeralCatDruid_Options{AssumeBleedActive: true}}},
+	p, _, err := profile.SpecTemplate("Druid FERAL_CAT")
+	if err != nil {
+		panic(err)
 	}
+	return p
 }
 
 // catPercent: a Tauren feral cat with no gear and the reference raid's buffs, plus `amount` of `rating` as bonus
