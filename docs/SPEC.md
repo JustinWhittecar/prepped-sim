@@ -85,7 +85,9 @@ For each spec, tier and encounter:
 
 1. **Seed:** Prepped's top item per slot by SimGear's weights.
 2. **Slot-by-slot improvement:** for each slot, race the top K candidates in place. Set bonuses, weapon setups (2H versus
-   MH+OH) and ring and trinket pairs are tried as **groups**. Keep a swap only if it wins outside its tie group (3 paired SE).
+   MH+OH) and ring and trinket pairs are tried as **groups**. Keep a swap only if it wins outside its tie group: by more than
+   3 paired SE **and** by more than 0.05 DPS (owner, 2026-12-06). The floor matters when two items differ only in flat stats:
+   every iteration then follows the same random path, the paired SE is about 0, and a 0.0007 DPS edge would otherwise count.
    Repeat until a full pass changes nothing.
 3. **Exhaustive check around the result:** race every combination of the **top 2 per slot**, single target only. That is
    2^14 ≈ 16k combinations, because rings, trinkets and weapons each count as one group, so it is not 2^17.
