@@ -28,14 +28,14 @@ inputs:
         description: TEST ONLY, 0 for a real run. Only the first n slots get a runner-up in step 3.
         required: true
     shards:
-        description: Stage: the most shards the next round may use. Shard: how many shards share the plan.
+        description: 'Stage: the most shards the next round may use. Shard: how many shards share the plan.'
         required: true
     shard:
-        description: Shard: this shard, 0-based.
+        description: 'Shard: this shard, 0-based.'
         required: false
         default: '0'
     final:
-        description: Stage: true if this stage must finish the run (no more shard rounds follow).
+        description: 'Stage: true if this stage must finish the run (no more shard rounds follow).'
         required: false
         default: 'false'
     slug:
@@ -43,13 +43,13 @@ inputs:
         required: true
 outputs:
     pending:
-        description: Stage: true if step 3 waits for a round of shards.
+        description: 'Stage: true if step 3 waits for a round of shards.'
         value: ${{ steps.run.outputs.pending }}
     matrix:
-        description: Stage, when pending: the next round's shard indexes, a JSON list.
+        description: "Stage, when pending: the next round's shard indexes, a JSON list."
         value: ${{ steps.run.outputs.matrix }}
     shards:
-        description: Stage, when pending: how many shards the next round uses.
+        description: 'Stage, when pending: how many shards the next round uses.'
         value: ${{ steps.run.outputs.shards }}
 runs:
     using: composite
