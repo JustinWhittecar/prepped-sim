@@ -1,0 +1,154 @@
+package search
+
+import (
+	"fmt"
+	"maps"
+	"slices"
+)
+
+// Case is one filter case (step 6): the best set when a player's filters hide some of the reference best set's items.
+type Case struct {
+	Filters []string // the filters it stands for: each one hides only items in Removed (sorted)
+	Removed []int    // the best-set items hidden (sorted); any choice of Filters that hides exactly these is this case
+	Best    Set
+}
+
+// Cases (step 6): group every combination of the filters the reference keeps by which of best's items it hides,
+// and for each group that hides any, reopen the slots that lost an item, keep the rest of best, and race them.
+// A case races without anything any of its filters hides, so its set suits every combination in the group.
+func Cases(r Racer, cands []Candidate, best Set, opts Options) []Case {
+	worn := map[int]bool{}
+	for _, id := range best {
+		worn[id] = true
+	}
+	hides := map[string][]int{} // filter -> the best-set items it hides
+	for _, c := range cands {
+		for _, f := range c.Filters {
+			if opts.Exclude[f] {
+				continue
+			}
+			if worn[c.ID] && !slices.Contains(hides[f], c.ID) {
+				hides[f] = append(hides[f], c.ID)
+			} else if _, ok := hides[f]; !ok {
+				hides[f] = nil
+			}
+		}
+	}
+	names := slices.Sorted(maps.Keys(hides))
+
+	// Every combination's removals are a union of single filters' removals: build them up one filter at a time.
+	removals := map[string][]int{"": nil}
+	for _, f := range names {
+		for _, ids := range slices.Collect(maps.Values(removals)) {
+			u := union(ids, hides[f])
+			removals[fmt.Sprint(u)] = u
+		}
+	}
+	var out []Case
+	for _, key := range slices.Sorted(maps.Keys(removals)) {
+		removed := removals[key]
+		if len(removed) == 0 {
+			continue // the reference itself
+		}
+		hidden := maps.Clone(opts.Exclude)
+		if hidden == nil {
+			hidden = map[string]bool{}
+		}
+		var filters []string
+		for _, f := range names {
+			if !slices.ContainsFunc(hides[f], func(id int) bool { return !slices.Contains(removed, id) }) {
+				filters = append(filters, f)
+				hidden[f] = true
+			}
+		}
+		var pool []Candidate
+		for _, c := range cands {
+			if !slices.ContainsFunc(c.Filters, func(f string) bool { return hidden[f] }) {
+				pool = append(pool, c)
+			}
+		}
+		out = append(out, Case{Filters: filters, Removed: removed, Best: reopen(r, pool, best, removed, opts.K)})
+	}
+	return out
+}
+
+// reopen: best with the slots that lost an item cleared, then seeded and improved as in steps 1 and 2 from the
+// pool, everything else fixed. A slot is a whole group's positions: losing one ring reopens both, a main hand
+// the off hand. A set's group races only when all its pieces' slots are open.
+func reopen(r Racer, pool []Candidate, best Set, removed []int, k int) Set {
+	open := map[string]bool{}
+	for p, id := range best {
+		if slices.Contains(removed, id) {
+			open[p] = true
+		}
+	}
+	all := groupsOf(pool, k)
+	for _, g := range all {
+		if pos := positionsOf(g); g.seed && slices.ContainsFunc(pos, func(p string) bool { return open[p] }) {
+			for _, p := range pos {
+				open[p] = true
+			}
+		}
+	}
+	next := Set{}
+	for p, id := range best {
+		if !open[p] {
+			next[p] = id
+		}
+	}
+	var groups []group
+	for _, g := range all {
+		if !slices.ContainsFunc(positionsOf(g), func(p string) bool { return !open[p] }) {
+			groups = append(groups, g)
+			if g.seed {
+				next = apply(next, g.moves[0])
+			}
+		}
+	}
+	return improve(r, next, groups)
+}
+
+// positionsOf: every position a group's moves fill.
+func positionsOf(g group) []string {
+	var out []string
+	for _, m := range g.moves {
+		for p := range m {
+			if !slices.Contains(out, p) {
+				out = append(out, p)
+			}
+		}
+	}
+	return out
+}
+
+// improve: step 2 over groups: race each group's moves in place, keep a swap only if it wins outside the tie
+// group, until a pass changes nothing.
+func improve(r Racer, best Set, groups []group) Set {
+	for changed := true; changed; {
+		changed = false
+		for _, g := range groups {
+			var challengers []Set
+			for _, m := range g.moves {
+				if next := apply(best, m); !same(next, best) {
+					challengers = append(challengers, next)
+				}
+			}
+			if win, ok := winner(r.Race(best, challengers)); ok {
+				best, changed = win, true
+			}
+		}
+	}
+	return best
+}
+
+// union: a and b's items, sorted, once each.
+func union(a, b []int) []int {
+	out := slices.Clone(a)
+	for _, id := range b {
+		if !slices.Contains(out, id) {
+			out = append(out, id)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
