@@ -112,3 +112,33 @@ func TestATwoHanderReplacesTheWholeWeaponSetup(t *testing.T) {
 		t.Errorf("changelog = %q, want Mace + Dagger replacing Staff", changelog)
 	}
 }
+
+func TestTheCauseIsWhicheverInputsDiffer(t *testing.T) {
+	old := run(101, []report.Row{{ID: 101, Tie: true}, {ID: 102, Delta: -1, PairedErr: 0.5}})
+	next := run(102, []report.Row{{ID: 102, Tie: true}, {ID: 101, Delta: -4, PairedErr: 0.5}})
+	cases := []struct {
+		name   string
+		change func(*report.Provenance)
+		want   string
+	}{
+		{"upstream", func(p *report.Provenance) { p.UpstreamTag = "v1.0.26" }, "cause: upstream tag v1.0.25 → v1.0.26"},
+		{"items", func(p *report.Provenance) { p.ItemData = "p2" }, "cause: Prepped item data p1 → p2"},
+		{"profile", func(p *report.Provenance) { p.Profile = "r2" }, "cause: reference profile r1 → r2"},
+		{"overrides", func(p *report.Provenance) { p.Overrides = "o2" }, "cause: overrides o1 → o2"},
+		{"ledger", func(p *report.Provenance) { p.LedgerVersion = "def456" }, "cause: ledger abc123 → def456"},
+		{"two", func(p *report.Provenance) { p.UpstreamTag, p.ItemData = "v1.0.26", "p2" },
+			"cause: upstream tag v1.0.25 → v1.0.26, or Prepped item data p1 → p2"},
+		// The seed, Go version, runner image and run ID don't change results (spec §2), so they are no cause.
+		{"none", func(p *report.Provenance) { p.Seed, p.RunID, p.GoVersion = 1, "101", "go1.28" }, "cause: unknown"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			n := next
+			c.change(&n.Provenance)
+			md, _ := report.Diff([]report.Run{old}, []report.Run{n})
+			if !strings.Contains(md, "Helm B replaces Helm A: +4.0 DPS (+0.8%); "+c.want+"\n") {
+				t.Errorf("want %q in\n%s", c.want, md)
+			}
+		})
+	}
+}

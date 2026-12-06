@@ -52,12 +52,15 @@ func Diff(old, new []Run) (markdown, changelog string) {
 		fmt.Fprintf(&md, "## %s, %s, %s\n\n", n.Spec, n.Tier, n.Encounter)
 		var lines []string
 		for _, m := range moves(o, n) {
-			fmt.Fprintf(&md, "- %s replaces %s: +%.1f DPS (+%.1f%%)", n.names(m.to), o.names(m.from), m.gain, m.percent)
+			noise := ""
 			if m.tie {
-				md.WriteString(", ≈ within the noise\n")
+				noise = ", ≈ within the noise"
+			}
+			fmt.Fprintf(&md, "- %s replaces %s: +%.1f DPS (+%.1f%%)%s; cause: %s\n",
+				n.names(m.to), o.names(m.from), m.gain, m.percent, noise, cause(o.Provenance, n.Provenance))
+			if m.tie {
 				continue // players see both as "≈ BiS"
 			}
-			md.WriteString("\n")
 			lines = append(lines, fmt.Sprintf("%s replaces %s (+%.1f%%)", n.names(m.to), o.names(m.from), m.percent))
 		}
 		if len(lines) > 0 {
@@ -65,6 +68,28 @@ func Diff(old, new []Run) (markdown, changelog string) {
 		}
 	}
 	return md.String(), log.String()
+}
+
+// cause: the inputs that differ between two runs, any of which may have moved a pick; "unknown" if none do. The
+// seed, Go version, runner image and run ID are left out: they don't change results (spec §2).
+func cause(o, n Provenance) string {
+	inputs := []struct{ name, was, now string }{
+		{"upstream tag", o.UpstreamTag, n.UpstreamTag},
+		{"Prepped item data", o.ItemData, n.ItemData},
+		{"reference profile", o.Profile, n.Profile},
+		{"overrides", o.Overrides, n.Overrides},
+		{"ledger", o.LedgerVersion, n.LedgerVersion},
+	}
+	var out []string
+	for _, in := range inputs {
+		if in.was != in.now {
+			out = append(out, fmt.Sprintf("%s %s → %s", in.name, in.was, in.now))
+		}
+	}
+	if len(out) == 0 {
+		return "unknown"
+	}
+	return strings.Join(out, ", or ")
 }
 
 // find: the run in runs for r's spec, tier and encounter.
