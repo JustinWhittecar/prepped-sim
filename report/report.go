@@ -78,6 +78,9 @@ func section(md *strings.Builder, old []Run, n Run) (changelog []string) {
 	if ok {
 		ms = moves(o, n)
 	}
+	if ok && len(ms) == 0 {
+		md.WriteString("No picks moved.\n")
+	}
 	for _, m := range ms {
 		what := fmt.Sprintf("%s replaces %s", n.names(m.to), o.names(m.from))
 		amount := fmt.Sprintf("%s not ranked in the new run", o.name(m.from[0]))

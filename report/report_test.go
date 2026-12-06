@@ -226,3 +226,11 @@ func TestEachRunWithAMoveGetsItsOwnChangelogLine(t *testing.T) {
 		t.Errorf("changelog =\n%s\nwant\n%s", changelog, want)
 	}
 }
+
+func TestARunWithNoMovesSaysSo(t *testing.T) {
+	r := run(101, []report.Row{{ID: 101, Tie: true}})
+
+	if md, _ := report.Diff([]report.Run{r}, []report.Run{r}); !strings.Contains(md, "No picks moved.\n") {
+		t.Errorf("want a no-moves note in\n%s", md)
+	}
+}
