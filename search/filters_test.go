@@ -2,6 +2,7 @@ package search_test
 
 import (
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/JustinWhittecar/prepped-sim/search"
@@ -164,5 +165,41 @@ func TestAnAllowingCaseStartsFromTheReferenceBestSet(t *testing.T) {
 
 	if len(cases) != 1 || cases[0].Outcome.Best["head"] != 101 {
 		t.Fatalf("cases = %+v, want one keeping head 101", cases)
+	}
+}
+
+// joined: filter combinations as sorted "+"-joined strings, as emit keys them.
+func joined(combos [][]string) []string {
+	var out []string
+	for _, c := range combos {
+		c = slices.Clone(c)
+		slices.Sort(c)
+		out = append(out, strings.Join(c, "+"))
+	}
+	slices.Sort(out)
+	return out
+}
+
+func TestEachCaseListsTheFilterCombinationsItServes(t *testing.T) {
+	// Reputation hides the worn 101; darkmoon hides only 105, not worn. The reference serves its own exclusions
+	// with or without darkmoon; the reputation case serves reputation with or without darkmoon, exclusions included.
+	cands := []search.Candidate{
+		{ID: 101, Slot: "head", WeightRank: 1, Filters: []string{"reputation"}},
+		{ID: 105, Slot: "head", WeightRank: 2, Filters: []string{"darkmoon"}},
+		{ID: 102, Slot: "head", WeightRank: 3},
+		{ID: 201, Slot: "hands", WeightRank: 1},
+	}
+	racer := fakeRacer{value: map[int]float64{101: 60, 102: 50, 105: 55, 201: 30}, pairedErr: 1}
+	opts := search.Options{K: 5, Exclude: reference}
+	best := search.Run(racer, cands, opts).Best
+
+	ref := search.ReferenceCombinations(cands, best, opts)
+	cases := search.Cases(racer, cands, best, opts)
+
+	if got, want := joined(ref), []string{"darkmoon+profession+pvp", "profession+pvp"}; !slices.Equal(got, want) {
+		t.Fatalf("reference combinations = %v, want %v", got, want)
+	}
+	if got, want := joined(cases[0].Combinations), []string{"darkmoon+profession+pvp+reputation", "profession+pvp+reputation"}; len(cases) != 1 || !slices.Equal(got, want) {
+		t.Fatalf("case combinations = %v, want %v", got, want)
 	}
 }
