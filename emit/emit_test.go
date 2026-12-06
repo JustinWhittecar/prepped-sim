@@ -1,6 +1,7 @@
 package emit_test
 
 import (
+	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -176,6 +177,25 @@ func TestSameResultsGiveIdenticalBytes(t *testing.T) {
 	for range 20 {
 		if again := string(lua(t, bear, full())); again != first {
 			t.Fatalf("output changed between runs:\n%s\n---\n%s", first, again)
+		}
+	}
+}
+
+func TestRefusesWhatItCannotWrite(t *testing.T) {
+	unknown := cat()
+	unknown.Outcome.Best["shirt"] = 1
+	unraced := cat()
+	unraced.Outcome.Rows = map[string][]search.Row{"head": {{ID: 103, Delta: math.Inf(-1)}}}
+	badKey := cat()
+	badKey.Tier = "pre-raid"
+	for name, runs := range map[string][]emit.Run{
+		"unknown position": {unknown},
+		"unraced row":      {unraced},
+		"same run twice":   {cat(), cat()},
+		"key not a name":   {badKey},
+	} {
+		if b, err := emit.Lua(runs); err == nil {
+			t.Errorf("%s: no error; wrote\n%s", name, b)
 		}
 	}
 }
