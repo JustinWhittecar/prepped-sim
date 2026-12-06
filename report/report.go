@@ -54,45 +54,7 @@ func Diff(old, new []Run) (markdown, changelog string) {
 		encounters[n.Spec]++
 	}
 	for _, n := range new {
-		o, ok := find(old, n)
-		fmt.Fprintf(&md, "## %s, %s, %s\n\n", n.Spec, n.Tier, n.Encounter)
-		stamp(&md, o.Provenance, n.Provenance)
-		var lines []string
-		var ms []move
-		if ok {
-			ms = moves(o, n)
-		} else {
-			md.WriteString("First run: no previous rankings to compare.\n")
-		}
-		for _, m := range ms {
-			what := fmt.Sprintf("%s replaces %s", n.names(m.to), o.names(m.from))
-			amount := fmt.Sprintf("%s not ranked in the new run", o.name(m.from[0]))
-			if m.ranked {
-				amount = fmt.Sprintf("+%.1f DPS (+%.1f%%)", m.gain, m.percent)
-			}
-			if m.tie {
-				amount += ", ≈ within the noise"
-			}
-			fmt.Fprintf(&md, "- %s: %s; cause: %s\n", what, amount, cause(o.Provenance, n.Provenance))
-			switch {
-			case m.tie:
-				continue // players see both as "≈ BiS"
-			case m.ranked:
-				what += fmt.Sprintf(" (+%.1f%%)", m.percent)
-			}
-			lines = append(lines, what)
-		}
-		if len(n.Estimated) > 0 {
-			var items []string
-			for _, id := range n.Estimated {
-				if name, ok := n.Names[id]; ok {
-					items = append(items, fmt.Sprintf("%s (%d)", name, id))
-				} else {
-					items = append(items, n.name(id))
-				}
-			}
-			fmt.Fprintf(&md, "\nEstimated (missing upstream): %s\n", strings.Join(items, ", "))
-		}
+		lines := section(&md, old, n)
 		if len(lines) > 0 {
 			who := n.Spec
 			if encounters[n.Spec] > 1 {
@@ -102,6 +64,51 @@ func Diff(old, new []Run) (markdown, changelog string) {
 		}
 	}
 	return md.String(), strings.Join(log, "\n")
+}
+
+// section: n's part of the report, against its previous run in old; returns the moves players are told about.
+func section(md *strings.Builder, old []Run, n Run) (changelog []string) {
+	o, ok := find(old, n)
+	fmt.Fprintf(md, "## %s, %s, %s\n\n", n.Spec, n.Tier, n.Encounter)
+	stamp(md, o.Provenance, n.Provenance)
+	if !ok {
+		md.WriteString("First run: no previous rankings to compare.\n")
+	}
+	var ms []move
+	if ok {
+		ms = moves(o, n)
+	}
+	for _, m := range ms {
+		what := fmt.Sprintf("%s replaces %s", n.names(m.to), o.names(m.from))
+		amount := fmt.Sprintf("%s not ranked in the new run", o.name(m.from[0]))
+		if m.ranked {
+			amount = fmt.Sprintf("+%.1f DPS (+%.1f%%)", m.gain, m.percent)
+		}
+		if m.tie {
+			amount += ", ≈ within the noise"
+		}
+		fmt.Fprintf(md, "- %s: %s; cause: %s\n", what, amount, cause(o.Provenance, n.Provenance))
+		switch {
+		case m.tie:
+			continue // players see both as "≈ BiS"
+		case m.ranked:
+			what += fmt.Sprintf(" (+%.1f%%)", m.percent)
+		}
+		changelog = append(changelog, what)
+	}
+	if len(n.Estimated) > 0 {
+		var items []string
+		for _, id := range n.Estimated {
+			if name, ok := n.Names[id]; ok {
+				items = append(items, fmt.Sprintf("%s (%d)", name, id))
+			} else {
+				items = append(items, n.name(id))
+			}
+		}
+		fmt.Fprintf(md, "\nEstimated (missing upstream): %s\n", strings.Join(items, ", "))
+	}
+	md.WriteString("\n")
+	return changelog
 }
 
 // stamp: both runs' provenance as a table.
