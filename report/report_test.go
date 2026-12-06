@@ -179,3 +179,18 @@ func TestTheReportStampsBothRunsProvenance(t *testing.T) {
 		}
 	}
 }
+
+func TestAnOldPickTheNewRunDidNotRankHasNoAmount(t *testing.T) {
+	// 101 left the candidates (or the top rows): nothing measured how far it is behind.
+	old := run(101, []report.Row{{ID: 101, Tie: true}, {ID: 102, Delta: -1, PairedErr: 0.5}})
+	next := run(102, []report.Row{{ID: 102, Tie: true}})
+
+	md, changelog := report.Diff([]report.Run{old}, []report.Run{next})
+
+	if want := "Cat: Helm B replaces Helm A"; changelog != want {
+		t.Errorf("changelog = %q, want %q", changelog, want)
+	}
+	if want := "- Helm B replaces Helm A: Helm A not ranked in the new run; cause:"; !strings.Contains(md, want) {
+		t.Errorf("want %q in\n%s", want, md)
+	}
+}

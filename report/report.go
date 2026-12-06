@@ -53,16 +53,22 @@ func Diff(old, new []Run) (markdown, changelog string) {
 		stamp(&md, o.Provenance, n.Provenance)
 		var lines []string
 		for _, m := range moves(o, n) {
-			noise := ""
-			if m.tie {
-				noise = ", ≈ within the noise"
+			what := fmt.Sprintf("%s replaces %s", n.names(m.to), o.names(m.from))
+			amount := fmt.Sprintf("%s not ranked in the new run", o.name(m.from[0]))
+			if m.ranked {
+				amount = fmt.Sprintf("+%.1f DPS (+%.1f%%)", m.gain, m.percent)
 			}
-			fmt.Fprintf(&md, "- %s replaces %s: +%.1f DPS (+%.1f%%)%s; cause: %s\n",
-				n.names(m.to), o.names(m.from), m.gain, m.percent, noise, cause(o.Provenance, n.Provenance))
 			if m.tie {
+				amount += ", ≈ within the noise"
+			}
+			fmt.Fprintf(&md, "- %s: %s; cause: %s\n", what, amount, cause(o.Provenance, n.Provenance))
+			switch {
+			case m.tie:
 				continue // players see both as "≈ BiS"
+			case m.ranked:
+				what += fmt.Sprintf(" (+%.1f%%)", m.percent)
 			}
-			lines = append(lines, fmt.Sprintf("%s replaces %s (+%.1f%%)", n.names(m.to), o.names(m.from), m.percent))
+			lines = append(lines, what)
 		}
 		if len(n.Estimated) > 0 {
 			var items []string
@@ -137,6 +143,7 @@ func find(runs []Run, r Run) (Run, bool) {
 type move struct {
 	from, to      []int // more than one for a weapon setup: main hand, then off hand
 	gain, percent float64
+	ranked        bool // the new run ranked the old pick, so gain is measured
 	tie           bool // the new run ties the old pick with the new one
 }
 
@@ -152,11 +159,11 @@ func moves(o, n Run) []move {
 	var out []move
 	add := func(s string, from, to []int) {
 		before, _ := row(o.Rows[s], to[0])
-		after, _ := row(n.Rows[s], from[0])
+		after, ranked := row(n.Rows[s], from[0])
 		if before.Tie && after.Tie {
 			return // within the noise both times: the two items tie, whichever is worn
 		}
-		m := move{from: from, to: to, gain: -after.Delta, tie: after.Tie}
+		m := move{from: from, to: to, gain: -after.Delta, ranked: ranked, tie: after.Tie}
 		m.percent = 100 * m.gain / n.BestDPS
 		out = append(out, m)
 	}
