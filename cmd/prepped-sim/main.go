@@ -2,8 +2,8 @@
 //
 //	prepped-sim -candidates feral_cat.json -upstream ../src/forever -k 2
 //
-// Milestone 1 tracer: feral cat only, Tauren (owner 2026-12-04), upstream's default talents and rotation, Prepped's
-// consumable plan.
+// Milestone 1 tracer: feral cat only; the player (race, talents, rotation) comes from the spec map, the consumables
+// from Prepped's plan.
 package main
 
 import (
@@ -21,14 +21,13 @@ import (
 	"github.com/JustinWhittecar/prepped-sim/engine"
 	"github.com/JustinWhittecar/prepped-sim/profile"
 	"github.com/JustinWhittecar/prepped-sim/search"
-	"github.com/wowsims/forever/sim/core/proto"
-	"github.com/wowsims/forever/sim/siml"
 )
 
 func main() {
 	candPath := flag.String("candidates", "", "Prepped's candidate export (tools/sim_export.lua)")
 	consPath := flag.String("consumables", "", "Prepped's consumable plan (tools/sim_export.lua <Class> <SPEC> consumables)")
 	upstream := flag.String("upstream", "../src/forever", "the upstream checkout at the pinned tag")
+	spec := flag.String("spec", "Druid FERAL_CAT", "the Prepped spec, a key of the spec map (profile/specmap.json)")
 	k := flag.Int("k", 2, "candidates tried per slot")
 	rows := flag.Int("rows", 0, "items ranked per slot (0: no rows)")
 	seed := flag.Int64("seed", 20261204, "the fixed RNG seed")
@@ -54,15 +53,8 @@ func main() {
 	}
 	fmt.Printf("upstream: %s (%d items); %d of %d candidates estimated (not in it)\n", dbPath, len(up), len(all)-len(cands), len(all))
 
-	apl := filepath.Join(*upstream, "ui/specs/druid/feralcat/apls/adaptive.apl.siml")
-	f, err := siml.ReadFile(apl)
+	player, err := profile.SpecPlayer(*spec, *upstream)
 	must(err)
-	player := &proto.Player{
-		Name: "Cat", Class: proto.Class_ClassDruid, Race: proto.Race_RaceTauren,
-		TalentsString: "050021-53200032123012125001-055", Rotation: f.Rotation(), ReactionTimeMs: 250,
-		Consumables: &proto.ConsumesSpec{},
-		Spec:        &proto.Player_FeralCatDruid{FeralCatDruid: &proto.FeralCatDruid{Options: &proto.FeralCatDruid_Options{AssumeBleedActive: true}}},
-	}
 	var cons []profile.Consumable
 	if *consPath != "" {
 		b, err := os.ReadFile(*consPath)
@@ -76,7 +68,7 @@ func main() {
 		}
 	}
 	racer := &engine.Racer{Player: player, Consumables: cons, Seed: *seed, Precision: *precision}
-	fmt.Printf("candidates: %s (%d); rotation: %s; seed %d; precision %.2f%%; K %d\n", *candPath, len(cands), apl, *seed, *precision, *k)
+	fmt.Printf("candidates: %s (%d); spec: %s; seed %d; precision %.2f%%; K %d\n", *candPath, len(cands), *spec, *seed, *precision, *k)
 
 	start := time.Now()
 	// The reference filters (spec §4, owner 2026-12-04): no PvP and no profession-locked items.
