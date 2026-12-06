@@ -145,3 +145,37 @@ eq(R.cases[3].filters[2], "profession", "profession only")
 eq(R.cases[3].best[16], 502, "pvp case main hand")
 `)
 }
+
+func TestNestsRunsBySpecTierAndEncounter(t *testing.T) {
+	aoe := cat()
+	aoe.Encounter, aoe.EncounterName = "aoe", "4 targets"
+	bear := cat()
+	bear.Spec, bear.DPS = "FERAL_BEAR", 300
+	check(t, lua(t, cat(), bear, aoe), "FERAL_CAT.preraid", `
+eq(R.single.encounter, "single target", "single")
+eq(R.aoe.encounter, "4 targets", "aoe")
+eq(ns.SimRankings.FERAL_BEAR.preraid.single.dps, 300, "bear")
+`)
+}
+
+func TestSameResultsGiveIdenticalBytes(t *testing.T) {
+	full := func() emit.Run {
+		r := cat()
+		r.Outcome.Rows = map[string][]search.Row{
+			"head": {{ID: 101, Tie: true}, {ID: 102, Delta: -1.25}}, "neck": {{ID: 201, Tie: true}},
+			"finger": {{ID: 301, Tie: true}}, "trinket": {{ID: 401, Tie: true}}, "main hand": {{ID: 501, Tie: true}},
+		}
+		r.Consumables = []emit.Consumable{{ID: 3, DPS: 1}, {ID: 1, DPS: 2}, {ID: 2, DPS: 3}}
+		r.Estimated = []int{9, 7, 8}
+		r.Reference = [][]string{{"pvp", "profession"}, {"darkmoon", "profession", "pvp"}}
+		return r
+	}
+	bear := full()
+	bear.Spec = "FERAL_BEAR"
+	first := string(lua(t, full(), bear))
+	for range 20 {
+		if again := string(lua(t, bear, full())); again != first {
+			t.Fatalf("output changed between runs:\n%s\n---\n%s", first, again)
+		}
+	}
+}
