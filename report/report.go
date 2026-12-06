@@ -1,0 +1,268 @@
+// Package report compares two runs' rankings: a markdown change report for the Prepped PR and a player changelog
+// line for the release notes (spec §9).
+package report
+
+import (
+	"fmt"
+	"slices"
+	"sort"
+	"strings"
+)
+
+// Provenance: what a run was built from. The first six are the stamp the report prints; the last three are
+// fingerprints of the inputs (a commit or a hash), compared to find the cause of a move.
+type Provenance struct {
+	UpstreamTag   string
+	Seed          int64
+	GoVersion     string
+	RunnerImage   string
+	LedgerVersion string
+	RunID         string
+	ItemData      string // Prepped's candidate export
+	Profile       string // the reference profile
+	Overrides     string
+}
+
+// Row is one item in a slot's ranking against the best set: search.Row, field for field.
+type Row struct {
+	ID        int
+	Delta     float64
+	PairedErr float64
+	Tie       bool
+}
+
+// Run is one spec, tier and encounter's result. From search: Best = Outcome.Best, Rows = Outcome.Rows (each
+// search.Row copied), Names = each search.Candidate's ID -> Name. BestDPS is the best set's absolute DPS,
+// Estimated the IDs of candidates missing upstream.
+type Run struct {
+	Spec, Tier, Encounter string
+	Provenance            Provenance
+	Best                  map[string]int // set position -> item ID
+	BestDPS               float64
+	Rows                  map[string][]Row // export slot -> ranking
+	Names                 map[int]string
+	Estimated             []int
+}
+
+// Diff: the change report from old to new, and the player changelog: a line per run whose picks moved, naming the
+// spec, and its tier and encounter too when the spec has more than one run ("" when no pick moved).
+func Diff(old, new []Run) (markdown, changelog string) {
+	var md strings.Builder
+	var log []string
+	encounters := map[string]int{}
+	for _, n := range new {
+		encounters[n.Spec]++
+	}
+	for _, n := range new {
+		lines := section(&md, old, n)
+		if len(lines) > 0 {
+			who := n.Spec
+			if encounters[n.Spec] > 1 {
+				who += fmt.Sprintf(" (%s, %s)", n.Tier, n.Encounter)
+			}
+			log = append(log, fmt.Sprintf("%s: %s", who, strings.Join(lines, "; ")))
+		}
+	}
+	return md.String(), strings.Join(log, "\n")
+}
+
+// section: n's part of the report, against its previous run in old; returns the moves players are told about.
+func section(md *strings.Builder, old []Run, n Run) (changelog []string) {
+	o, ok := find(old, n)
+	fmt.Fprintf(md, "## %s, %s, %s\n\n", n.Spec, n.Tier, n.Encounter)
+	stamp(md, o.Provenance, n.Provenance)
+	if !ok {
+		md.WriteString("First run: no previous rankings to compare.\n")
+	}
+	var ms []move
+	if ok {
+		ms = moves(o, n)
+	}
+	if ok && len(ms) == 0 {
+		md.WriteString("No picks moved.\n")
+	}
+	for _, m := range ms {
+		what := fmt.Sprintf("%s replaces %s", n.names(m.to), o.names(m.from))
+		amount := fmt.Sprintf("%s not ranked in the new run", o.name(m.from[0]))
+		if m.ranked {
+			amount = fmt.Sprintf("+%.1f DPS (+%.1f%%)", m.gain, m.percent)
+		}
+		if m.tie {
+			amount += ", ≈ within the noise"
+		}
+		fmt.Fprintf(md, "- %s: %s; cause: %s\n", what, amount, cause(o.Provenance, n.Provenance))
+		switch {
+		case m.tie:
+			continue // players see both as "≈ BiS"
+		case m.ranked:
+			what += fmt.Sprintf(" (+%.1f%%)", m.percent)
+		}
+		changelog = append(changelog, what)
+	}
+	if len(n.Estimated) > 0 {
+		var items []string
+		for _, id := range n.Estimated {
+			if name, ok := n.Names[id]; ok {
+				items = append(items, fmt.Sprintf("%s (%d)", name, id))
+			} else {
+				items = append(items, n.name(id))
+			}
+		}
+		fmt.Fprintf(md, "\nEstimated (missing upstream): %s\n", strings.Join(items, ", "))
+	}
+	md.WriteString("\n")
+	return changelog
+}
+
+// stamp: both runs' provenance as a table.
+func stamp(md *strings.Builder, o, n Provenance) {
+	md.WriteString("| | Old | New |\n|---|---|---|\n")
+	for _, f := range []struct{ name, was, now string }{
+		{"Upstream tag", o.UpstreamTag, n.UpstreamTag},
+		{"Seed", fmt.Sprint(o.Seed), fmt.Sprint(n.Seed)},
+		{"Go version", o.GoVersion, n.GoVersion},
+		{"Runner image", o.RunnerImage, n.RunnerImage},
+		{"Ledger version", o.LedgerVersion, n.LedgerVersion},
+		{"Run ID", o.RunID, n.RunID},
+		{"Prepped item data", o.ItemData, n.ItemData},
+		{"Reference profile", o.Profile, n.Profile},
+		{"Overrides", o.Overrides, n.Overrides},
+	} {
+		fmt.Fprintf(md, "| %s | %s | %s |\n", f.name, f.was, f.now)
+	}
+	md.WriteString("\n")
+}
+
+// cause: the inputs that differ between two runs, any of which may have moved a pick; "unknown" if none do. The
+// seed, Go version, runner image and run ID are left out: they don't change results (spec §2).
+func cause(o, n Provenance) string {
+	inputs := []struct{ name, was, now string }{
+		{"upstream tag", o.UpstreamTag, n.UpstreamTag},
+		{"Prepped item data", o.ItemData, n.ItemData},
+		{"reference profile", o.Profile, n.Profile},
+		{"overrides", o.Overrides, n.Overrides},
+		{"ledger", o.LedgerVersion, n.LedgerVersion},
+	}
+	var out []string
+	for _, in := range inputs {
+		if in.was != in.now {
+			out = append(out, fmt.Sprintf("%s %s → %s", in.name, in.was, in.now))
+		}
+	}
+	if len(out) == 0 {
+		return "unknown"
+	}
+	return strings.Join(out, ", or ")
+}
+
+// find: the run in runs for r's spec, tier and encounter.
+func find(runs []Run, r Run) (Run, bool) {
+	for _, o := range runs {
+		if o.Spec == r.Spec && o.Tier == r.Tier && o.Encounter == r.Encounter {
+			return o, true
+		}
+	}
+	return Run{}, false
+}
+
+// move: a pick that changed between the runs, and how far the old pick now races behind the new best set.
+type move struct {
+	from, to      []int // more than one for a weapon setup: main hand, then off hand
+	gain, percent float64
+	ranked        bool // the new run ranked the old pick, so gain is measured
+	tie           bool // the new run ties the old pick with the new one
+}
+
+// moves: in each export slot, each item the new set wears that the old didn't, against one the old set wore that
+// the new doesn't, in slot order. A ring or trinket pair compares as a pair, whichever positions its items fill.
+func moves(o, n Run) []move {
+	was, now := bySlot(o.Best), bySlot(n.Best)
+	var slots []string
+	for s := range now {
+		slots = append(slots, s)
+	}
+	sort.Strings(slots)
+	var out []move
+	add := func(s string, from, to []int) {
+		before, _ := row(o.Rows[s], to[0])
+		after, ranked := row(n.Rows[s], from[0])
+		if before.Tie && after.Tie {
+			return // within the noise both times: the two items tie, whichever is worn
+		}
+		m := move{from: from, to: to, gain: -after.Delta, ranked: ranked, tie: after.Tie}
+		m.percent = 100 * m.gain / n.BestDPS
+		out = append(out, m)
+	}
+	weapons := func(set map[string]int) []int {
+		ids := []int{set["main hand"]}
+		if id, ok := set["off hand"]; ok {
+			ids = append(ids, id)
+		}
+		return ids
+	}
+	// A main hand row is a whole weapon setup, so a new main hand moves the off hand with it.
+	newMain := o.Best["main hand"] != n.Best["main hand"]
+	for _, s := range slots {
+		if newMain && (s == "main hand" || s == "off hand") {
+			if s == "main hand" {
+				add(s, weapons(o.Best), weapons(n.Best))
+			}
+			continue
+		}
+		left, came := without(was[s], now[s]), without(now[s], was[s])
+		for i := range min(len(left), len(came)) {
+			add(s, []int{left[i]}, []int{came[i]})
+		}
+	}
+	return out
+}
+
+// bySlot: the set's items by export slot ("finger 1" and "finger 2" are "finger"), lowest ID first.
+func bySlot(set map[string]int) map[string][]int {
+	out := map[string][]int{}
+	for p, id := range set {
+		s := strings.TrimSuffix(strings.TrimSuffix(p, " 1"), " 2")
+		out[s] = append(out[s], id)
+	}
+	for _, ids := range out {
+		sort.Ints(ids)
+	}
+	return out
+}
+
+// without: the items of a not in b.
+func without(a, b []int) []int {
+	var out []int
+	for _, id := range a {
+		if !slices.Contains(b, id) {
+			out = append(out, id)
+		}
+	}
+	return out
+}
+
+// row: id's row in a slot's ranking.
+func row(rows []Row, id int) (Row, bool) {
+	for _, r := range rows {
+		if r.ID == id {
+			return r, true
+		}
+	}
+	return Row{}, false
+}
+
+// names: the items' names joined, "Mace + Dagger".
+func (r Run) names(ids []int) string {
+	var out []string
+	for _, id := range ids {
+		out = append(out, r.name(id))
+	}
+	return strings.Join(out, " + ")
+}
+
+func (r Run) name(id int) string {
+	if n, ok := r.Names[id]; ok {
+		return n
+	}
+	return fmt.Sprintf("item %d", id)
+}
