@@ -1,27 +1,35 @@
 // Command prepped-sim runs the search (spec §5) for one spec on upstream's engine.
 //
-//	prepped-sim -candidates feral_cat.json -upstream ../src/forever -k 2
+//	prepped-sim -candidates feral_cat.json -consumables feral_cat_consumables.json -enchants feral_cat_enchants.json \
+//		-upstream ../src/forever -out out -previous last/run.json
 //
 // Milestone 1 tracer: feral cat only; the player (race, talents, rotation) comes from the spec map, the consumables
 // from Prepped's plan.
 package main
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"flag"
 	"fmt"
 	"io"
 	"log"
+	"maps"
 	"os"
+	"os/exec"
 	"path/filepath"
-	"sort"
+	"runtime"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/JustinWhittecar/prepped-sim/crosscheck"
+	"github.com/JustinWhittecar/prepped-sim/emit"
 	"github.com/JustinWhittecar/prepped-sim/engine"
 	"github.com/JustinWhittecar/prepped-sim/ledger"
 	"github.com/JustinWhittecar/prepped-sim/profile"
+	"github.com/JustinWhittecar/prepped-sim/report"
 	"github.com/JustinWhittecar/prepped-sim/search"
 	"github.com/wowsims/forever/sim/core"
 )
@@ -32,18 +40,21 @@ func main() {
 	enchPath := flag.String("enchants", "", "Prepped's allowed enchants per slot (§5 step 4); none: no enchant pass")
 	upstream := flag.String("upstream", "../src/forever", "the upstream checkout at the pinned tag")
 	spec := flag.String("spec", "Druid FERAL_CAT", "the Prepped spec, a key of the spec map (profile/specmap.json)")
-	k := flag.Int("k", 2, "candidates tried per slot")
-	rows := flag.Int("rows", 0, "items ranked per slot (0: no rows)")
+	k := flag.Int("k", 5, "candidates tried per slot")
+	rows := flag.Int("rows", emit.Rows, "items ranked per slot")
 	seed := flag.Int64("seed", 20261204, "the fixed RNG seed")
 	precision := flag.Float64("precision", 0.2, "target error, percent of the mean")
+	exhaustive := flag.Bool("exhaustive", false, "run §5 step 3, the exhaustive check around step 2's set")
+	outDir := flag.String("out", "", "write data/SimRankings.lua, report.md, changelog.txt and run.json here")
+	previous := flag.String("previous", "", "the previous run's run.json, for the change report; none: first run")
 	flag.Parse()
 
 	log.SetOutput(io.Discard) // upstream logs every race
 	gate()
-	var all []search.Candidate
-	b, err := os.ReadFile(*candPath)
+	candBytes, err := os.ReadFile(*candPath)
 	must(err)
-	must(json.Unmarshal(b, &all))
+	var all []search.Candidate
+	must(json.Unmarshal(candBytes, &all))
 	// Only items the engine has are raced (it refuses any other); the rest are "estimated": ranked by weights.
 	dbPath := filepath.Join(*upstream, "assets/database/db.json")
 	db, err := os.Open(dbPath)
@@ -51,19 +62,24 @@ func main() {
 	up, err := crosscheck.LoadUpstream(db)
 	must(err)
 	var cands []search.Candidate
+	var estimated []int
 	for _, c := range all {
 		if _, ok := up[c.ID]; ok {
 			cands = append(cands, c)
+		} else {
+			estimated = append(estimated, c.ID)
 		}
 	}
-	fmt.Printf("upstream: %s (%d items); %d of %d candidates estimated (not in it)\n", dbPath, len(up), len(all)-len(cands), len(all))
+	fmt.Printf("upstream: %s (%d items); %d of %d candidates estimated (not in it)\n", dbPath, len(up), len(estimated), len(all))
 
 	player, err := profile.SpecPlayer(*spec, *upstream)
 	must(err)
 	var cons []profile.Consumable
+	consHash := "none"
 	if *consPath != "" {
 		b, err := os.ReadFile(*consPath)
 		must(err)
+		consHash = hash(b)
 		must(json.Unmarshal(b, &cons))
 		_, skipped := profile.Consumes(cons, 0)
 		for _, c := range skipped {
@@ -72,35 +88,55 @@ func main() {
 			}
 		}
 	}
+	var known []search.Enchant
+	enchHash := "none"
+	enchName := map[string]string{} // by slot and ID: one effect ID can be several slots' enchants
+	if *enchPath != "" {
+		b, err := os.ReadFile(*enchPath)
+		must(err)
+		enchHash = hash(b)
+		var allowed []search.Enchant
+		must(json.Unmarshal(b, &allowed))
+		for _, e := range allowed {
+			if core.GetEnchantByEffectID(int32(e.ID)) == nil {
+				fmt.Printf("enchant not simmed (upstream lacks it): %d %s (%s)\n", e.ID, e.Name, e.Slot)
+				continue
+			}
+			known = append(known, e)
+			enchName[fmt.Sprint(e.Slot, e.ID)] = e.Name
+		}
+	}
 	racer := &engine.Racer{Player: player, Consumables: cons, Seed: *seed, Precision: *precision}
-	fmt.Printf("candidates: %s (%d); spec: %s; seed %d; precision %.2f%%; K %d\n", *candPath, len(cands), *spec, *seed, *precision, *k)
+	fmt.Printf("candidates: %s (%d); spec: %s; seed %d; precision %.2f%%; K %d; exhaustive %v\n", *candPath, len(cands), *spec, *seed, *precision, *k, *exhaustive)
 
 	start := time.Now()
 	// The reference filters (spec §4, owner 2026-12-04): no PvP and no profession-locked items.
 	exclude := map[string]bool{"pvp": true, "profession": true}
-	out := search.Run(racer, cands, search.Options{K: *k, Rows: *rows, Exclude: exclude})
+	opts := search.Options{K: *k, Rows: *rows, Exclude: exclude, Exhaustive: *exhaustive, Enchants: known}
+	out := search.Run(racer, cands, opts)
 	name := map[int]string{}
-	for _, c := range cands {
+	for _, c := range all {
 		name[c.ID] = c.Name
 	}
-	var pos []string
-	for p := range out.Best {
-		pos = append(pos, p)
-	}
-	sort.Strings(pos)
+	pos := slices.Sorted(maps.Keys(out.Best))
 	for _, p := range pos {
-		fmt.Printf("  %-10s %6d %s\n", p, out.Best[p], name[out.Best[p]])
+		e := ""
+		if id, ok := out.Enchants[p]; ok {
+			e = fmt.Sprintf("  [%d %s]", id, enchName[fmt.Sprint(pairName(p), id)])
+		}
+		fmt.Printf("  %-10s %6d %s%s\n", p, out.Best[p], name[out.Best[p]], e)
 	}
-	fmt.Printf("%d bulk runs in %s\n", racer.Sims.Load(), time.Since(start).Round(time.Second))
+	fmt.Printf("best set: %.4f DPS (enchanted, full consumables); %d bulk runs in %s\n", out.BestDPS, racer.Sims.Load(), time.Since(start).Round(time.Second))
+	if c := out.Check; c != nil {
+		// Milestone 1's quick-vs-exhaustive question: step 3's best combination against step 2's set.
+		fmt.Printf("exhaustive check: best combination vs step 2's set %+.4f DPS ± %.4f paired SE (tie group: <= %.4f): %s\n",
+			c.Delta, c.PairedErr, max(search.TieSE*c.PairedErr, search.MinWin), map[bool]string{true: "step 3 moved the set", false: "quick mode holds"}[c.Delta > max(search.TieSE*c.PairedErr, search.MinWin)])
+	}
 
 	// Success criterion 1 (spec §13): the sim's best set against the weights' own picks (K 1: no racing).
 	seedSet := search.Run(noRace{}, cands, search.Options{K: 1, Exclude: exclude}).Best
 	vs := racer.Race(seedSet, []search.Set{out.Best})[0]
-	fmt.Printf("weights' set: %.1f DPS; consumables: %v\n", racer.BaselineDPS, func() any {
-		c, _ := profile.Consumes(cons, int32(seedSet["main hand"]))
-		return c
-	}())
-	fmt.Printf("best set vs weights' set: %+.2f DPS ± %.2f paired SE (tie group: < %.2f)\n", vs.Delta, vs.PairedErr, search.TieSE*vs.PairedErr)
+	fmt.Printf("best set vs weights' set (unenchanted): %+.4f DPS ± %.4f paired SE (tie group: <= %.4f)\n", vs.Delta, vs.PairedErr, max(search.TieSE*vs.PairedErr, search.MinWin))
 	for _, p := range pos {
 		if ids := out.Best[p]; seedSet[p] != ids {
 			fmt.Printf("  %-10s weights %d %s -> sim %d %s\n", p, seedSet[p], name[seedSet[p]], ids, name[ids])
@@ -116,55 +152,132 @@ func main() {
 			if r.Tie {
 				tie = " ≈"
 			}
-			fmt.Printf("  %6d %-36s %+7.2f ± %.2f%s\n", r.ID, name[r.ID], r.Delta, r.PairedErr, tie)
-		}
-	}
-
-	enchants := search.Enchants{}
-	if *enchPath != "" {
-		var allowed []search.Enchant
-		b, err := os.ReadFile(*enchPath)
-		must(err)
-		must(json.Unmarshal(b, &allowed))
-		enchName := map[string]string{} // by slot and ID: one effect ID can be several slots' enchants
-		var known []search.Enchant
-		for _, e := range allowed {
-			if core.GetEnchantByEffectID(int32(e.ID)) == nil {
-				fmt.Printf("enchant not simmed (upstream lacks it): %d %s (%s)\n", e.ID, e.Name, e.Slot)
-				continue
+			off := ""
+			if r.OffHand != 0 {
+				off = fmt.Sprintf(" + %d %s", r.OffHand, name[r.OffHand])
 			}
-			known = append(known, e)
-			enchName[fmt.Sprint(e.Slot, e.ID)] = e.Name
+			fmt.Printf("  %6d %-36s %+9.4f ± %.4f%s%s\n", r.ID, name[r.ID], r.Delta, r.PairedErr, tie, off)
 		}
-		start := time.Now()
-		enchants = search.EnchantPass(racer, out.Best, known, exclude)
-		fmt.Printf("enchant pass (%s, %d allowed): %s\n", *enchPath, len(known), time.Since(start).Round(time.Second))
-		var ep []string
-		for p := range enchants {
-			ep = append(ep, p)
-		}
-		sort.Strings(ep)
-		for _, p := range ep {
-			slot := strings.TrimSuffix(strings.TrimSuffix(p, " 1"), " 2")
-			fmt.Printf("  %-10s %5d %s\n", p, enchants[p], enchName[fmt.Sprint(slot, enchants[p])])
-		}
-		vs := racer.RaceEnchants(out.Best, nil, []search.Enchants{enchants})[0]
-		fmt.Printf("enchanted best set vs unenchanted: %+.2f DPS ± %.2f paired SE\n", vs.Delta, vs.PairedErr)
 	}
 
+	// Step 6: the hiding filters' cases, then the allowing ones (owner 2026-12-06).
+	start = time.Now()
+	caseOpts := search.Options{K: *k, Exclude: exclude}
+	refCombos := search.ReferenceCombinations(cands, out.Best, caseOpts)
+	var cases []emit.Case
+	for _, c := range search.Cases(racer, cands, out.Best, caseOpts) {
+		fmt.Printf("filter case %v (hides %v): %d positions differ\n", c.Filters, c.Removed, differ(out.Best, c.Best))
+		cases = append(cases, emit.Case{Filters: c.Combinations, Best: c.Best})
+	}
+	for _, c := range search.Allowing(racer, cands, out.Best, opts) {
+		fmt.Printf("allowing case %v (ticked %v): %.4f DPS, %d positions differ\n", c.Allowed, c.Filters, c.Outcome.BestDPS, differ(out.Best, c.Outcome.Best))
+		cases = append(cases, emit.Case{Filters: [][]string{c.Filters}, Best: c.Outcome.Best})
+	}
+	fmt.Printf("filter cases: %s\n", time.Since(start).Round(time.Second))
+
+	var values []search.ConsumableValue
 	if len(cons) > 0 {
 		var plan []int
 		for _, c := range cons {
 			plan = append(plan, c.ID)
 		}
 		start := time.Now()
-		values := search.ConsumableValues(racer, out.Best, enchants, plan)
-		fmt.Printf("consumable values (best set, full plan %.1f DPS; each a paired race without it, %s):\n", racer.BaselineDPS, time.Since(start).Round(time.Second))
+		values = search.ConsumableValues(racer, out.Best, out.Enchants, plan)
+		fmt.Printf("consumable values (best set, full plan %.4f DPS; each a paired race without it, %s):\n", racer.BaselineDPS, time.Since(start).Round(time.Second))
 		for i, v := range values {
-			fmt.Printf("  %6d %-28s %-7s %+7.2f ± %.2f\n", v.ID, cons[i].Name, cons[i].Family, v.Value, v.PairedErr)
+			fmt.Printf("  %6d %-28s %-7s %+9.4f ± %.4f\n", v.ID, cons[i].Name, cons[i].Family, v.Value, v.PairedErr)
 		}
 	}
+
+	if *outDir == "" {
+		return
+	}
+	row, err := profile.SpecRow(*spec)
+	must(err)
+	tag, err := exec.Command("git", "-C", *upstream, "describe", "--tags").Output()
+	must(err)
+	now := time.Now().UTC()
+	prov := report.Provenance{
+		UpstreamTag: strings.TrimSpace(string(tag)), Seed: *seed, GoVersion: runtime.Version(),
+		RunnerImage: env("RUNNER_IMAGE", "local"), LedgerVersion: ledgerVersion(),
+		RunID:    env("GITHUB_RUN_ID", "local "+now.Format(time.RFC3339)),
+		ItemData: hash(candBytes), Profile: hash(row), Overrides: "none", Consumables: consHash, Enchants: enchHash,
+	}
+	specKey := (*spec)[strings.LastIndex(*spec, " ")+1:]
+	run := emit.Run{
+		Spec: specKey, Tier: "preraid", Encounter: "single",
+		Provenance: emit.Provenance{Upstream: prov.UpstreamTag, Date: now, Seed: *seed, TierName: "Pre-raid", EncounterName: "single target"},
+		Outcome:    out, Reference: refCombos, Cases: cases, Estimated: estimated,
+	}
+	for _, v := range values {
+		run.Consumables = append(run.Consumables, emit.Consumable{ID: v.ID, DPS: v.Value})
+	}
+	lua, err := emit.Lua([]emit.Run{run})
+	must(err)
+	must(os.MkdirAll(filepath.Join(*outDir, "data"), 0o755))
+	must(os.WriteFile(filepath.Join(*outDir, "data", "SimRankings.lua"), lua, 0o644))
+
+	next := report.Run{Spec: specKey, Tier: "preraid", Encounter: "single", Provenance: prov, Best: out.Best,
+		BestDPS: out.BestDPS, Rows: map[string][]report.Row{}, Names: name, Estimated: estimated}
+	for slot, rs := range out.Rows {
+		for _, r := range rs {
+			next.Rows[slot] = append(next.Rows[slot], report.Row{ID: r.ID, Delta: r.Delta, PairedErr: r.PairedErr, Tie: r.Tie})
+		}
+	}
+	var old []report.Run
+	if *previous != "" {
+		b, err := os.ReadFile(*previous)
+		must(err)
+		must(json.Unmarshal(b, &old))
+	}
+	md, changelog := report.Diff(old, []report.Run{next})
+	must(os.WriteFile(filepath.Join(*outDir, "report.md"), []byte(md), 0o644))
+	must(os.WriteFile(filepath.Join(*outDir, "changelog.txt"), []byte(changelog+"\n"), 0o644))
+	b, err := json.MarshalIndent([]report.Run{next}, "", " ")
+	must(err)
+	must(os.WriteFile(filepath.Join(*outDir, "run.json"), b, 0o644))
+	fmt.Printf("wrote %s: data/SimRankings.lua, report.md, changelog.txt, run.json\n", *outDir)
 }
+
+// hash: a file's sha256, the fingerprint the report compares.
+func hash(b []byte) string {
+	sum := sha256.Sum256(b)
+	return hex.EncodeToString(sum[:])
+}
+
+// ledgerVersion: the sha256 of every engine fact's ID, Want and Source.
+func ledgerVersion() string {
+	var b strings.Builder
+	for _, f := range ledger.EngineFacts {
+		fmt.Fprintf(&b, "%s\t%v\t%s\n", f.ID, f.Want, f.Source)
+	}
+	return hash([]byte(b.String()))
+}
+
+func env(key, fallback string) string {
+	if v := os.Getenv(key); v != "" {
+		return v
+	}
+	return fallback
+}
+
+// differ: how many positions two sets fill differently.
+func differ(a, b search.Set) int {
+	n := 0
+	for p, id := range a {
+		if b[p] != id {
+			n++
+		}
+	}
+	for p := range b {
+		if _, ok := a[p]; !ok {
+			n++
+		}
+	}
+	return n
+}
+
+func pairName(p string) string { return strings.TrimSuffix(strings.TrimSuffix(p, " 1"), " 2") }
 
 // gate: the ledger's engine facts (spec §8), checked before any search; one failing fact stops the run.
 func gate() {
