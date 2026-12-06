@@ -1,12 +1,12 @@
 {
-  "engine": "wowsims/forever v1.0.25",
+  "engine": "wowsims/forever v1.0.30",
   "comment": "Spec map (spec §4): Prepped spec key -> upstream player (protojson: class, talents, the spec oneof and its options, race) and APL file (under the upstream checkout). Values are upstream's own presets at the pinned tag (ui/specs/*/presets.ts, spec.ts, builds/). confidence: confident = one upstream preset is the obvious match; unsure = a guess between presets, or upstream's default rotation is a Simple rotation built on the APL, not the APL itself. Only rows with a race (owner's choice per spec) can run.",
   "specs": [
     {"prepped": "Druid FERAL_CAT", "confidence": "confident",
-     "source": "druid/feralcat: CatTalents, JVMES_APL (Adaptive Cat), DefaultOptions, OtherDefaults reactionTime; race Tauren (owner 2026-12-04)",
+     "source": "druid/feralcat: CatTalents, JVMES_APL (Adaptive Cat), DefaultOptions, OtherDefaults reactionTime 150 + reactionTimeMax 350 (v1.0.30, upstream 705ea7d8: each reaction drawn evenly between the two; also ui/sim/player/player.ts's default for every spec); race Tauren (owner 2026-12-04)",
      "apl": "ui/specs/druid/feralcat/apls/adaptive.apl.siml",
      "player": {"name": "Cat", "class": "ClassDruid", "race": "RaceTauren", "talentsString": "050021-53200032123012125001-055",
-                "reactionTimeMs": 250, "consumables": {}, "feralCatDruid": {"options": {"assumeBleedActive": true}}}},
+                "reactionTimeMs": 150, "reactionTimeMaxMs": 350, "consumables": {}, "feralCatDruid": {"options": {"assumeBleedActive": true}}}},
     {"prepped": "Druid BALANCE", "confidence": "confident", "source": "druid/balance: defaults.siml (StandardTalents, StandardRotation)",
      "apl": "ui/specs/druid/balance/defaults.siml",
      "player": {"class": "ClassDruid", "talentsString": "5532220115001321--5553", "balanceDruid": {}}},

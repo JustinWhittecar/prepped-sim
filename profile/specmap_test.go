@@ -15,7 +15,7 @@ import (
 var upstream = filepath.Join("..", "..", "src", "forever")
 
 // The cat row must give the player the command hard-coded before the spec map: Tauren, upstream's Cat talents, the
-// adaptive APL, 250 ms reaction time, bleeds assumed.
+// adaptive APL, reactions drawn between 150 and 350 ms (upstream's OtherDefaults from v1.0.30), bleeds assumed.
 func TestCatSpecMapRowIsTheReferenceCat(t *testing.T) {
 	got, err := profile.SpecPlayer("Druid FERAL_CAT", upstream)
 	if err != nil {
@@ -33,9 +33,10 @@ func TestCatSpecMapRowIsTheReferenceCat(t *testing.T) {
 	}
 	want := &proto.Player{
 		Name: "Cat", Class: proto.Class_ClassDruid, Race: proto.Race_RaceTauren,
-		TalentsString: "050021-53200032123012125001-055", Rotation: f.Rotation(), ReactionTimeMs: 250,
-		Consumables: &proto.ConsumesSpec{},
-		Spec:        &proto.Player_FeralCatDruid{FeralCatDruid: &proto.FeralCatDruid{Options: &proto.FeralCatDruid_Options{AssumeBleedActive: true}}},
+		TalentsString: "050021-53200032123012125001-055", Rotation: f.Rotation(), ReactionTimeMs: 150,
+		ReactionTimeMaxMs: 350,
+		Consumables:       &proto.ConsumesSpec{},
+		Spec:              &proto.Player_FeralCatDruid{FeralCatDruid: &proto.FeralCatDruid{Options: &proto.FeralCatDruid_Options{AssumeBleedActive: true}}},
 	}
 	if !googleProto.Equal(got, want) {
 		t.Fatalf("cat row player:\n%v\nwant:\n%v", got, want)
