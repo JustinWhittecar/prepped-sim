@@ -19,11 +19,19 @@ type Enchant struct {
 
 // EnchantRacer races one set's enchants at common seeds, and sets wearing enchants (RaceEnchanted: challenger i
 // wearing enchants[i] against baseline wearing baseEnchants); Fits says whether an enchant goes on an item
-// (upstream's rule, so a two-hand enchant is never raced on a one-hander).
+// (upstream's rule, so a two-hand enchant is never raced on a one-hander); Simmed says whether upstream can model
+// an enchant at all: one it can't would race as no enchant, a confident "≈ 0" for an enchant it never applied, so
+// it is never worn or raced (spec §10).
 type EnchantRacer interface {
 	RaceEnchants(set Set, baseline Enchants, challengers []Enchants) []Result
 	RaceEnchanted(baseline Set, baseEnchants Enchants, challengers []Set, enchants []Enchants) []Result
 	Fits(enchant, item int) bool
+	Simmed(enchant int) bool
+}
+
+// usable: the enchant goes on the item and upstream models it, so it may be worn and raced there.
+func usable(r EnchantRacer, enchant, item int) bool {
+	return r.Simmed(enchant) && r.Fits(enchant, item)
 }
 
 // EnchantPass (spec §5 step 4): seed each position of best with its slot's first allowed enchant that fits the
@@ -40,7 +48,7 @@ func EnchantPass(r EnchantRacer, best Set, allowed []Enchant, exclude map[string
 				continue
 			}
 			for _, id := range ids {
-				if r.Fits(id, item) {
+				if usable(r, id, item) {
 					fitting[p] = append(fitting[p], id)
 				}
 			}
@@ -81,16 +89,17 @@ func allowedBySlot(allowed []Enchant, exclude map[string]bool) map[string][]int 
 }
 
 // refit: the enchants set wears when it is the best set with some items swapped: each position keeps the best
-// set's enchant if it fits the item there, else takes its slot's first allowed enchant that fits (none if none does).
+// set's enchant if it fits the item there, else takes its slot's first allowed enchant that fits (none if none does),
+// skipping what upstream can't model.
 func refit(r EnchantRacer, worn Enchants, set Set, bySlot map[string][]int) Enchants {
 	out := Enchants{}
 	for p, item := range set {
-		if e, ok := worn[p]; ok && r.Fits(e, item) {
+		if e, ok := worn[p]; ok && usable(r, e, item) {
 			out[p] = e
 			continue
 		}
 		for _, e := range bySlot[pairName(p)] {
-			if r.Fits(e, item) {
+			if usable(r, e, item) {
 				out[p] = e
 				break
 			}
