@@ -14,7 +14,7 @@ type Case struct {
 }
 
 // Cases (step 6): group every combination of the filters the reference keeps by which of best's items it hides,
-// and for each group that hides any, reopen the slots that lost an item, keep the rest of best, and race them.
+// and for each group that hides any (in order of the items hidden), reopen the slots that lost an item, keep the rest of best, and race them.
 // A case races without anything any of its filters hides, so its set suits every combination in the group.
 func Cases(r Racer, cands []Candidate, best Set, opts Options) []Case {
 	worn := map[int]bool{}
@@ -44,9 +44,9 @@ func Cases(r Racer, cands []Candidate, best Set, opts Options) []Case {
 			removals[fmt.Sprint(u)] = u
 		}
 	}
+	all := slices.SortedFunc(maps.Values(removals), slices.Compare)
 	var out []Case
-	for _, key := range slices.Sorted(maps.Keys(removals)) {
-		removed := removals[key]
+	for _, removed := range all {
 		if len(removed) == 0 {
 			continue // the reference itself
 		}

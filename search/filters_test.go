@@ -35,3 +35,50 @@ func TestAFilterThatHidesABestSetItemReopensItsSlot(t *testing.T) {
 		t.Fatalf("case best = %v, want head 102 + hands 201", c.Best)
 	}
 }
+
+func TestFiltersThatHideTheSameBestSetItemsAreOneCase(t *testing.T) {
+	// Darkmoon hides only 105, which the best set doesn't wear: alone it is no case, and reputation with or
+	// without darkmoon is one case. That case races without 105 too, so its head is 102 (50), not 105 (55).
+	cands := []search.Candidate{
+		{ID: 101, Slot: "head", WeightRank: 1, Filters: []string{"reputation"}},
+		{ID: 105, Slot: "head", WeightRank: 2, Filters: []string{"darkmoon"}},
+		{ID: 102, Slot: "head", WeightRank: 3},
+		{ID: 201, Slot: "hands", WeightRank: 1},
+	}
+	racer := fakeRacer{value: map[int]float64{101: 60, 102: 50, 105: 55, 201: 30}, pairedErr: 1}
+	opts := search.Options{K: 5, Exclude: reference}
+
+	cases := search.Cases(racer, cands, search.Run(racer, cands, opts).Best, opts)
+
+	if len(cases) != 1 || !slices.Equal(cases[0].Filters, []string{"darkmoon", "reputation"}) || !slices.Equal(cases[0].Removed, []int{101}) {
+		t.Fatalf("cases = %+v, want one: darkmoon + reputation removing 101", cases)
+	}
+	if cases[0].Best["head"] != 102 {
+		t.Fatalf("case best = %v, want head 102", cases[0].Best)
+	}
+}
+
+func TestEachDistinctRemovalIsACase(t *testing.T) {
+	// Reputation hides head 101, darkmoon hides hands 201: hiding one, the other, or both are 3 cases.
+	cands := []search.Candidate{
+		{ID: 101, Slot: "head", WeightRank: 1, Filters: []string{"reputation"}}, {ID: 102, Slot: "head", WeightRank: 2},
+		{ID: 201, Slot: "hands", WeightRank: 1, Filters: []string{"darkmoon"}}, {ID: 202, Slot: "hands", WeightRank: 2},
+	}
+	racer := fakeRacer{value: map[int]float64{101: 60, 102: 50, 201: 30, 202: 20}, pairedErr: 1}
+	opts := search.Options{K: 5, Exclude: reference}
+
+	cases := search.Cases(racer, cands, search.Run(racer, cands, opts).Best, opts)
+
+	want := []struct {
+		removed     []int
+		head, hands int
+	}{{[]int{101}, 102, 201}, {[]int{101, 201}, 102, 202}, {[]int{201}, 101, 202}}
+	if len(cases) != len(want) {
+		t.Fatalf("cases = %+v, want %d", cases, len(want))
+	}
+	for i, w := range want {
+		if c := cases[i]; !slices.Equal(c.Removed, w.removed) || c.Best["head"] != w.head || c.Best["hands"] != w.hands {
+			t.Fatalf("case %d = %+v, want removed %v, head %d, hands %d", i, c, w.removed, w.head, w.hands)
+		}
+	}
+}
