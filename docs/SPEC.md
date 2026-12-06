@@ -247,6 +247,12 @@ dependency, for healers and the estimated fallback. Credit wowsims/forever (MIT)
    Status 2026-12-06 (12 fights, commit 01e166f): white hits, Shred, Rake and Rip pass. Ferocious Bite fails damage at +3.1%
    on 15 hits (log SE 6.4%; the sim doesn't match Bite's extra energy). The owner kept the rule: criterion 2 stays open on Bite
    until raid logs (from 2026-12-09) give enough Bites, with Bite's extra energy modelled before the rerun.
+   Rerun 2026-12-06 with Bite's extra energy modelled (commit 83d313d): each logged Bite is weighed at its own extra
+   energy (the cast's logged energy, which is before the cost, less the cost; upstream adds 3.1 per point at rank 5).
+   Ferocious Bite now passes at +0.3% (sim 1156.4 against log 1153.1, n=15, log SE 6.4%; logged Bites averaged 14.6 extra
+   energy against the sim's 20.0); the other four are unchanged. n=15 is too few to settle it: criterion 2 stays open
+   until the raid-log recheck. Not matched yet: the spec map assumes a bleed is always up (Rend and Tear's 15%), while
+   in the logs the player's own Rip or Rake was up for about 57% of Bites in encounters.
 3. Re-running the same inputs and seed gives identical picks.
 4. A full cat run finishes on GitHub Actions in under a day.
 5. The first release with sim data gets no new cat "wrong BiS" reports for two weeks.
