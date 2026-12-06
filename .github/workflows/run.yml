@@ -26,7 +26,7 @@ on:
             shards:
                 description: Most parallel jobs per round of the exhaustive check (§5 step 3); fewer if it has fewer chunks
                 type: number
-                default: 16
+                default: 8
             exhaustive_slots:
                 description: TEST ONLY (0 for a real run) - give only the first n slots a runner-up, 2^n - 1 combinations
                 type: number

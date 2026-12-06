@@ -91,7 +91,7 @@ For each spec, tier and encounter:
    Repeat until a full pass changes nothing.
 3. **Exhaustive check around the result:** race every combination of the **top 2 per slot**, single target only. That is
    2^14 ≈ 16k combinations, because rings, trinkets and weapons each count as one group, so it is not 2^17.
-   **Split for parallel jobs** (2026-12-06; `search/shard.go`, `run.yml`). One race of 16k lanes doesn't fit a 6 h job, so:
+   **Split for parallel jobs** (owner decision 2026-12-06: adopted; `search/shard.go`, `run.yml`). One race of 16k lanes doesn't fit a 6 h job, so:
    - The combinations, in a fixed order, are cut into **chunks of 1024** (16 for 2^14). Each chunk is one race against
      step 2's set that keeps its **top 5** (upstream's culling drops the rest early).
    - The chunks' rows, best first, are cut to the **top 40** and raced together once more, against step 2's set. That race
@@ -99,7 +99,8 @@ For each spec, tier and encounter:
    - Upstream's racing is adaptive, so a lane's result depends on the field it runs in. That is why the chunk, not the shard,
      is the unit: a shard job races whole chunks (chunk j of the run's plan goes to shard j mod n), so **any shard count,
      1 included, makes the same race calls at the same seed and gives identical outputs**. The chunk size is part of the
-     result and stays fixed between runs that are compared. Tested in `search/shard_test.go` with a fake racer whose results
+     result (owner, 2026-12-06): 1024, top 5 per chunk and the best 40 re-raced are part of the check's definition, and
+     runs are only compared at the same three. The workflow's default is 8 shards, leaving job slots for Prepped's CI. Tested in `search/shard_test.go` with a fake racer whose results
      depend on the batch.
    - The workflow: `prepare` exports and builds once, runs the search until step 3 needs combinations raced and writes them
      as a plan; `shards-1` race it; `combine-1` reruns the search from the start, replaying every race an earlier stage made from
