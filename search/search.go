@@ -47,12 +47,16 @@ type Row struct {
 type Outcome struct {
 	Best Set
 	Rows map[string][]Row
+
+	Check *Result // step 3's best combination raced against step 2's set, kept or not; nil in quick mode
 }
 
 type Options struct {
 	Exclude map[string]bool // candidates hidden by these filters are left out (the reference profile's filters)
 	Rows    int             // items ranked per slot, best by weights first
 	K       int             // candidates tried per slot: the top K of those given (already filtered), best by weights first
+
+	Exhaustive bool // run step 3, the exhaustive check around step 2's result; off is quick mode
 }
 
 // TieSE: a challenger replaces the baseline only when it wins by more than this many paired standard errors
@@ -101,7 +105,11 @@ func Run(r Racer, cands []Candidate, opts Options) Outcome {
 			}
 		}
 	}
-	return Outcome{Best: best, Rows: rows(r, best, ranked(cands), opts.Rows)}
+	var check *Result
+	if opts.Exhaustive {
+		best, check = exhaustive(r, best, groups)
+	}
+	return Outcome{Best: best, Rows: rows(r, best, ranked(cands), opts.Rows), Check: check}
 }
 
 // ranked: each export slot's candidates, best by weights first.
