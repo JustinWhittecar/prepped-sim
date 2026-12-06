@@ -76,3 +76,37 @@ eq(best[13], 401, "trinket 1") eq(best[14], 402, "trinket 2") eq(best[16], 501, 
 eq(best[18], 601, "ranged") eq(best[17], nil, "off hand")
 `)
 }
+
+func TestRowsBySlotWithDeltaAndTie(t *testing.T) {
+	r := cat()
+	r.Outcome.Rows = map[string][]search.Row{
+		"head": {
+			{ID: 101, Delta: 0, Tie: true},
+			{ID: 102, Delta: -0.04, PairedErr: 0.5, Tie: true},
+			{ID: 103, Delta: -3.249, PairedErr: 0.5},
+		},
+		"finger":    {{ID: 301, Tie: true}, {ID: 303, Delta: -12.35, PairedErr: 0.4}},
+		"main hand": {{ID: 501, Tie: true}},
+	}
+	check(t, lua(t, r), "FERAL_CAT.preraid.single", `
+local head = R.slots[1]
+eq(#head, 3, "head rows")
+eq(head[1][1], 101, "head 1 id") eq(head[1][2], 0, "head 1 delta") eq(head[1][3], true, "head 1 tie")
+eq(head[2][1], 102, "head 2 id") eq(head[2][2], 0, "head 2 delta") eq(head[2][3], true, "head 2 tie")
+eq(head[3][1], 103, "head 3 id") eq(head[3][2], -3.2, "head 3 delta") eq(head[3][3], nil, "head 3 tie")
+eq(R.slots[11][2][1], 303, "ring 2 id") eq(R.slots[11][2][2], -12.4, "ring 2 delta")
+eq(R.slots[12], nil, "no second ring list")
+eq(R.slots[16][1][1], 501, "main hand")
+`)
+}
+
+func TestKeepsTheTop15RowsPerSlot(t *testing.T) {
+	r := cat()
+	for id := 1; id <= 20; id++ {
+		r.Outcome.Rows = map[string][]search.Row{"neck": append(r.Outcome.Rows["neck"], search.Row{ID: 200 + id, Delta: -float64(id)})}
+	}
+	check(t, lua(t, r), "FERAL_CAT.preraid.single", `
+eq(#R.slots[2], 15, "neck rows")
+eq(R.slots[2][15][1], 215, "last kept")
+`)
+}
