@@ -35,6 +35,14 @@ on:
                 description: Combinations per chunk race; changes the results, keep 1024 for a real run
                 type: number
                 default: 1024
+            open_pr:
+                description: Open or update a PR in JustinWhittecar/prepped with the data (spec §2 Handoff); needs the PREPPED_TOKEN secret
+                type: boolean
+                default: true
+            prepped_base:
+                description: Prepped branch the PR goes into (empty = prepped_ref)
+                type: string
+                default: ''
 permissions:
     contents: read
 concurrency:
@@ -330,7 +338,63 @@ jobs:
                   shards: ${{ inputs.shards }}
                   slug: ${{ needs.prepare.outputs.slug }}
 
-    # Later step (spec §2 Handoff): open a PR against Prepped with the regenerated data files and the change report.
-    # GITHUB_TOKEN can't open a PR in another repo, so it needs a fine-grained PAT (or GitHub App token) scoped to
-    # JustinWhittecar/prepped contents + pull requests, stored as the secret PREPPED_TOKEN. It would run after whichever
-    # stage finished the run, from its artifact.
+    # Spec §2 Handoff: after whichever stage finished the run, open (or update) a PR against Prepped with the run's
+    # data/SimRankings.lua and report.md, from the run's artifact (.github/scripts/handoff.sh). GITHUB_TOKEN can't open a
+    # PR in another repo, so this uses PREPPED_TOKEN, a fine-grained PAT scoped to JustinWhittecar/prepped's contents and
+    # pull requests, given to that one step only. Its own job, so the sim jobs never hold the token. One handoff per
+    # spec at a time across refs: they push the same sim/<SPEC> branch.
+    handoff:
+        needs: [prepare, combine-1, combine-2]
+        if: >-
+            ${{ !cancelled() && inputs.open_pr && (
+            (needs.prepare.result == 'success' && needs.prepare.outputs.pending == 'false') ||
+            (needs.combine-1.result == 'success' && needs.combine-1.outputs.pending == 'false') ||
+            needs.combine-2.result == 'success') }}
+        runs-on: ubuntu-latest
+        timeout-minutes: 15
+        permissions:
+            contents: read
+            actions: read # the artifact's ID, for its link in the PR body
+        concurrency:
+            group: handoff-${{ inputs.spec }}
+            cancel-in-progress: false
+        steps:
+            - *checkout
+            - name: The run
+              uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+              with:
+                  name: prepped-sim-${{ needs.prepare.outputs.slug }}-${{ github.run_id }}
+                  path: ${{ runner.temp }}/run
+            - name: The artifact's link
+              id: artifact
+              env:
+                  GH_TOKEN: ${{ github.token }}
+                  NAME: prepped-sim-${{ needs.prepare.outputs.slug }}-${{ github.run_id }}
+              run: |
+                  id="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts" \
+                      --jq ".artifacts[] | select(.name == \"$NAME\") | .id" || true)"
+                  url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+                  if [ -n "$id" ]; then url="$url/artifacts/$id"; else url="$url#artifacts"; fi
+                  echo "url=$url" >> "$GITHUB_OUTPUT"
+            - name: Open or update the PR in Prepped
+              working-directory: prepped-sim
+              env:
+                  GH_TOKEN: ${{ secrets.PREPPED_TOKEN }}
+                  REPO: JustinWhittecar/prepped
+                  BASE: ${{ inputs.prepped_base || inputs.prepped_ref }}
+                  SPEC: ${{ inputs.spec }}
+                  OUT: ${{ runner.temp }}/run/out
+                  DEST: Prepped/data/SimRankings.lua
+                  K: ${{ inputs.k }}
+                  EXHAUSTIVE: ${{ inputs.exhaustive }}
+                  EXHAUSTIVE_SLOTS: ${{ inputs.exhaustive_slots }}
+                  ARTIFACT_NAME: prepped-sim-${{ needs.prepare.outputs.slug }}-${{ github.run_id }}
+                  ARTIFACT_URL: ${{ steps.artifact.outputs.url }}
+              run: |
+                  export SPEC_KEY="${SPEC##* }"
+                  export RUN_URL="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+                  export SIM_COMMIT="$GITHUB_SHA"
+                  PREPPED_COMMIT="$(cat "$RUNNER_TEMP/run/inputs/prepped-commit.txt")"
+                  export PREPPED_COMMIT
+                  export SUMMARY="$GITHUB_STEP_SUMMARY"
+                  .github/scripts/handoff.sh
