@@ -54,6 +54,10 @@ type Outcome struct {
 	Rows     map[string][]Row
 
 	Check *Result // step 3's best combination raced against step 2's set, kept or not; nil in quick mode
+
+	// Pending: step 3 waits for shard jobs (Options.Checks has no partials for its check, now in its Pending).
+	// Best is step 2's set and steps 3 to 5 did not run.
+	Pending bool
 }
 
 type Options struct {
@@ -64,6 +68,15 @@ type Options struct {
 	Start Set // step 1's seed when given (an allowing case starts from the reference best set); nil: weights' picks
 
 	Exhaustive bool // run step 3, the exhaustive check around step 2's result; off is quick mode
+
+	// Checks: where step 3's chunk rows come from when shard jobs race them (shard.go); nil races them here.
+	Checks *Store
+	// ExhaustiveChunk: combinations per chunk race; 0 is ChunkSize. It changes the races, so the results: a run's
+	// every job must use the same.
+	ExhaustiveChunk int
+	// ExhaustiveSlots: test-only, to keep a trial run short: only the first n slots (by name, then the weapon setup)
+	// get a runner-up, so 2^n - 1 combinations. 0: every slot.
+	ExhaustiveSlots int
 
 	// Enchants: the enchants Prepped's rules allow, for step 4 (the Racer must then be an EnchantRacer too); rows
 	// race on the enchanted best set. None: no enchant pass, rows unenchanted.
@@ -116,7 +129,10 @@ func Run(r Racer, cands []Candidate, opts Options) Outcome {
 	best = improve(r, best, groups)
 	var check *Result
 	if opts.Exhaustive {
-		best, check = exhaustive(r, best, groups)
+		var pending bool
+		if best, check, pending = exhaustive(r, best, groups, opts); pending {
+			return Outcome{Best: best, Pending: true}
+		}
 	}
 	var enchants Enchants
 	race := r.Race

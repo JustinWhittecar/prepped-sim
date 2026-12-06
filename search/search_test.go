@@ -2,6 +2,8 @@ package search_test
 
 import (
 	"encoding/json"
+	"maps"
+	"slices"
 	"testing"
 
 	"github.com/JustinWhittecar/prepped-sim/search"
@@ -17,8 +19,8 @@ type fakeRacer struct {
 
 func (f fakeRacer) dps(s search.Set) float64 {
 	total := 0.0
-	for _, id := range s {
-		total += f.value[id]
+	for _, p := range slices.Sorted(maps.Keys(s)) { // in a fixed order: float sums depend on it
+		total += f.value[s[p]]
 	}
 	if f.bonus != nil {
 		total += f.bonus(s)

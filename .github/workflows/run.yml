@@ -23,19 +23,42 @@ on:
                 description: Branch, tag or commit of JustinWhittecar/prepped to export from
                 type: string
                 default: prepped-sim-export
+            shards:
+                description: Most parallel jobs per round of the exhaustive check (§5 step 3); fewer if it has fewer chunks
+                type: number
+                default: 16
+            exhaustive_slots:
+                description: TEST ONLY (0 for a real run) - give only the first n slots a runner-up, 2^n - 1 combinations
+                type: number
+                default: 0
+            exhaustive_chunk:
+                description: Combinations per chunk race; changes the results, keep 1024 for a real run
+                type: number
+                default: 1024
 permissions:
     contents: read
 concurrency:
-    group: run-${{ inputs.spec }}
+    group: run-${{ github.ref_name }}-${{ inputs.spec }}
     cancel-in-progress: false
 env:
     GOTOOLCHAIN: local
+# Sharded (spec §2, §5 step 3): the exhaustive check is too big for one job (GitHub's 6 h limit), so it races in
+# chunks of a fixed size, spread over a matrix of shard jobs. prepare exports and builds once and runs the search until
+# step 3 needs combinations raced (the reference's check), and hands their plan on; shards-1 race it; combine-1 reruns
+# the search from the start (the engine is deterministic at the fixed seed), reads their results, finishes the
+# reference and stops again at the allowing cases' checks (step 6); shards-2 race those; combine-2 finishes the run.
+# A stage with nothing left to race finishes the run itself (quick mode: prepare alone), and the later jobs skip. The
+# chunks, not the shard count, decide which challengers race together, so any shard count gives the same outputs.
 jobs:
-    # TODO(spec §2, after milestone 1): split the search into jobs that each fix 2–3 slots and return their top 40, then
-    # re-race the combined list in one final job (all jobs share the seed, so their results compare). One job for now.
-    run:
+    prepare:
         runs-on: ubuntu-latest
         timeout-minutes: 360 # a standard runner's per-job limit
+        outputs:
+            pending: ${{ steps.stage.outputs.pending }}
+            matrix: ${{ steps.stage.outputs.matrix }}
+            shards: ${{ steps.stage.outputs.shards }}
+            slug: ${{ steps.names.outputs.slug }}
+            tag: ${{ steps.upstream.outputs.tag }}
         steps:
             - name: Check out prepped-sim
               uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
@@ -60,8 +83,9 @@ jobs:
             - name: Install luajit
               run: sudo apt-get update -q && sudo apt-get install -y -q luajit
 
-            # Everything the artifact holds goes under $RUN: inputs/ (Prepped's exports), out/ (prepped-sim -out),
-            # stdout.txt and runner.txt.
+            # Everything the run artifact holds goes under $RUN: inputs/ (Prepped's exports), out/ (prepped-sim -out),
+            # stdout.txt (the finishing stage's), runner.txt and stages/ (every job's output and time). bin/ (the
+            # build every job runs) and start.txt travel to the other jobs in the work artifact.
             - name: Name the run
               id: names
               env:
@@ -74,7 +98,8 @@ jobs:
                   fi
                   slug="$(printf '%s_%s' "$class" "$specname" | tr '[:upper:]' '[:lower:]')"
                   run="$RUNNER_TEMP/run"
-                  mkdir -p "$run/inputs" "$run/out"
+                  mkdir -p "$run/inputs" "$run/out" "$run/bin"
+                  date +%s > "$run/start.txt"
                   {
                       echo "class=$class"
                       echo "specname=$specname"
@@ -106,12 +131,15 @@ jobs:
             - name: Build prepped-sim
               working-directory: prepped-sim
               # Without with_db the engine has no item database (panics: "No item with id").
-              run: go build --tags=with_db -o "$RUNNER_TEMP/prepped-sim" ./cmd/prepped-sim
+              run: go build --tags=with_db -o "${{ steps.names.outputs.run }}/bin/prepped-sim" ./cmd/prepped-sim
 
             - name: Runner
               env:
                   RUN: ${{ steps.names.outputs.run }}
                   TAG: ${{ steps.upstream.outputs.tag }}
+                  SHARDS: ${{ inputs.shards }}
+                  SLOTS: ${{ inputs.exhaustive_slots }}
+                  CHUNK: ${{ inputs.exhaustive_chunk }}
               run: |
                   {
                       echo "nproc: $(nproc)"
@@ -121,64 +149,186 @@ jobs:
                       echo "upstream: $TAG"
                       echo "prepped-sim: $GITHUB_SHA"
                       echo "prepped: $(cat "$RUN/inputs/prepped-commit.txt")"
+                      echo "shards: at most $SHARDS per round; chunk $CHUNK"
+                      if [ "$SLOTS" != 0 ]; then echo "exhaustive slots: $SLOTS (TEST ONLY: not a full check)"; fi
                   } | tee "$RUN/runner.txt"
 
-            - name: Search
-              working-directory: prepped-sim
-              env:
-                  RUN: ${{ steps.names.outputs.run }}
-                  SPEC: ${{ inputs.spec }}
-                  K: ${{ inputs.k }}
-                  EXHAUSTIVE: ${{ inputs.exhaustive }}
-              run: |
-                  set -o pipefail
-                  args=(-spec "$SPEC" -k "$K" -upstream "$GITHUB_WORKSPACE/src/forever"
-                      -candidates "$RUN/inputs/candidates.json" -consumables "$RUN/inputs/consumables.json"
-                      -out "$RUN/out")
-                  if [ -f "$RUN/inputs/enchants.json" ]; then args+=(-enchants "$RUN/inputs/enchants.json"); fi
-                  if [ "$EXHAUSTIVE" = true ]; then args+=(-exhaustive); fi
-                  echo "prepped-sim ${args[*]}"
-                  start="$(date +%s)"
-                  status=0
-                  "$RUNNER_TEMP/prepped-sim" "${args[@]}" 2>&1 | tee "$RUN/stdout.txt" || status=$?
-                  wall=$(( $(date +%s) - start ))
-                  # The command's last line is "total: <n> sims in <duration>": every bulk and lane run of the whole
-                  # run (gear search, enchant pass, filter cases, consumable values).
-                  last="$(tail -n 1 "$RUN/stdout.txt")"
-                  sims="$(sed -nE 's/^total: ([0-9]+) sims in (.+)$/\1/p' <<< "$last")"
-                  simwall="$(sed -nE 's/^total: ([0-9]+) sims in (.+)$/\2/p' <<< "$last")"
-                  {
-                      echo "wall: ${wall}s"
-                      echo "sims: ${sims:-none printed}"
-                      echo "sim wall: ${simwall:-none printed}"
-                      echo "exit: $status"
-                  } | tee -a "$RUN/runner.txt"
-                  {
-                      echo "### $SPEC on upstream $(sed -n 's/^upstream: //p' "$RUN/runner.txt")"
-                      echo
-                      echo '| | |'
-                      echo '|---|---|'
-                      sed -E 's/^([^:]+): (.*)$/| \1 | \2 |/' "$RUN/runner.txt"
-                  } >> "$GITHUB_STEP_SUMMARY"
-                  [ "$status" -eq 0 ] || exit "$status"
-                  if [ -z "$sims" ]; then
-                      echo "::error::the last line is not 'total: <n> sims in <duration>': throughput not measured"
-                      exit 1
-                  fi
-
-            - name: Upload the run
-              if: always() && steps.names.outputs.run != ''
+            # Before the search: the other jobs run this build on these inputs, whatever happens to the branches since.
+            - name: Hand the build and inputs on
               uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
               with:
-                  name: prepped-sim-${{ steps.names.outputs.slug }}-${{ github.run_id }}
+                  name: work-${{ github.run_id }}
                   path: ${{ steps.names.outputs.run }}
                   if-no-files-found: error
-                  retention-days: 30
+                  retention-days: 7
 
-            # Later step (spec §2 Handoff): open a PR against Prepped with the regenerated data files and the change
-            # report. GITHUB_TOKEN can't open a PR in another repo, so it needs a fine-grained PAT (or GitHub App token)
-            # scoped to JustinWhittecar/prepped contents + pull requests, stored as the secret PREPPED_TOKEN.
-            # - name: Open a PR against Prepped
-            #   env:
-            #       GH_TOKEN: ${{ secrets.PREPPED_TOKEN }}
-            #   run: ...
+            - name: Search (round 1)
+              id: stage
+              uses: ./prepped-sim/.github/actions/prepped-sim
+              with:
+                  mode: stage
+                  name: prepare
+                  spec: ${{ inputs.spec }}
+                  k: ${{ inputs.k }}
+                  exhaustive: ${{ inputs.exhaustive }}
+                  exhaustive-chunk: ${{ inputs.exhaustive_chunk }}
+                  exhaustive-slots: ${{ inputs.exhaustive_slots }}
+                  shards: ${{ inputs.shards }}
+                  slug: ${{ steps.names.outputs.slug }}
+
+    shards-1:
+        needs: prepare
+        if: needs.prepare.outputs.pending == 'true'
+        runs-on: ubuntu-latest
+        timeout-minutes: 360
+        strategy:
+            fail-fast: true
+            matrix:
+                shard: ${{ fromJSON(needs.prepare.outputs.matrix) }}
+        steps:
+            - &checkout
+              name: Check out prepped-sim
+              uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+              with:
+                  path: prepped-sim
+                  persist-credentials: false
+            - &upstream
+              name: Upstream engine
+              uses: ./prepped-sim/.github/actions/upstream
+              with:
+                  tag: ${{ needs.prepare.outputs.tag }}
+            - &work
+              name: The build and inputs
+              uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+              with:
+                  name: work-${{ github.run_id }}
+                  path: ${{ runner.temp }}/run
+            - name: The plan
+              uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+              with:
+                  name: handoff-prepare-${{ github.run_id }}
+                  path: ${{ runner.temp }}/handoff-in
+            - &plan
+              name: Place the plan
+              run: cp "$RUNNER_TEMP"/handoff-in/*.plan "$RUNNER_TEMP/run/plan.json"
+            - name: Race shard ${{ matrix.shard }}
+              uses: ./prepped-sim/.github/actions/prepped-sim
+              with:
+                  mode: shard
+                  name: shard-1-${{ matrix.shard }}
+                  shard: ${{ matrix.shard }}
+                  shards: ${{ needs.prepare.outputs.shards }}
+                  spec: ${{ inputs.spec }}
+                  k: ${{ inputs.k }}
+                  exhaustive: ${{ inputs.exhaustive }}
+                  exhaustive-chunk: ${{ inputs.exhaustive_chunk }}
+                  exhaustive-slots: ${{ inputs.exhaustive_slots }}
+                  slug: ${{ needs.prepare.outputs.slug }}
+
+    combine-1:
+        needs: [prepare, shards-1]
+        if: ${{ !cancelled() && needs.prepare.outputs.pending == 'true' && needs.shards-1.result == 'success' }}
+        runs-on: ubuntu-latest
+        timeout-minutes: 360
+        outputs:
+            pending: ${{ steps.stage.outputs.pending }}
+            matrix: ${{ steps.stage.outputs.matrix }}
+            shards: ${{ steps.stage.outputs.shards }}
+        steps:
+            - *checkout
+            - *upstream
+            - *work
+            - &handoffs
+              name: Every job's hand-off so far
+              uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+              with:
+                  pattern: handoff-*-${{ github.run_id }}
+                  path: ${{ runner.temp }}/handoff-in
+                  merge-multiple: true
+            - &sort
+              name: Sort the hand-offs
+              run: |
+                  run="$RUNNER_TEMP/run"
+                  mkdir -p "$run/parts" "$run/stages"
+                  shopt -s nullglob
+                  mv "$RUNNER_TEMP"/handoff-in/shard-*.json "$run/parts/"
+                  mv "$RUNNER_TEMP"/handoff-in/*.txt "$RUNNER_TEMP"/handoff-in/*.timing "$run/stages/"
+                  ls -l "$run/parts" "$run/stages"
+            - name: Search (round 2)
+              id: stage
+              uses: ./prepped-sim/.github/actions/prepped-sim
+              with:
+                  mode: stage
+                  name: combine-1
+                  spec: ${{ inputs.spec }}
+                  k: ${{ inputs.k }}
+                  exhaustive: ${{ inputs.exhaustive }}
+                  exhaustive-chunk: ${{ inputs.exhaustive_chunk }}
+                  exhaustive-slots: ${{ inputs.exhaustive_slots }}
+                  shards: ${{ inputs.shards }}
+                  slug: ${{ needs.prepare.outputs.slug }}
+
+    shards-2:
+        needs: [prepare, combine-1]
+        if: ${{ !cancelled() && needs.combine-1.outputs.pending == 'true' }}
+        runs-on: ubuntu-latest
+        timeout-minutes: 360
+        strategy:
+            fail-fast: true
+            matrix:
+                shard: ${{ fromJSON(needs.combine-1.outputs.matrix) }}
+        steps:
+            - *checkout
+            - *upstream
+            - *work
+            - name: The plan
+              uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+              with:
+                  name: handoff-combine-1-${{ github.run_id }}
+                  path: ${{ runner.temp }}/handoff-in
+            - *plan
+            - name: Race shard ${{ matrix.shard }}
+              uses: ./prepped-sim/.github/actions/prepped-sim
+              with:
+                  mode: shard
+                  name: shard-2-${{ matrix.shard }}
+                  shard: ${{ matrix.shard }}
+                  shards: ${{ needs.combine-1.outputs.shards }}
+                  spec: ${{ inputs.spec }}
+                  k: ${{ inputs.k }}
+                  exhaustive: ${{ inputs.exhaustive }}
+                  exhaustive-chunk: ${{ inputs.exhaustive_chunk }}
+                  exhaustive-slots: ${{ inputs.exhaustive_slots }}
+                  slug: ${{ needs.prepare.outputs.slug }}
+
+    # Two rounds are enough: the reference's check, then the allowing cases' (each seeded from the reference's best
+    # set, so they wait for it, but not for each other). A third round would be a change to the search: fail.
+    combine-2:
+        needs: [prepare, combine-1, shards-2]
+        if: ${{ !cancelled() && needs.combine-1.outputs.pending == 'true' && needs.shards-2.result == 'success' }}
+        runs-on: ubuntu-latest
+        timeout-minutes: 360
+        steps:
+            - *checkout
+            - *upstream
+            - *work
+            - *handoffs
+            - *sort
+            - name: Search (round 3)
+              uses: ./prepped-sim/.github/actions/prepped-sim
+              with:
+                  mode: stage
+                  name: combine-2
+                  final: 'true'
+                  spec: ${{ inputs.spec }}
+                  k: ${{ inputs.k }}
+                  exhaustive: ${{ inputs.exhaustive }}
+                  exhaustive-chunk: ${{ inputs.exhaustive_chunk }}
+                  exhaustive-slots: ${{ inputs.exhaustive_slots }}
+                  shards: ${{ inputs.shards }}
+                  slug: ${{ needs.prepare.outputs.slug }}
+
+    # Later step (spec §2 Handoff): open a PR against Prepped with the regenerated data files and the change report.
+    # GITHUB_TOKEN can't open a PR in another repo, so it needs a fine-grained PAT (or GitHub App token) scoped to
+    # JustinWhittecar/prepped contents + pull requests, stored as the secret PREPPED_TOKEN. It would run after whichever
+    # stage finished the run, from its artifact.

@@ -4,13 +4,18 @@ package search
 // the weapon setup counting as one slot each, and keep the best combination if it wins outside the tie group.
 // It also returns that best combination's race against the step-2 set (nil if no slot has a runner-up).
 // A slot's top 2 are what it wears and its runner-up in place: the move that does best raced against the set.
-func exhaustive(r Racer, best Set, groups []group) (Set, *Result) {
+// The combinations race in chunks, then the chunks' best rows race together (shard.go); with opts.Checks the
+// chunks' rows come from the store, raced by shard jobs, and pending is true if it has none yet.
+func exhaustive(r Racer, best Set, groups []group, opts Options) (_ Set, _ *Result, pending bool) {
 	n := 0 // slots
 	var challengers []Set
 	var owner []int // owner[i]: the slot challenger i is for
 	for _, g := range groups {
 		if !g.seed {
 			continue // set groups: their pieces are covered slot by slot
+		}
+		if opts.ExhaustiveSlots > 0 && n == opts.ExhaustiveSlots {
+			break // test-only cap: the first ExhaustiveSlots slots
 		}
 		for _, m := range g.moves {
 			if next := apply(best, m); !same(next, best) {
@@ -37,7 +42,24 @@ func exhaustive(r Racer, best Set, groups []group) (Set, *Result) {
 			combos = append(combos, apply(c, m))
 		}
 	}
-	results := r.Race(best, combos[1:])
+	if len(combos) == 1 {
+		return best, nil, false
+	}
+	chunk := opts.ExhaustiveChunk
+	if chunk <= 0 {
+		chunk = ChunkSize
+	}
+	check := newCheck(best, combos[1:], chunk)
+	var parts []Partial
+	if opts.Checks == nil {
+		parts = Plan{Checks: []Check{check}}.Shard(r, 0, 1)
+	} else {
+		var ok bool
+		if parts, ok = opts.Checks.lookup(check); !ok {
+			return best, nil, true
+		}
+	}
+	results := raceTop(r, best, finalists(parts), ChunkTop)
 	var top *Result
 	for i := range results {
 		if top == nil || results[i].Delta > top.Delta {
@@ -45,9 +67,9 @@ func exhaustive(r Racer, best Set, groups []group) (Set, *Result) {
 		}
 	}
 	if win, ok := winner(results); ok {
-		return win, top
+		return win, top, false
 	}
-	return best, top
+	return best, top, false
 }
 
 // diff: the move that turns a into b.

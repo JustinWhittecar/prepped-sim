@@ -4,6 +4,7 @@ package engine
 
 import (
 	"fmt"
+	"sort"
 	"sync/atomic"
 
 	"github.com/JustinWhittecar/prepped-sim/profile"
@@ -30,7 +31,13 @@ type Racer struct {
 var requests atomic.Int64
 
 func (r *Racer) Race(baseline search.Set, challengers []search.Set) []search.Result {
-	return r.race(baseline, nil, challengers, make([]search.Enchants, len(challengers)))
+	return r.race(baseline, nil, challengers, make([]search.Enchants, len(challengers)), 0)
+}
+
+// RaceTop (search.TopRacer): only the top n rows, so upstream culls the rest early (spec §5 step 3's chunks); best
+// Delta first, equal Deltas in challenger order.
+func (r *Racer) RaceTop(baseline search.Set, challengers []search.Set, n int) []search.Result {
+	return r.race(baseline, nil, challengers, make([]search.Enchants, len(challengers)), n)
 }
 
 // RaceEnchants: set with each challenger's enchants against it with baseline's (spec §5 step 4).
@@ -39,12 +46,12 @@ func (r *Racer) RaceEnchants(set search.Set, baseline search.Enchants, challenge
 	for i := range sets {
 		sets[i] = set
 	}
-	return r.race(set, baseline, sets, challengers)
+	return r.race(set, baseline, sets, challengers, 0)
 }
 
 // RaceEnchanted: challenger i wearing enchants[i] against baseline wearing baseEnchants (spec §5 step 5's rows).
 func (r *Racer) RaceEnchanted(baseline search.Set, baseEnchants search.Enchants, challengers []search.Set, enchants []search.Enchants) []search.Result {
-	return r.race(baseline, baseEnchants, challengers, enchants)
+	return r.race(baseline, baseEnchants, challengers, enchants, 0)
 }
 
 // Fits: whether the enchant goes on the item, by upstream's rule (an enchant that doesn't fit would be worn anyway).
@@ -53,8 +60,9 @@ func (r *Racer) Fits(enchant, item int) bool {
 	return it != nil && core.EnchantAppliesToItem(int32(enchant), *it)
 }
 
-// race: challenger i is challengers[i] wearing enchants[i], against baseline wearing baseEnchants.
-func (r *Racer) race(baseline search.Set, baseEnchants search.Enchants, challengers []search.Set, enchants []search.Enchants) []search.Result {
+// race: challenger i is challengers[i] wearing enchants[i], against baseline wearing baseEnchants. top 0: every
+// challenger's row, in challenger order; top n: the best n rows only, best first.
+func (r *Racer) race(baseline search.Set, baseEnchants search.Enchants, challengers []search.Set, enchants []search.Enchants, top int) []search.Result {
 	if len(challengers) == 0 {
 		return nil
 	}
@@ -65,7 +73,7 @@ func (r *Racer) race(baseline search.Set, baseEnchants search.Enchants, challeng
 	base.SimOptions.Precision = &proto.SimPrecision{TargetErrorPct: r.Precision}
 	// Each challenger's lane fits the Dense stones to its own weapons (upstream's adjustCandidateImbues).
 	base.Raid.Parties[0].Players[0].Consumables, _ = profile.Consumes(r.Consumables, int32(baseline["main hand"]))
-	req := &proto.BulkSimRequest{BaseRequest: base, AllResults: true}
+	req := &proto.BulkSimRequest{BaseRequest: base, AllResults: top == 0, TopResults: int32(top)}
 	for i, c := range challengers {
 		cr, err := profile.Build(r.Player, c, enchants[i], r.Seed)
 		if err != nil {
@@ -96,6 +104,19 @@ func (r *Racer) race(baseline search.Set, baseEnchants search.Enchants, challeng
 		}
 		out[i] = search.Result{Set: challengers[i], Delta: res.GetDpsMetrics().GetAvg() - baseDPS, PairedErr: res.GetPairedErrorToBaseline()}
 		seen[i] = true
+	}
+	if top > 0 {
+		var rows []search.Result
+		for i, ok := range seen {
+			if ok {
+				rows = append(rows, out[i])
+			}
+		}
+		if want := min(top, len(challengers)); len(rows) != want {
+			panic(fmt.Sprintf("bulk sim returned %d rows of %d challengers, want the top %d", len(rows), len(challengers), want))
+		}
+		sort.SliceStable(rows, func(a, b int) bool { return rows[a].Delta > rows[b].Delta })
+		return rows
 	}
 	for i, ok := range seen {
 		if !ok {

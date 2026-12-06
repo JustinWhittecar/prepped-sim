@@ -1,0 +1,217 @@
+package search_test
+
+import (
+	"encoding/json"
+	"fmt"
+	"reflect"
+	"slices"
+	"testing"
+
+	"github.com/JustinWhittecar/prepped-sim/emit"
+	"github.com/JustinWhittecar/prepped-sim/search"
+)
+
+// batchRacer: a fakeRacer whose results depend on which challengers race together, as upstream's adaptive racing
+// does (a lane's iteration count, and so its mean, depends on the field it runs in). Every result moves by
+// 0.001 x the number of challengers in its race. Sharding is only exact if every race call is the same call
+// whatever the shard count.
+type batchRacer struct{ fakeRacer }
+
+func (b batchRacer) Race(baseline search.Set, challengers []search.Set) []search.Result {
+	out := b.fakeRacer.Race(baseline, challengers)
+	for i := range out {
+		out[i].Delta += 0.001 * float64(len(challengers))
+	}
+	return out
+}
+
+func TestBatchRacerDependsOnTheBatch(t *testing.T) {
+	// The fake must be able to tell a sharding that changes the races from one that doesn't.
+	r := batchRacer{fakeRacer{value: map[int]float64{1: 10, 2: 11, 3: 12}, pairedErr: 1}}
+	base := search.Set{"head": 1}
+	alone := r.Race(base, []search.Set{{"head": 2}})[0].Delta
+	together := r.Race(base, []search.Set{{"head": 2}, {"head": 3}})[0].Delta
+	if alone == together {
+		t.Fatalf("head 2 alone %v = with head 3 %v: the fake doesn't depend on the batch", alone, together)
+	}
+}
+
+// shardWorld: 6 slots with a runner-up each (2^6 - 1 = 63 combinations, 8 chunks of 8), one PvP item so the
+// allowing case runs a check of its own, and items that do more together than apart so step 3 moves the set.
+func shardWorld() ([]search.Candidate, search.Racer) {
+	var cands []search.Candidate
+	value := map[int]float64{}
+	for i, slot := range []string{"head", "neck", "shoulder", "back", "chest", "wrist"} {
+		for j := 1; j <= 3; j++ {
+			id := (i+1)*100 + j
+			cands = append(cands, search.Candidate{ID: id, Slot: slot, WeightRank: j})
+			value[id] = 50 - 2*float64(j) - float64(i)/10
+		}
+	}
+	// A PvP neck better than any other: the reference leaves it out, the allowing case wears it.
+	cands = append(cands, search.Candidate{ID: 299, Slot: "neck", WeightRank: 4, Filters: []string{"pvp"}})
+	value[299] = 60
+	bonus := func(s search.Set) float64 {
+		return together(10, 102, 202)(s) + together(9, 302, 402)(s) + together(8, 502, 602)(s)
+	}
+	return cands, batchRacer{fakeRacer{value: value, pairedErr: 1, bonus: bonus}}
+}
+
+func shardOpts() search.Options {
+	return search.Options{K: 3, Rows: 3, Exclude: map[string]bool{"pvp": true}, Exhaustive: true, ExhaustiveChunk: 8}
+}
+
+// viaJSON: what a shard job uploads and the next job reads back.
+func viaJSON[T any](t *testing.T, v T) T {
+	t.Helper()
+	b, err := json.Marshal(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out T
+	if err := json.Unmarshal(b, &out); err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+// shardRound: race every pending check of plan on shards shards, each shard's partials through JSON.
+func shardRound(t *testing.T, r search.Racer, plan search.Plan, shards int) []search.Partial {
+	t.Helper()
+	plan = viaJSON(t, plan)
+	var all []search.Partial
+	for s := range shards {
+		all = append(all, viaJSON(t, plan.Shard(r, s, shards))...)
+	}
+	return all
+}
+
+func TestShardedRunEqualsTheUnshardedRun(t *testing.T) {
+	cands, r := shardWorld()
+	opts := shardOpts()
+	want := search.Run(r, cands, opts)
+	wantAllow := search.Allowing(r, cands, want.Best, opts)
+	if want.Check == nil || want.Best["head"] != 102 {
+		t.Fatalf("unsharded: check %v, best %v: step 3 should move the set to head 102", want.Check, want.Best)
+	}
+
+	for _, shards := range []int{1, 2, 3, 8, 13} {
+		t.Run(fmt.Sprint(shards, " shards"), func(t *testing.T) {
+			// Round 1: the reference's check is pending; its shards race it.
+			o := opts
+			o.Checks = search.NewStore(nil)
+			if first := search.Run(r, cands, o); !first.Pending {
+				t.Fatalf("round 1 isn't pending: %+v", first)
+			}
+			parts := shardRound(t, r, search.Plan{Checks: o.Checks.Pending()}, shards)
+
+			// Round 2: the reference completes; the allowing case's check is pending.
+			o.Checks = search.NewStore(parts)
+			got := search.Run(r, cands, o)
+			if !reflect.DeepEqual(got, want) {
+				t.Fatalf("reference:\n got %+v\nwant %+v", got, want)
+			}
+			if allow := search.Allowing(r, cands, got.Best, o); len(allow) != 1 || !allow[0].Outcome.Pending {
+				t.Fatalf("round 2 allowing case isn't pending: %+v", allow)
+			}
+			parts = append(parts, shardRound(t, r, search.Plan{Checks: o.Checks.Pending()}, shards)...)
+
+			// The final job: every check known.
+			o.Checks = search.NewStore(parts)
+			got = search.Run(r, cands, o)
+			gotAllow := search.Allowing(r, cands, got.Best, o)
+			if !reflect.DeepEqual(got, want) || !reflect.DeepEqual(gotAllow, wantAllow) {
+				t.Fatalf("final:\n got %+v %+v\nwant %+v %+v", got, gotAllow, want, wantAllow)
+			}
+			if p := o.Checks.Pending(); len(p) != 0 {
+				t.Fatalf("final job left %d checks pending", len(p))
+			}
+			// What ships: the same SimRankings.lua, byte for byte.
+			if a, b := emitted(t, got, gotAllow), emitted(t, want, wantAllow); string(a) != string(b) {
+				t.Fatalf("SimRankings.lua differs:\n%s\nwant:\n%s", a, b)
+			}
+		})
+	}
+}
+
+func TestShardsSplitTheChunksWithoutOverlap(t *testing.T) {
+	cands, r := shardWorld()
+	o := shardOpts()
+	o.Checks = search.NewStore(nil)
+	search.Run(r, cands, o)
+	plan := search.Plan{Checks: o.Checks.Pending()}
+	if plan.Chunks() != 8 {
+		t.Fatalf("plan has %d chunks, want 63 combinations in chunks of 8 = 8", plan.Chunks())
+	}
+	for _, shards := range []int{1, 3, 8, 13} {
+		seen := map[string]int{}
+		for s := range shards {
+			for _, p := range plan.Shard(r, s, shards) {
+				seen[fmt.Sprint(p.Key, p.Chunk)]++
+			}
+		}
+		if len(seen) != 8 {
+			t.Fatalf("%d shards raced %d chunks, want 8", shards, len(seen))
+		}
+		for k, n := range seen {
+			if n != 1 {
+				t.Fatalf("%d shards raced chunk %s %d times", shards, k, n)
+			}
+		}
+	}
+}
+
+func TestAMissingChunkFailsTheRun(t *testing.T) {
+	// A shard that never uploaded must stop the run, not quietly drop its combinations.
+	cands, r := shardWorld()
+	o := shardOpts()
+	o.Checks = search.NewStore(nil)
+	search.Run(r, cands, o)
+	parts := search.Plan{Checks: o.Checks.Pending()}.Shard(r, 0, 1)
+	parts = slices.DeleteFunc(parts, func(p search.Partial) bool { return p.Chunk == 3 })
+
+	defer func() {
+		if recover() == nil {
+			t.Fatal("a check with chunk 3 missing ran to the end")
+		}
+	}()
+	o.Checks = search.NewStore(parts)
+	search.Run(r, cands, o)
+}
+
+func TestExhaustiveSlotsCapsTheCombinations(t *testing.T) {
+	// Test-only: only the first 2 slots (by name: back, chest) get a runner-up, so 2^2 - 1 = 3 combinations.
+	cands, r := shardWorld()
+	var calls []int
+	racer := countingRacer{r.(batchRacer).fakeRacer, &calls}
+	o := shardOpts()
+	o.ExhaustiveSlots, o.Rows = 2, 0
+	o.Checks = search.NewStore(nil)
+	search.Run(racer, cands, o)
+	plan := search.Plan{Checks: o.Checks.Pending()}
+	if len(plan.Checks) != 1 || len(plan.Checks[0].Combos) != 3 {
+		t.Fatalf("plan = %+v, want one check of 3 combinations", plan)
+	}
+	for _, c := range plan.Checks[0].Combos {
+		for _, slot := range []string{"head", "neck", "shoulder", "wrist"} {
+			if c[slot] != plan.Checks[0].Base[slot] {
+				t.Fatalf("combination %v moves %s, outside the first 2 slots", c, slot)
+			}
+		}
+	}
+}
+
+// emitted: SimRankings.lua for a reference outcome and its allowing cases, as the command assembles it.
+func emitted(t *testing.T, out search.Outcome, allow []search.AllowCase) []byte {
+	t.Helper()
+	run := emit.Run{Spec: "FERAL_CAT", Tier: "preraid", Encounter: "single", Outcome: out,
+		Provenance: emit.Provenance{Upstream: "v1.0.25", Seed: 1, TierName: "Pre-raid", EncounterName: "single target"}}
+	for _, c := range allow {
+		run.Cases = append(run.Cases, emit.Case{Filters: [][]string{c.Filters}, Best: c.Outcome.Best})
+	}
+	b, err := emit.Lua([]emit.Run{run})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}

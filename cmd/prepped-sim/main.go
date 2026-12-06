@@ -5,6 +5,14 @@
 //
 // Its last line is "total: <n> sims in <duration>", every bulk and lane run the whole run made.
 //
+// Sharded (spec §5 step 3): with -plan-out the run stops where step 3 needs combinations raced, writes them there,
+// and exits 0; shard jobs race them (-plan, -shard, -shards, -partial-out); the next job reads their files
+// (-partials) and goes on. A run that needs nothing raced writes an empty plan and finishes.
+//
+//	prepped-sim <inputs> -exhaustive -plan-out plan.json                      # round 1: prepare
+//	prepped-sim <inputs> -plan plan.json -shard 0 -shards 8 -partial-out p0.json  # each shard
+//	prepped-sim <inputs> -exhaustive -partials parts/ -plan-out plan.json -out out  # the next round, or the end
+//
 // Milestone 1 tracer: feral cat only; the player (race, talents, rotation) comes from the spec map, the consumables
 // from Prepped's plan.
 package main
@@ -49,6 +57,14 @@ func main() {
 	exhaustive := flag.Bool("exhaustive", false, "run §5 step 3, the exhaustive check around step 2's set")
 	outDir := flag.String("out", "", "write data/SimRankings.lua, report.md, changelog.txt and run.json here")
 	previous := flag.String("previous", "", "the previous run's run.json, for the change report; none: first run")
+	planOut := flag.String("plan-out", "", "sharded: write step 3's pending combinations here and stop (an empty plan: the run finished)")
+	partials := flag.String("partials", "", "sharded: a directory of shard files (*.json) earlier shard jobs wrote")
+	planIn := flag.String("plan", "", "shard job: the plan to race a shard of (with -shard, -shards, -partial-out)")
+	shard := flag.Int("shard", 0, "shard job: this shard, 0-based")
+	shards := flag.Int("shards", 1, "shard job: how many shards share the plan")
+	partialOut := flag.String("partial-out", "", "shard job: write this shard's results here")
+	chunk := flag.Int("exhaustive-chunk", search.ChunkSize, "combinations per chunk race in step 3 (every job of a run must agree)")
+	slotsCap := flag.Int("exhaustive-slots", 0, "TEST ONLY: give only the first n slots a runner-up in step 3 (2^n - 1 combinations); 0: all")
 	flag.Parse()
 
 	begin := time.Now()
@@ -122,13 +138,37 @@ func main() {
 		}
 	}
 	racer = &engine.Racer{Player: player, Consumables: cons, Seed: *seed, Precision: *precision}
-	fmt.Printf("candidates: %s (%d); spec: %s; seed %d; precision %.2f%%; K %d; exhaustive %v\n", *candPath, len(cands), *spec, *seed, *precision, *k, *exhaustive)
+	if *planIn != "" {
+		runShard(racer, *planIn, *shard, *shards, *partialOut, begin)
+		return
+	}
+	fmt.Printf("candidates: %s (%d); spec: %s; seed %d; precision %.2f%%; K %d; exhaustive %v (chunk %d, slots cap %d)\n", *candPath, len(cands), *spec, *seed, *precision, *k, *exhaustive, *chunk, *slotsCap)
+	var store *search.Store
+	if *planOut != "" || *partials != "" {
+		store = search.NewStore(readShards(*partials))
+	}
+	// stop: when step 3 waits for shards, write what they race to -plan-out and end the run here.
+	stop := func() bool {
+		pending := store.Pending()
+		if len(pending) == 0 {
+			return false
+		}
+		if *planOut == "" {
+			must(fmt.Errorf("step 3 has %d checks no shard raced (from -partials %q) and no -plan-out", len(pending), *partials))
+		}
+		writePlan(*planOut, search.Plan{Checks: pending})
+		return true
+	}
 
 	start := time.Now()
 	// The reference filters (spec §4, owner 2026-12-04): no PvP and no profession-locked items.
 	exclude := map[string]bool{"pvp": true, "profession": true}
-	opts := search.Options{K: *k, Rows: *rows, Exclude: exclude, Exhaustive: *exhaustive, Enchants: known}
+	opts := search.Options{K: *k, Rows: *rows, Exclude: exclude, Exhaustive: *exhaustive, Enchants: known,
+		Checks: store, ExhaustiveChunk: *chunk, ExhaustiveSlots: *slotsCap}
 	out := search.Run(racer, cands, opts)
+	if store != nil && stop() {
+		return
+	}
 	name := map[int]string{}
 	for _, c := range all {
 		name[c.ID] = c.Name
@@ -175,8 +215,13 @@ func main() {
 		}
 	}
 
-	// Step 6: the hiding filters' cases, then the allowing ones (owner 2026-12-06).
+	// Step 6: the hiding filters' cases, then the allowing ones (owner 2026-12-06). The allowing ones run first:
+	// their step 3 may need shards.
 	start = time.Now()
+	allowing := search.Allowing(racer, cands, out.Best, opts)
+	if store != nil && stop() {
+		return
+	}
 	caseOpts := search.Options{K: *k, Exclude: exclude}
 	refCombos := search.ReferenceCombinations(cands, out.Best, caseOpts)
 	var cases []emit.Case
@@ -184,7 +229,7 @@ func main() {
 		fmt.Printf("filter case %v (hides %v): %d positions differ\n", c.Filters, c.Removed, differ(out.Best, c.Best))
 		cases = append(cases, emit.Case{Filters: c.Combinations, Best: c.Best})
 	}
-	for _, c := range search.Allowing(racer, cands, out.Best, opts) {
+	for _, c := range allowing {
 		fmt.Printf("allowing case %v (ticked %v): %.4f DPS, %d positions differ\n", c.Allowed, c.Filters, c.Outcome.BestDPS, differ(out.Best, c.Outcome.Best))
 		cases = append(cases, emit.Case{Filters: [][]string{c.Filters}, Best: c.Outcome.Best})
 	}
@@ -204,6 +249,9 @@ func main() {
 		}
 	}
 
+	if *planOut != "" {
+		writePlan(*planOut, search.Plan{}) // nothing pending: the run is done
+	}
 	if *outDir == "" {
 		return
 	}
@@ -253,6 +301,66 @@ func main() {
 	must(err)
 	must(os.WriteFile(filepath.Join(*outDir, "run.json"), b, 0o644))
 	fmt.Printf("wrote %s: data/SimRankings.lua, report.md, changelog.txt, run.json\n", *outDir)
+}
+
+// shardFile: what a shard job writes: its results and its cost.
+type shardFile struct {
+	Shard    int              `json:"shard"`
+	Shards   int              `json:"shards"`
+	Sims     int64            `json:"sims"`
+	Seconds  float64          `json:"seconds"`
+	Partials []search.Partial `json:"partials"`
+}
+
+// runShard: race shard of shards of the plan at planPath, and write the results to outPath.
+func runShard(r *engine.Racer, planPath string, shard, shards int, outPath string, begin time.Time) {
+	if outPath == "" {
+		must(fmt.Errorf("-plan needs -partial-out"))
+	}
+	b, err := os.ReadFile(planPath)
+	must(err)
+	var plan search.Plan
+	must(json.Unmarshal(b, &plan))
+	fmt.Printf("shard %d of %d: plan %s (%d checks, %d chunks)\n", shard, shards, planPath, len(plan.Checks), plan.Chunks())
+	parts := plan.Shard(r, shard, shards)
+	f := shardFile{Shard: shard, Shards: shards, Sims: r.Sims.Load(), Seconds: time.Since(begin).Seconds(), Partials: parts}
+	b, err = json.Marshal(f)
+	must(err)
+	must(os.WriteFile(outPath, b, 0o644))
+	fmt.Printf("shard %d of %d: %d chunks raced, wrote %s\n", shard, shards, len(parts), outPath)
+}
+
+// readShards: every shard file in dir (none for ""), their partials together. Prints each file's cost.
+func readShards(dir string) []search.Partial {
+	if dir == "" {
+		return nil
+	}
+	files, err := filepath.Glob(filepath.Join(dir, "*.json"))
+	must(err)
+	if len(files) == 0 {
+		must(fmt.Errorf("-partials %s: no shard files", dir))
+	}
+	var parts []search.Partial
+	for _, path := range files {
+		b, err := os.ReadFile(path)
+		must(err)
+		var f shardFile
+		must(json.Unmarshal(b, &f))
+		fmt.Printf("shard file %s: shard %d of %d, %d chunks, %d sims in %s\n", filepath.Base(path), f.Shard, f.Shards, len(f.Partials), f.Sims, (time.Duration(f.Seconds) * time.Second).Round(time.Second))
+		parts = append(parts, f.Partials...)
+	}
+	return parts
+}
+
+// writePlan: the plan at path, and a line the workflow reads ("plan: <checks> checks, <chunks> chunks").
+func writePlan(path string, p search.Plan) {
+	if p.Checks == nil {
+		p.Checks = []search.Check{}
+	}
+	b, err := json.Marshal(p)
+	must(err)
+	must(os.WriteFile(path, b, 0o644))
+	fmt.Printf("plan: %d checks, %d chunks -> %s\n", len(p.Checks), p.Chunks(), path)
 }
 
 // hash: a file's sha256, the fingerprint the report compares.

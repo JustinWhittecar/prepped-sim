@@ -20,7 +20,7 @@ Non-goals for now:
 |---|---|
 | Engine | Upstream [wowsims/forever](https://github.com/wowsims/forever) (MIT, Go), used at a **pinned tag** as a dependency and not forked. `prepped-sim` is a **Go program that imports `sim/core` and `sim/core/bulk`**, because `wowsimcli` has no bulk or stat command (v1.0.25 only offers `sim`, `siml` and `decodelink`). CI checks out the tag and generates the protos first (`sim/core/proto/*.pb.go` is gitignored; see the `makefile` proto step). Fixes go upstream as PRs. Fork only if upstream refuses or stalls a fix that changes Prepped's numbers. |
 | Pipeline repo | New **public** repo `prepped-sim`. Holds the pinned engine tag, the reference profile, the spec map (§4), the Forever facts ledger, the search code, the overrides and the GitHub Actions workflows. Public so the Actions minutes are free. |
-| Compute | GitHub Actions standard runners: 4 vCPU each, at most 6 h per job. The limit of 20 jobs at once is **per account**, so Prepped's own CI shares it. Each bulk race runs inside one process. To split the work, fix 2–3 slots per job, return each job's top 40, then re-race the combined list in one final job. All jobs share seeds, so results from different jobs are comparable. |
+| Compute | GitHub Actions standard runners: 4 vCPU each, at most 6 h per job. The limit of 20 jobs at once is **per account**, so Prepped's own CI shares it. Each bulk race runs inside one process. The exhaustive check (§5 step 3) is split across a matrix of shard jobs (2026-12-06, `run.yml`): it races in chunks of a fixed size, each shard job races whole chunks and returns each chunk's top rows, and the next job re-races the best 40 of them together; see §5 step 3. All jobs share seeds and the build, so their results compare. |
 | Trigger | Manual `workflow_dispatch`, given an upstream tag. A weekly scheduled run is added once manual runs are reliable. GitHub disables scheduled workflows in a public repo after 60 days with no activity. |
 | Handoff | A passing run opens a **PR against Prepped** with the regenerated data files and a change report, using a fine-grained PAT or a GitHub App token scoped to Prepped's contents and pull requests (`GITHUB_TOKEN` can't open a PR in another repo). The token also lets Prepped's own CI run on that PR. **The maintainer** reviews, merges, and releases through Prepped's normal tag → `release.yml` flow. |
 | Delivery | Results ship inside Prepped's data files. No website. If a run fails, **the last good data stays in place** with its provenance stamp (§10). |
@@ -91,6 +91,23 @@ For each spec, tier and encounter:
    Repeat until a full pass changes nothing.
 3. **Exhaustive check around the result:** race every combination of the **top 2 per slot**, single target only. That is
    2^14 ≈ 16k combinations, because rings, trinkets and weapons each count as one group, so it is not 2^17.
+   **Split for parallel jobs** (2026-12-06; `search/shard.go`, `run.yml`). One race of 16k lanes doesn't fit a 6 h job, so:
+   - The combinations, in a fixed order, are cut into **chunks of 1024** (16 for 2^14). Each chunk is one race against
+     step 2's set that keeps its **top 5** (upstream's culling drops the rest early).
+   - The chunks' rows, best first, are cut to the **top 40** and raced together once more, against step 2's set. That race
+     decides the check: its best row is the check's result, and it replaces the set only if it wins outside the tie group.
+   - Upstream's racing is adaptive, so a lane's result depends on the field it runs in. That is why the chunk, not the shard,
+     is the unit: a shard job races whole chunks (chunk j of the run's plan goes to shard j mod n), so **any shard count,
+     1 included, makes the same race calls at the same seed and gives identical outputs**. The chunk size is part of the
+     result and stays fixed between runs that are compared. Tested in `search/shard_test.go` with a fake racer whose results
+     depend on the batch.
+   - The workflow: `prepare` exports and builds once, runs the search until step 3 needs combinations raced and writes them
+     as a plan; `shards-1` race it; `combine-1` reruns the search from the start (deterministic), reads the shards' results and
+     stops at the allowing cases' checks (§5 step 6, each seeded from the reference's best set); `shards-2` race those; and
+     `combine-2` finishes. A run with nothing to race (quick mode) finishes in `prepare`. A chunk missing from a shard's
+     results fails the run.
+   - Test-only inputs keep a trial run short: `exhaustive_slots` (only the first n slots get a runner-up: 2^n − 1
+     combinations) and `exhaustive_chunk`. A real run leaves them at 0 and 1024.
 4. **Enchant pass:** for each slot, race the enchants Prepped's rules make available (no Nexus enchants, rep and pattern
    checks) on the best set, and keep the best one.
 5. **Per-slot rankings:** race each slot's alternatives with the best set as the **baseline**. Each row gets its delta and
@@ -107,6 +124,8 @@ Cost basis, measured 2026-12-04 with `wowsimcli` v1.0.25 on an i7-12700KF:
 - a 5-min feral cat fight takes about 21 ms of CPU per iteration on 20 hyperthreaded threads, or **about 11.4 ms on one P-core**;
 - the per-fight stdev is about 14.5 DPS on 502 DPS;
 - with racing, the exhaustive check is about 3.8M iterations per spec instead of 16.4M at a flat 1k each (upstream's `ranking.go` cost model);
+  until 2026-12-06 the check raced all 16k lanes to the end in one race (every row shown), which is that flat 16.4M; its chunks
+  now race for their top 5 alone, which is what the 3.8M assumes;
 - exhaustive search over the top 3 per slot or more is out of scope (about 28,000 CPU-hours per spec).
 
 **Desktop figures are only indicative.** A standard runner's 4 vCPUs are 2 cores with SMT. Throughput is measured on a GitHub
