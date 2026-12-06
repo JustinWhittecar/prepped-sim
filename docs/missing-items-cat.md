@@ -73,7 +73,7 @@ where 22111/226818 (#13/#14) sit just above Trousers (#16), and all three trail 
 - **Both drops have play data behind them.** EV-0144 (`docs/evidence/EV-0144-...md`, §"Which set a reissued piece counts
   toward", PR #1086): of 20,191 Warcraft Logs reports with gear snapshots, 586 players wear a reissued dungeon set 2 piece,
   all from 226772-227023. None wears a Classic id (21994-22113), and none wears one of the 72 listed rows (226815-227040).
-- **The owner's own bags agree.** Syndicator (account SavedVariables) shows 14 Feralheart pieces on Aliaira, all from
+- **The owner's own bags agree.** Syndicator (account SavedVariables) shows 14 Feralheart pieces, all from
   226788-226804 (melee + tank groups). None is 2268xx hybrid or 22xxx Classic.
 
 **Conclusion for (a): these 14 look like phantom rows, not live items that upstream wrongly dropped.** The harvest got them
