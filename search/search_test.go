@@ -380,3 +380,24 @@ func TestExcludedFiltersLeaveTheirItemsOut(t *testing.T) {
 	}
 	rowsEqual(t, "head", out.Rows["head"], []search.Row{{ID: 103, Tie: true}, {ID: 104, Delta: -10, PairedErr: 1}})
 }
+
+func TestASlotGroupWithNoCandidates(t *testing.T) {
+	// Prepped's exporter lists no off hand for a spec without Dual Wield, and the reference can filter a slot
+	// empty: one-handers are raced alone. Best 402 (65); 403 (50) alone is -15. No off hand, no off hand rows.
+	cands := []search.Candidate{
+		{ID: 402, Slot: "main hand", WeightRank: 1}, {ID: 403, Slot: "main hand", WeightRank: 2},
+		{ID: 501, Slot: "off hand", WeightRank: 1, Filters: []string{"pvp"}},
+		{ID: 101, Slot: "head", WeightRank: 1},
+	}
+	racer := fakeRacer{value: map[int]float64{402: 65, 403: 50, 501: 40, 101: 50}, pairedErr: 1}
+
+	out := search.Run(racer, cands, search.Options{K: 5, Rows: 15, Exhaustive: true, Exclude: map[string]bool{"pvp": true}})
+
+	if off, ok := out.Best["off hand"]; out.Best["main hand"] != 402 || ok || out.BestDPS != 115 {
+		t.Fatalf("best = %v (off hand %d), DPS %v; want main hand 402 alone, 115", out.Best, off, out.BestDPS)
+	}
+	if rows, ok := out.Rows["off hand"]; ok {
+		t.Fatalf("off hand rows = %+v, want none", rows)
+	}
+	rowsEqual(t, "main hand", out.Rows["main hand"], []search.Row{{ID: 402, Tie: true}, {ID: 403, Delta: -15, PairedErr: 1}})
+}
