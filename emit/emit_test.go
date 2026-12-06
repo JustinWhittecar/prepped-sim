@@ -1,0 +1,201 @@
+package emit_test
+
+import (
+	"math"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/JustinWhittecar/prepped-sim/emit"
+	"github.com/JustinWhittecar/prepped-sim/search"
+)
+
+// check loads the generated file in luajit the way the addon's loader does (addon name and namespace as the
+// chunk's arguments), binds R to the run at spec, tier and encounter, and runs the Lua assertions in body.
+func check(t *testing.T, file []byte, path, body string) {
+	t.Helper()
+	dir := t.TempDir()
+	data := filepath.Join(dir, "SimRankings.lua")
+	if err := os.WriteFile(data, file, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	script := `
+local ns = {}
+assert(loadfile(arg[1]))("Prepped", ns)
+local function eq(got, want, what)
+  if got ~= want then error(string.format("%s = %s, want %s", what or "?", tostring(got), tostring(want)), 2) end
+end
+local R = ns.SimRankings.` + path + `
+` + body
+	sf := filepath.Join(dir, "check.lua")
+	if err := os.WriteFile(sf, []byte(script), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := exec.Command("luajit", sf, data).CombinedOutput(); err != nil {
+		t.Fatalf("luajit: %v\n%s\n--- generated:\n%s", err, out, file)
+	}
+}
+
+// cat: a small feral cat run, values made up for the tests.
+func cat() emit.Run {
+	return emit.Run{
+		Spec: "FERAL_CAT", Tier: "preraid", Encounter: "single",
+		Provenance: emit.Provenance{
+			Upstream: "v1.0.25", Date: time.Date(2026, 12, 6, 21, 30, 0, 0, time.UTC), Seed: 20261204,
+			TierName: "Pre-raid", EncounterName: "single target",
+		},
+		DPS: 612.345,
+		Outcome: search.Outcome{
+			Best: search.Set{"head": 101, "finger 1": 301, "finger 2": 302, "trinket 1": 401, "trinket 2": 402,
+				"main hand": 501, "ranged": 601},
+		},
+	}
+}
+
+func lua(t *testing.T, runs ...emit.Run) []byte {
+	t.Helper()
+	b, err := emit.Lua(runs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}
+
+func TestProvenanceAndBestSetByInventorySlot(t *testing.T) {
+	check(t, lua(t, cat()), "FERAL_CAT.preraid.single", `
+eq(R.upstream, "v1.0.25", "upstream")
+eq(R.run, "2026-12-06", "run")
+eq(R.seed, 20261204, "seed")
+eq(R.tier, "Pre-raid", "tier")
+eq(R.encounter, "single target", "encounter")
+eq(R.dps, 612.3, "dps")
+local best = R.cases[1].best
+eq(best[1], 101, "head") eq(best[11], 301, "ring 1") eq(best[12], 302, "ring 2")
+eq(best[13], 401, "trinket 1") eq(best[14], 402, "trinket 2") eq(best[16], 501, "main hand")
+eq(best[18], 601, "ranged") eq(best[17], nil, "off hand")
+`)
+}
+
+func TestRowsBySlotWithDeltaAndTie(t *testing.T) {
+	r := cat()
+	r.Outcome.Rows = map[string][]search.Row{
+		"head": {
+			{ID: 101, Delta: 0, Tie: true},
+			{ID: 102, Delta: -0.04, PairedErr: 0.5, Tie: true},
+			{ID: 103, Delta: -3.249, PairedErr: 0.5},
+		},
+		"finger":    {{ID: 301, Tie: true}, {ID: 303, Delta: -12.35, PairedErr: 0.4}},
+		"main hand": {{ID: 501, Tie: true}},
+	}
+	check(t, lua(t, r), "FERAL_CAT.preraid.single", `
+local head = R.slots[1]
+eq(#head, 3, "head rows")
+eq(head[1][1], 101, "head 1 id") eq(head[1][2], 0, "head 1 delta") eq(head[1][3], true, "head 1 tie")
+eq(head[2][1], 102, "head 2 id") eq(head[2][2], 0, "head 2 delta") eq(head[2][3], true, "head 2 tie")
+eq(head[3][1], 103, "head 3 id") eq(head[3][2], -3.2, "head 3 delta") eq(head[3][3], nil, "head 3 tie")
+eq(R.slots[11][2][1], 303, "ring 2 id") eq(R.slots[11][2][2], -12.4, "ring 2 delta")
+eq(R.slots[12], nil, "no second ring list")
+eq(R.slots[16][1][1], 501, "main hand")
+`)
+}
+
+func TestKeepsTheTop15RowsPerSlot(t *testing.T) {
+	r := cat()
+	for id := 1; id <= 20; id++ {
+		r.Outcome.Rows = map[string][]search.Row{"neck": append(r.Outcome.Rows["neck"], search.Row{ID: 200 + id, Delta: -float64(id)})}
+	}
+	check(t, lua(t, r), "FERAL_CAT.preraid.single", `
+eq(#R.slots[2], 15, "neck rows")
+eq(R.slots[2][15][1], 215, "last kept")
+`)
+}
+
+func TestConsumableValuesAndEstimatedItems(t *testing.T) {
+	r := cat()
+	r.Consumables = []emit.Consumable{{ID: 13452, DPS: 24.06}, {ID: 9206, DPS: 9.95}}
+	r.Estimated = []int{226822, 226772}
+	check(t, lua(t, r), "FERAL_CAT.preraid.single", `
+eq(R.consumables[13452], 24.1, "Elixir of the Mongoose")
+eq(R.consumables[9206], 10, "Elixir of Giants")
+eq(R.estimated[226772], true, "Feralheart Sash")
+eq(R.estimated[226822], true, "another Feralheart piece")
+eq(R.estimated[101], nil, "a ranked item")
+`)
+}
+
+func TestFilterCases(t *testing.T) {
+	r := cat()
+	r.Reference = [][]string{{"pvp", "profession"}, {"pvp", "profession", "darkmoon"}}
+	r.Cases = []emit.Case{
+		{Filters: [][]string{{"reputation", "pvp", "profession"}}, Best: search.Set{"head": 102, "main hand": 501}},
+		{Filters: [][]string{{"profession"}, {}}, Best: search.Set{"head": 101, "main hand": 502}},
+	}
+	check(t, lua(t, r), "FERAL_CAT.preraid.single", `
+eq(#R.cases, 3, "cases")
+eq(#R.cases[1].filters, 2, "reference combinations")
+eq(R.cases[1].filters[1], "darkmoon+profession+pvp", "reference 1")
+eq(R.cases[1].filters[2], "profession+pvp", "reference 2")
+eq(R.cases[1].best[1], 101, "reference head")
+eq(R.cases[2].filters[1], "profession+pvp+reputation", "rep case")
+eq(R.cases[2].best[1], 102, "rep case head") eq(R.cases[2].best[16], 501, "rep case main hand")
+eq(R.cases[2].best[11], nil, "a case lists its whole best set")
+eq(R.cases[3].filters[1], "", "no filters")
+eq(R.cases[3].filters[2], "profession", "profession only")
+eq(R.cases[3].best[16], 502, "pvp case main hand")
+`)
+}
+
+func TestNestsRunsBySpecTierAndEncounter(t *testing.T) {
+	aoe := cat()
+	aoe.Encounter, aoe.EncounterName = "aoe", "4 targets"
+	bear := cat()
+	bear.Spec, bear.DPS = "FERAL_BEAR", 300
+	check(t, lua(t, cat(), bear, aoe), "FERAL_CAT.preraid", `
+eq(R.single.encounter, "single target", "single")
+eq(R.aoe.encounter, "4 targets", "aoe")
+eq(ns.SimRankings.FERAL_BEAR.preraid.single.dps, 300, "bear")
+`)
+}
+
+func TestSameResultsGiveIdenticalBytes(t *testing.T) {
+	full := func() emit.Run {
+		r := cat()
+		r.Outcome.Rows = map[string][]search.Row{
+			"head": {{ID: 101, Tie: true}, {ID: 102, Delta: -1.25}}, "neck": {{ID: 201, Tie: true}},
+			"finger": {{ID: 301, Tie: true}}, "trinket": {{ID: 401, Tie: true}}, "main hand": {{ID: 501, Tie: true}},
+		}
+		r.Consumables = []emit.Consumable{{ID: 3, DPS: 1}, {ID: 1, DPS: 2}, {ID: 2, DPS: 3}}
+		r.Estimated = []int{9, 7, 8}
+		r.Reference = [][]string{{"pvp", "profession"}, {"darkmoon", "profession", "pvp"}}
+		return r
+	}
+	bear := full()
+	bear.Spec = "FERAL_BEAR"
+	first := string(lua(t, full(), bear))
+	for range 20 {
+		if again := string(lua(t, bear, full())); again != first {
+			t.Fatalf("output changed between runs:\n%s\n---\n%s", first, again)
+		}
+	}
+}
+
+func TestRefusesWhatItCannotWrite(t *testing.T) {
+	unknown := cat()
+	unknown.Outcome.Best["shirt"] = 1
+	unraced := cat()
+	unraced.Outcome.Rows = map[string][]search.Row{"head": {{ID: 103, Delta: math.Inf(-1)}}}
+	badKey := cat()
+	badKey.Tier = "pre-raid"
+	for name, runs := range map[string][]emit.Run{
+		"unknown position": {unknown},
+		"unraced row":      {unraced},
+		"same run twice":   {cat(), cat()},
+		"key not a name":   {badKey},
+	} {
+		if b, err := emit.Lua(runs); err == nil {
+			t.Errorf("%s: no error; wrote\n%s", name, b)
+		}
+	}
+}
