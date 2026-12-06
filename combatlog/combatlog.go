@@ -29,7 +29,14 @@ var abilities = map[string]map[string]string{
 }
 
 // Hit: one landed damage event. Base is the log's unmitigated amount (before armor); CP is the combo points the
-// finisher spent (for Rip ticks, the Rip that applied them), 0 when unknown.
+// finisher spent (for Rip ticks, the Rip that applied them), 0 when unknown. Extra, for Ferocious Bite only, is the
+// energy the cast had beyond its cost, which Bite turns into damage: the cast's logged energy less its logged
+// energy cost (0 under Clearcasting, when all of it is extra).
+//
+// The power on SPELL_CAST_SUCCESS is the caster's before the cast's cost. Checked on the maintainer's logs
+// (2026-12-06, about 2,500 Bites and 6,700 paid Shreds): Bite's logged energy never goes below its cost of 35 and
+// Shred's never below 42 (its 60 less Shredding Attacks' 18, which the logged cost leaves out), where after the cost
+// both would reach 0; and the logged combo points always equal the ones the finisher spent, not 0.
 type Hit struct {
 	Ability  string
 	Target   string
@@ -37,6 +44,7 @@ type Hit struct {
 	Crit     bool
 	Glancing bool
 	CP       int
+	Extra    int
 }
 
 // Item: one equipped slot of COMBATANT_INFO, in the game's inventory order (head first, tabard last).
@@ -80,9 +88,10 @@ func Parse(r io.Reader, file, guid string) ([]*Fight, error) {
 	var out []*Fight
 	var cur *Fight
 	names := map[int]string{}
-	active := map[int]Aura{}   // the player's auras now, through the whole file
-	var auras map[int]*Aura    // the current fight's
-	lastCP := map[string]int{} // spell+target -> combo points of the player's last cast
+	active := map[int]Aura{}      // the player's auras now, through the whole file
+	var auras map[int]*Aura       // the current fight's
+	lastCP := map[string]int{}    // spell+target -> combo points of the player's last cast
+	lastExtra := map[string]int{} // spell+target -> energy beyond the cost of the player's last cast
 	var start time.Time
 	sc := bufio.NewScanner(r)
 	sc.Buffer(make([]byte, 1<<20), 1<<24)
@@ -112,7 +121,7 @@ func Parse(r io.Reader, file, guid string) ([]*Fight, error) {
 				a.AtPull = true
 				auras[id] = &a
 			}
-			lastCP = map[string]int{}
+			lastCP, lastExtra = map[string]int{}, map[string]int{}
 			continue
 		case cur == nil:
 			continue
@@ -173,6 +182,7 @@ func Parse(r io.Reader, file, guid string) ([]*Fight, error) {
 		case "SPELL_CAST_SUCCESS":
 			if len(p) > info+13 {
 				lastCP[p[9]+p[5]] = comboPoints(p[info+10], p[info+13])
+				lastExtra[p[9]+p[5]] = extraEnergy(p[info+10], p[info+11], p[info+13])
 			}
 		case "SWING_DAMAGE":
 			if strings.HasPrefix(p[info+10], "3") { // power type 3 = energy: Cat Form
@@ -180,7 +190,11 @@ func Parse(r io.Reader, file, guid string) ([]*Fight, error) {
 			}
 		case "SPELL_DAMAGE", "SPELL_PERIODIC_DAMAGE":
 			if a, ok := abilities[event][p[9]]; ok {
-				cur.Hits = append(cur.Hits, damage(a, p, lastCP[p[9]+p[5]]))
+				h := damage(a, p, lastCP[p[9]+p[5]])
+				if strings.HasPrefix(a, Bite) {
+					h.Extra = lastExtra[p[9]+p[5]]
+				}
+				cur.Hits = append(cur.Hits, h)
 			}
 		}
 	}
@@ -261,6 +275,20 @@ func comboPoints(types, costs string) int {
 		if t[i] == "4" && i < len(c) {
 			n, _ := strconv.Atoi(c[i])
 			return n
+		}
+	}
+	return 0
+}
+
+// extraEnergy: the energy a cast had beyond its energy cost, from its power types ("3|4"), current power before the
+// cost ("62|4") and costs ("35|4"); 0 without type 3.
+func extraEnergy(types, current, costs string) int {
+	t, cur, c := strings.Split(types, "|"), strings.Split(current, "|"), strings.Split(costs, "|")
+	for i := range t {
+		if t[i] == "3" && i < len(cur) && i < len(c) {
+			e, _ := strconv.Atoi(cur[i])
+			n, _ := strconv.Atoi(c[i])
+			return e - n
 		}
 	}
 	return 0
