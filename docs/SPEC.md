@@ -91,8 +91,14 @@ For each spec, tier and encounter:
    Repeat until a full pass changes nothing.
 3. **Exhaustive check around the result:** race every combination of the **top 2 per slot**, single target only. That is
    2^14 ≈ 16k combinations, because rings, trinkets and weapons each count as one group, so it is not 2^17.
-4. **Enchant pass:** for each slot, race the enchants Prepped's rules make available (no Nexus enchants, rep and pattern
-   checks) on the best set, and keep the best one.
+4. **Enchant pass:** for each slot, race the enchants Prepped's rules make available (rep and pattern checks; Nexus
+   Crystal enchants are raced too, as Prepped keeps them BiS unless its "Exclude Nexus Crystal enchants" option is on)
+   on the best set, and keep the best one.
+   **Enchant values** (owner, 2026-12-06; `search.EnchantValues`), for Prepped's Enchants tab: for each enchantable slot,
+   every exported enchant that fits the best set's item there, **whatever filters hide it** (Nexus Crystal, profession,
+   reputation), is raced in one race against **no enchant in that slot**, the other slots keeping step 4's enchants. Its
+   gain is flagged **"≈"** by gear's rule: |gain| ≤ max(3 paired SE, 0.05 DPS), i.e. no gain the sim can tell from
+   none. Rings are valued on the first ring. This runs after the consumable values, on the reference best set only.
 5. **Per-slot rankings:** race each slot's alternatives with the best set as the **baseline**. Each row gets its delta and
    `paired_error_to_baseline`, and it is flagged **"≈"** when |delta| < 3 × that error. This is also the fallback order when a player filters an item out.
 6. **Filter cases:** group the filter combinations by **which best-set items they remove**. Expect 2–5 distinct cases per spec,
@@ -108,6 +114,10 @@ Cost basis, measured 2026-12-04 with `wowsimcli` v1.0.25 on an i7-12700KF:
 - the per-fight stdev is about 14.5 DPS on 502 DPS;
 - with racing, the exhaustive check is about 3.8M iterations per spec instead of 16.4M at a flat 1k each (upstream's `ranking.go` cost model);
 - exhaustive search over the top 3 per slot or more is out of scope (about 28,000 CPU-hours per spec).
+- enchant values (§5 step 4) add **one bulk race per enchantable slot** (9 for cat: about 125 lanes in all, 129 exported
+  enchants less those that don't fit or upstream lacks): measured 2026-12-06 on the desktop, **41 s wall on 20 threads**
+  (about 12 CPU-minutes), against 3m23s for a whole K 1 quick run. Roughly the enchant pass's cost again; on a 4 vCPU
+  runner expect a few minutes per spec, tier and encounter, small beside the gear search.
 
 **Desktop figures are only indicative.** A standard runner's 4 vCPUs are 2 cores with SMT. Throughput is measured on a GitHub
 runner in milestone 1, before any release cadence is promised.
@@ -180,6 +190,14 @@ The report also produces a **plain-language player changelog entry** for the rel
   within the slot**, measured against the best set with the rest of that set equipped, plus an **"≈" flag**.
 - Keep the top 15 per slot, at 0.1 precision. That is about 5.5 KB per spec, tier and encounter, and about 300 KB per tier for all DPS specs and both encounters (`data/` is 336 KB today).
 - Each consumable's simmed DPS value.
+- **Enchant values** (§5 step 4): `enchants[inventory slot] = { { enchant ID, gain, true|nil }, ... }`, best gain first,
+  keyed like `slots` (rings under 11). The enchant ID is the **enchant effect ID** (SpellItemEnchantment, EnchantData's
+  `enchant`), as `tools/sim_export.lua … enchants` gives it, not the scroll's item or the recipe's spell. The gain is the
+  DPS the best set gains from it against no enchant in that slot, with the rest of the best set and its enchants
+  equipped, at 0.1 precision; `true` marks "≈" (within 3 paired SE or 0.05 DPS of no gain). Nexus Crystal enchants are
+  listed; Prepped's option only hides them. An enchant without a row (upstream lacks it, or it doesn't fit the best
+  set's item, e.g. a two-hand enchant on a one-hander) falls back to weights in Prepped, marked estimated. The table is
+  always present, empty when the run had no enchant export.
 
 **Display**
 - Store the difference, but **show it as % of the best set's DPS**, which matches the existing "% of BiS" wording. The tooltip adds the raw figure.
@@ -203,7 +221,9 @@ The report also produces a **plain-language player changelog entry** for the rel
   Unranked items and unsimmed specs use SimGear's weights, and the UI says so.
 - Setups with AoE turned on read the AoE rankings. Tank setups can switch to threat-first.
 - Healer specs keep SimGear scoring until §6 unlocks them.
-- The Enchants tab shows simmed enchant values.
+- The Enchants tab shows simmed enchant values: each enchant's DPS gain against no enchant in the slot ("+6.2 DPS"),
+  "≈" for gains within the tie group. Enchant to-dos follow the simmed ranking (highest gain; Nexus Crystal enchants
+  skipped when that option is on).
 
 **Readiness (Prep %):** stays in **weight points** for milestone 1. Each slot's BiS item comes from the sim, so the tracker
 never disagrees with the slot panel. Sim differences appear only in slot views and tooltips. Prep % switches to DPS only once it
