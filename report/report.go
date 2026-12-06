@@ -48,11 +48,17 @@ type Run struct {
 func Diff(old, new []Run) (markdown, changelog string) {
 	var md, log strings.Builder
 	for _, n := range new {
-		o, _ := find(old, n)
+		o, ok := find(old, n)
 		fmt.Fprintf(&md, "## %s, %s, %s\n\n", n.Spec, n.Tier, n.Encounter)
 		stamp(&md, o.Provenance, n.Provenance)
 		var lines []string
-		for _, m := range moves(o, n) {
+		var ms []move
+		if ok {
+			ms = moves(o, n)
+		} else {
+			md.WriteString("First run: no previous rankings to compare.\n")
+		}
+		for _, m := range ms {
 			what := fmt.Sprintf("%s replaces %s", n.names(m.to), o.names(m.from))
 			amount := fmt.Sprintf("%s not ranked in the new run", o.name(m.from[0]))
 			if m.ranked {

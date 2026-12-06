@@ -194,3 +194,16 @@ func TestAnOldPickTheNewRunDidNotRankHasNoAmount(t *testing.T) {
 		t.Errorf("want %q in\n%s", want, md)
 	}
 }
+
+func TestAFirstRunHasNothingToCompare(t *testing.T) {
+	next := run(102, []report.Row{{ID: 102, Tie: true}})
+
+	md, changelog := report.Diff(nil, []report.Run{next})
+
+	if changelog != "" {
+		t.Errorf("changelog = %q, want none", changelog)
+	}
+	if !strings.Contains(md, "First run: no previous rankings to compare.\n") || strings.Contains(md, "replaces") {
+		t.Errorf("want a first-run note and no moves in\n%s", md)
+	}
+}
