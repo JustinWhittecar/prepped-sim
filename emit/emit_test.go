@@ -110,3 +110,16 @@ eq(#R.slots[2], 15, "neck rows")
 eq(R.slots[2][15][1], 215, "last kept")
 `)
 }
+
+func TestConsumableValuesAndEstimatedItems(t *testing.T) {
+	r := cat()
+	r.Consumables = []emit.Consumable{{ID: 13452, DPS: 24.06}, {ID: 9206, DPS: 9.95}}
+	r.Estimated = []int{226822, 226772}
+	check(t, lua(t, r), "FERAL_CAT.preraid.single", `
+eq(R.consumables[13452], 24.1, "Elixir of the Mongoose")
+eq(R.consumables[9206], 10, "Elixir of Giants")
+eq(R.estimated[226772], true, "Feralheart Sash")
+eq(R.estimated[226822], true, "another Feralheart piece")
+eq(R.estimated[101], nil, "a ranked item")
+`)
+}
