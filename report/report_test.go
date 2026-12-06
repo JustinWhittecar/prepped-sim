@@ -86,3 +86,29 @@ func TestRingsMoveAsAPairWhicheverPositionTheyFill(t *testing.T) {
 		t.Errorf("changelog = %q, want %q\n%s", changelog, want, md)
 	}
 }
+
+func TestATwoHanderReplacesTheWholeWeaponSetup(t *testing.T) {
+	// Old: main hand 401 + off hand 402. New: two-hander 403. The main hand row for 401 is its whole setup, 6 DPS
+	// behind (1.2% of 500); there is no off hand row beside a two-hander.
+	old := run(101, nil)
+	old.Best["main hand"], old.Best["off hand"] = 401, 402
+	next := run(101, nil)
+	next.Best["main hand"] = 403
+	next.Rows["main hand"] = []report.Row{{ID: 403, Tie: true}, {ID: 401, Delta: -6, PairedErr: 0.5}}
+	next.Names[401], next.Names[402], next.Names[403] = "Mace", "Dagger", "Staff"
+	old.Names = next.Names
+
+	md, changelog := report.Diff([]report.Run{old}, []report.Run{next})
+
+	if want := "Cat: Staff replaces Mace + Dagger (+1.2%)"; changelog != want {
+		t.Errorf("changelog = %q, want %q\n%s", changelog, want, md)
+	}
+
+	// And back: Mace + Dagger replaces the Staff, which now races 6 DPS behind them.
+	staff, maces := next, old
+	staff.Rows = map[string][]report.Row{"main hand": {{ID: 403, Tie: true}, {ID: 401, Delta: -6, PairedErr: 0.5}}}
+	maces.Rows = map[string][]report.Row{"main hand": {{ID: 401, Tie: true}, {ID: 403, Delta: -6, PairedErr: 0.5}}}
+	if _, changelog := report.Diff([]report.Run{staff}, []report.Run{maces}); changelog != "Cat: Mace + Dagger replaces Staff (+1.2%)" {
+		t.Errorf("changelog = %q, want Mace + Dagger replacing Staff", changelog)
+	}
+}

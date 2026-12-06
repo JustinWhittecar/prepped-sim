@@ -52,13 +52,13 @@ func Diff(old, new []Run) (markdown, changelog string) {
 		fmt.Fprintf(&md, "## %s, %s, %s\n\n", n.Spec, n.Tier, n.Encounter)
 		var lines []string
 		for _, m := range moves(o, n) {
-			fmt.Fprintf(&md, "- %s replaces %s: +%.1f DPS (+%.1f%%)", n.name(m.to), o.name(m.from), m.gain, m.percent)
+			fmt.Fprintf(&md, "- %s replaces %s: +%.1f DPS (+%.1f%%)", n.names(m.to), o.names(m.from), m.gain, m.percent)
 			if m.tie {
 				md.WriteString(", ≈ within the noise\n")
 				continue // players see both as "≈ BiS"
 			}
 			md.WriteString("\n")
-			lines = append(lines, fmt.Sprintf("%s replaces %s (+%.1f%%)", n.name(m.to), o.name(m.from), m.percent))
+			lines = append(lines, fmt.Sprintf("%s replaces %s (+%.1f%%)", n.names(m.to), o.names(m.from), m.percent))
 		}
 		if len(lines) > 0 {
 			fmt.Fprintf(&log, "%s: %s", n.Spec, strings.Join(lines, "; "))
@@ -79,7 +79,7 @@ func find(runs []Run, r Run) (Run, bool) {
 
 // move: a pick that changed between the runs, and how far the old pick now races behind the new best set.
 type move struct {
-	from, to      int
+	from, to      []int // more than one for a weapon setup: main hand, then off hand
 	gain, percent float64
 	tie           bool // the new run ties the old pick with the new one
 }
@@ -94,18 +94,35 @@ func moves(o, n Run) []move {
 	}
 	sort.Strings(slots)
 	var out []move
+	add := func(s string, from, to []int) {
+		before, _ := row(o.Rows[s], to[0])
+		after, _ := row(n.Rows[s], from[0])
+		if before.Tie && after.Tie {
+			return // within the noise both times: the two items tie, whichever is worn
+		}
+		m := move{from: from, to: to, gain: -after.Delta, tie: after.Tie}
+		m.percent = 100 * m.gain / n.BestDPS
+		out = append(out, m)
+	}
+	weapons := func(set map[string]int) []int {
+		ids := []int{set["main hand"]}
+		if id, ok := set["off hand"]; ok {
+			ids = append(ids, id)
+		}
+		return ids
+	}
+	// A main hand row is a whole weapon setup, so a new main hand moves the off hand with it.
+	newMain := o.Best["main hand"] != n.Best["main hand"]
 	for _, s := range slots {
+		if newMain && (s == "main hand" || s == "off hand") {
+			if s == "main hand" {
+				add(s, weapons(o.Best), weapons(n.Best))
+			}
+			continue
+		}
 		left, came := without(was[s], now[s]), without(now[s], was[s])
 		for i := range min(len(left), len(came)) {
-			m := move{from: left[i], to: came[i]}
-			before, _ := row(o.Rows[s], m.to)
-			after, _ := row(n.Rows[s], m.from)
-			if before.Tie && after.Tie {
-				continue // within the noise both times: the two items tie, whichever is worn
-			}
-			m.gain, m.tie = -after.Delta, after.Tie
-			m.percent = 100 * m.gain / n.BestDPS
-			out = append(out, m)
+			add(s, []int{left[i]}, []int{came[i]})
 		}
 	}
 	return out
@@ -143,6 +160,15 @@ func row(rows []Row, id int) (Row, bool) {
 		}
 	}
 	return Row{}, false
+}
+
+// names: the items' names joined, "Mace + Dagger".
+func (r Run) names(ids []int) string {
+	var out []string
+	for _, id := range ids {
+		out = append(out, r.name(id))
+	}
+	return strings.Join(out, " + ")
 }
 
 func (r Run) name(id int) string {
