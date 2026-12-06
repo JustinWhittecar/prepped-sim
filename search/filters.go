@@ -17,6 +17,10 @@ type Case struct {
 // and for each group that hides any (in order of the items hidden), reopen the slots that lost an item, keep the rest of best, and race them.
 // A case races without anything any of its filters hides, so its set suits every combination in the group.
 func Cases(r Racer, cands []Candidate, best Set, opts Options) []Case {
+	setOf := map[int]int{}
+	for _, c := range cands {
+		setOf[c.ID] = c.SetID
+	}
 	worn := map[int]bool{}
 	for _, id := range best {
 		worn[id] = true
@@ -67,18 +71,24 @@ func Cases(r Racer, cands []Candidate, best Set, opts Options) []Case {
 				pool = append(pool, c)
 			}
 		}
-		out = append(out, Case{Filters: filters, Removed: removed, Best: reopen(r, pool, best, removed, opts.K)})
+		out = append(out, Case{Filters: filters, Removed: removed, Best: reopen(r, pool, best, removed, setOf, opts.K)})
 	}
 	return out
 }
 
-// reopen: best with the slots that lost an item cleared, then seeded and improved as in steps 1 and 2 from the
+// reopen: best with the slots that lost an item, and those wearing another piece of a lost item's set, cleared, then seeded and improved as in steps 1 and 2 from the
 // pool, everything else fixed. A slot is a whole group's positions: losing one ring reopens both, a main hand
 // the off hand. A set's group races only when all its pieces' slots are open.
-func reopen(r Racer, pool []Candidate, best Set, removed []int, k int) Set {
+func reopen(r Racer, pool []Candidate, best Set, removed []int, setOf map[int]int, k int) Set {
+	lostSets := map[int]bool{}
+	for _, id := range removed {
+		if setOf[id] != 0 {
+			lostSets[setOf[id]] = true
+		}
+	}
 	open := map[string]bool{}
 	for p, id := range best {
-		if slices.Contains(removed, id) {
+		if slices.Contains(removed, id) || lostSets[setOf[id]] {
 			open[p] = true
 		}
 	}

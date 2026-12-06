@@ -82,3 +82,38 @@ func TestEachDistinctRemovalIsACase(t *testing.T) {
 		}
 	}
 }
+
+func TestLosingASetPieceReopensTheOtherPieces(t *testing.T) {
+	// Set 7 (head 102 + hands 202) gives +20 together: best = 45 + 25 + 20 = 90 against 101 + 201 = 80.
+	// Hiding reputation takes hands 202, and with it the bonus: head 102 has to reopen too, or the case keeps
+	// 102 + 201 = 75 when 101 + 201 = 80 is 5 better.
+	set7 := map[int]bool{102: true, 202: true}
+	cands := []search.Candidate{
+		{ID: 101, Slot: "head", WeightRank: 1}, {ID: 102, Slot: "head", WeightRank: 2, SetID: 7},
+		{ID: 201, Slot: "hands", WeightRank: 1}, {ID: 202, Slot: "hands", WeightRank: 2, SetID: 7, Filters: []string{"reputation"}},
+	}
+	racer := fakeRacer{value: map[int]float64{101: 50, 102: 45, 201: 30, 202: 25}, pairedErr: 1,
+		bonus: func(s search.Set) float64 {
+			n := 0
+			for _, id := range s {
+				if set7[id] {
+					n++
+				}
+			}
+			if n >= 2 {
+				return 20
+			}
+			return 0
+		}}
+	opts := search.Options{K: 5, Exclude: reference}
+	best := search.Run(racer, cands, opts).Best
+	if best["head"] != 102 || best["hands"] != 202 {
+		t.Fatalf("reference best = %v, want set 7", best)
+	}
+
+	cases := search.Cases(racer, cands, best, opts)
+
+	if len(cases) != 1 || cases[0].Best["head"] != 101 || cases[0].Best["hands"] != 201 {
+		t.Fatalf("cases = %+v, want one: head 101 + hands 201", cases)
+	}
+}
