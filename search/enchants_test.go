@@ -56,3 +56,52 @@ func TestEnchantPassKeepsAnEnchantThatWinsOutsideTheTieGroup(t *testing.T) {
 		t.Fatalf("enchants = %v, want head 1002, hands 2001", got)
 	}
 }
+
+func TestAnEnchantIsRacedOnlyOnItemsItFits(t *testing.T) {
+	// Prepped lists the two-hand 3001 (worth 50) first, but the main hand is the one-hander 402: 3001 doesn't fit,
+	// so the seed is 3002 (8), and 3001 is never raced. The off hand 501 takes no enchant: no entry.
+	best := search.Set{"main hand": 402, "off hand": 501}
+	allowed := []search.Enchant{{ID: 3001, Slot: "main hand"}, {ID: 3002, Slot: "main hand"}, {ID: 3003, Slot: "off hand"}}
+	racer := enchantRacer{fakeRacer: fakeRacer{value: map[int]float64{402: 65, 501: 40}, pairedErr: 1},
+		enchant: map[int]float64{3001: 50, 3002: 8, 3003: 9},
+		fit:     map[int][]int{3001: {401}, 3002: {401, 402}, 3003: {502}}}
+
+	got := search.EnchantPass(racer, best, allowed, nil)
+
+	if got["main hand"] != 3002 || len(got) != 1 {
+		t.Fatalf("enchants = %v, want only main hand 3002", got)
+	}
+}
+
+func TestBothRingsTakeTheFingerSlotsEnchants(t *testing.T) {
+	// "finger" lists 4001 (2) then 4002 (9): each ring is seeded with 4001 and swaps to 4002 (+7 > 3 SE).
+	best := search.Set{"finger 1": 301, "finger 2": 303}
+	allowed := []search.Enchant{{ID: 4001, Slot: "finger"}, {ID: 4002, Slot: "finger"}}
+	racer := enchantRacer{fakeRacer: fakeRacer{value: map[int]float64{301: 40, 303: 35}, pairedErr: 1},
+		enchant: map[int]float64{4001: 2, 4002: 9},
+		fit:     map[int][]int{4001: {301, 303}, 4002: {301, 303}}}
+
+	got := search.EnchantPass(racer, best, allowed, nil)
+
+	if got["finger 1"] != 4002 || got["finger 2"] != 4002 {
+		t.Fatalf("enchants = %v, want 4002 on both rings", got)
+	}
+}
+
+func TestExcludedFiltersLeaveTheirEnchantsOut(t *testing.T) {
+	// 1001 (30) needs a profession the reference doesn't have; 1002 (20) needs reputation, which the reference has.
+	best := search.Set{"head": 101}
+	allowed := []search.Enchant{
+		{ID: 1001, Slot: "head", Filters: []string{"profession"}}, {ID: 1002, Slot: "head", Filters: []string{"reputation"}},
+		{ID: 1003, Slot: "head"},
+	}
+	racer := enchantRacer{fakeRacer: fakeRacer{value: map[int]float64{101: 50}, pairedErr: 1},
+		enchant: map[int]float64{1001: 30, 1002: 20, 1003: 10},
+		fit:     map[int][]int{1001: {101}, 1002: {101}, 1003: {101}}}
+
+	got := search.EnchantPass(racer, best, allowed, map[string]bool{"pvp": true, "profession": true})
+
+	if got["head"] != 1002 {
+		t.Fatalf("head enchant = %d, want 1002 (1001 needs a profession)", got["head"])
+	}
+}
