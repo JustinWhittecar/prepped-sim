@@ -202,6 +202,10 @@ For each spec, tier and encounter:
 - which picks moved, and by how much DPS/TMI/HPS
 - the cause of each move: upstream tag, Prepped item data, reference profile, override, or ledger change
 - missing-upstream items that were marked estimated, and (from milestone 2) MythicSim "investigate" flags
+- enchant value changes per slot: a new top enchant (not when the two tops' gains are within the tie rule of each
+  other in both runs; marked "≈" when they are in the new run), enchants new to or gone from the slot, and gains that
+  moved past the tie rule (max(3 x the larger paired SE, 0.05 DPS)); and the enchants not simmed (§10). These are for
+  the report only, not the player changelog. A previous run without enchant values has nothing to compare.
 - the pinned upstream tag, seed, Go version, runner image, ledger version and run ID
 
 The report also produces a **plain-language player changelog entry** for the release notes, for example

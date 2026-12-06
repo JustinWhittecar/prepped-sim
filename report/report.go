@@ -4,9 +4,13 @@ package report
 
 import (
 	"fmt"
+	"maps"
+	"math"
 	"slices"
 	"sort"
 	"strings"
+
+	"github.com/JustinWhittecar/prepped-sim/search"
 )
 
 // Provenance: what a run was built from. The first six are the stamp the report prints; the rest are
@@ -45,6 +49,11 @@ type Run struct {
 	Names                 map[int]string
 	Estimated             []int
 	WeightRanks           map[int]int // estimated item -> its rank by weights in its slot (1 = best)
+	// Enchant values (search.EnchantValues), by export slot, best gain first: Row.Delta is the gain against no
+	// enchant there. NotSimmed: the enchants that fit but upstream can't model, unraced. EnchantNames: ID -> name.
+	Enchants     map[string][]Row
+	NotSimmed    map[string][]int
+	EnchantNames map[int]string
 }
 
 // Shown: the rows a player sees per slot, the top by weights (spec §10). Estimated items ranked below it are only
@@ -125,8 +134,114 @@ func section(md *strings.Builder, old []Run, n Run) (changelog []string) {
 		}
 		fmt.Fprintf(md, "\nEstimated (missing upstream): %s\n", list)
 	}
+	enchantSection(md, o, ok, n)
 	md.WriteString("\n")
 	return changelog
+}
+
+// enchantSection: n's enchant values against o's (when ok), and the enchants not simmed. For the report only: the
+// Enchants tab shows the values, and a player's enchant to-do follows them.
+func enchantSection(md *strings.Builder, o Run, ok bool, n Run) {
+	if len(n.Enchants) == 0 && len(n.NotSimmed) == 0 {
+		return
+	}
+	md.WriteString("\n### Enchant values\n\n")
+	switch {
+	case !ok:
+	case len(o.Enchants) == 0:
+		md.WriteString("First enchant values: none in the previous run to compare.\n")
+	default:
+		lines := enchantChanges(o, n)
+		for _, l := range lines {
+			fmt.Fprintf(md, "- %s\n", l)
+		}
+		if len(lines) == 0 {
+			md.WriteString("No enchant values moved.\n")
+		}
+	}
+	if len(n.NotSimmed) > 0 {
+		var slots []string
+		for _, slot := range slices.Sorted(maps.Keys(n.NotSimmed)) {
+			var names []string
+			for _, id := range n.NotSimmed[slot] {
+				names = append(names, n.enchantName(id))
+			}
+			slots = append(slots, slot+" "+strings.Join(names, ", "))
+		}
+		fmt.Fprintf(md, "\nEnchants not simmed (upstream can't model them; Prepped estimates them from weights): %s\n",
+			strings.Join(slots, "; "))
+	}
+}
+
+// enchantChanges: per export slot, in slot order: a new top enchant, then enchants new to the slot, enchants gone
+// from it, and gains that moved past the tie rule (max(TieSE x the larger paired SE, MinWin)). A new top whose gain
+// is within that rule of the old top's in both runs is a flip in the noise, not a change.
+func enchantChanges(o, n Run) []string {
+	var out []string
+	slots := map[string]bool{}
+	for s := range o.Enchants {
+		slots[s] = true
+	}
+	for s := range n.Enchants {
+		slots[s] = true
+	}
+	for _, slot := range slices.Sorted(maps.Keys(slots)) {
+		was, now := o.Enchants[slot], n.Enchants[slot]
+		if len(was) > 0 && len(now) > 0 && was[0].ID != now[0].ID {
+			top, oldTop := now[0], was[0]
+			oldNow, valued := row(now, oldTop.ID)
+			topThen, rankedThen := row(was, top.ID)
+			noiseNow := valued && within(top, oldNow)
+			if !(noiseNow && rankedThen && within(oldTop, topThen)) {
+				l := fmt.Sprintf("%s: top enchant %s %s replaces %s", slot, n.enchantName(top.ID), gain(top), o.enchantName(oldTop.ID))
+				if valued {
+					l += ", now " + gain(oldNow)
+				} else {
+					l += ", not valued in the new run"
+				}
+				if noiseNow {
+					l += ", ≈ within the noise"
+				}
+				out = append(out, l)
+			}
+		}
+		for _, r := range now {
+			if _, ok := row(was, r.ID); !ok {
+				out = append(out, fmt.Sprintf("%s: new %s %s", slot, n.enchantName(r.ID), gain(r)))
+			}
+		}
+		for _, r := range was {
+			if _, ok := row(now, r.ID); !ok {
+				out = append(out, fmt.Sprintf("%s: removed %s, was %s", slot, o.enchantName(r.ID), gain(r)))
+			}
+		}
+		for _, r := range now {
+			if before, ok := row(was, r.ID); ok && !within(r, before) {
+				out = append(out, fmt.Sprintf("%s: %s %+.1f → %+.1f DPS", slot, n.enchantName(r.ID), before.Delta, r.Delta))
+			}
+		}
+	}
+	return out
+}
+
+// within: whether two gains are inside the tie rule of each other, at the larger paired SE.
+func within(a, b Row) bool {
+	return math.Abs(a.Delta-b.Delta) <= max(search.TieSE*max(a.PairedErr, b.PairedErr), search.MinWin)
+}
+
+// gain: an enchant's gain as the report words it, "+6.0 DPS", "≈ +0.1 DPS" for a tie with no enchant.
+func gain(r Row) string {
+	if r.Tie {
+		return fmt.Sprintf("≈ %+.1f DPS", r.Delta)
+	}
+	return fmt.Sprintf("%+.1f DPS", r.Delta)
+}
+
+func (r Run) enchantName(id int) string {
+	if n, ok := r.EnchantNames[id]; ok {
+		return fmt.Sprintf("%s (%d)", n, id)
+	}
+	return fmt.Sprintf("enchant %d", id)
 }
 
 // stamp: both runs' provenance as a table.

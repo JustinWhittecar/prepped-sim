@@ -329,6 +329,19 @@ func main() {
 			next.Rows[slot] = append(next.Rows[slot], report.Row{ID: r.ID, Delta: r.Delta, PairedErr: r.PairedErr, Tie: r.Tie})
 		}
 	}
+	if len(enchValues) > 0 {
+		next.Enchants, next.NotSimmed, next.EnchantNames = map[string][]report.Row{}, map[string][]int{}, map[int]string{}
+	}
+	for slot, vs := range enchValues {
+		for _, v := range vs {
+			next.EnchantNames[v.ID] = enchName[fmt.Sprint(slot, v.ID)]
+			if v.NotSimmed {
+				next.NotSimmed[slot] = append(next.NotSimmed[slot], v.ID)
+				continue
+			}
+			next.Enchants[slot] = append(next.Enchants[slot], report.Row{ID: v.ID, Delta: v.Gain, PairedErr: v.PairedErr, Tie: v.Tie})
+		}
+	}
 	var old []report.Run
 	if *previous != "" {
 		b, err := os.ReadFile(*previous)
