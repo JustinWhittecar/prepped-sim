@@ -42,6 +42,11 @@ func (r *Racer) RaceEnchants(set search.Set, baseline search.Enchants, challenge
 	return r.race(set, baseline, sets, challengers)
 }
 
+// RaceEnchanted: challenger i wearing enchants[i] against baseline wearing baseEnchants (spec §5 step 5's rows).
+func (r *Racer) RaceEnchanted(baseline search.Set, baseEnchants search.Enchants, challengers []search.Set, enchants []search.Enchants) []search.Result {
+	return r.race(baseline, baseEnchants, challengers, enchants)
+}
+
 // Fits: whether the enchant goes on the item, by upstream's rule (an enchant that doesn't fit would be worn anyway).
 func (r *Racer) Fits(enchant, item int) bool {
 	it := core.GetItemByID(int32(item))
