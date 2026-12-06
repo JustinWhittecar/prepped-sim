@@ -90,15 +90,26 @@ func moves(o, n Run) []move {
 			continue
 		}
 		m := move{from: o.Best[p], to: n.Best[p]}
-		for _, r := range n.Rows[p] {
-			if r.ID == m.from {
-				m.gain = -r.Delta
-				m.percent = 100 * m.gain / n.BestDPS
-			}
+		was, _ := row(o.Rows[p], m.to)
+		now, _ := row(n.Rows[p], m.from)
+		if was.Tie && now.Tie {
+			continue // within the noise both times: the two items tie, whichever is worn
 		}
+		m.gain = -now.Delta
+		m.percent = 100 * m.gain / n.BestDPS
 		out = append(out, m)
 	}
 	return out
+}
+
+// row: id's row in a slot's ranking.
+func row(rows []Row, id int) (Row, bool) {
+	for _, r := range rows {
+		if r.ID == id {
+			return r, true
+		}
+	}
+	return Row{}, false
 }
 
 func (r Run) name(id int) string {

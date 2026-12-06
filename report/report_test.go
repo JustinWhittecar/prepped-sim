@@ -37,3 +37,18 @@ func TestAMovedPickShowsItsGainAsPercentOfTheBestSet(t *testing.T) {
 		t.Errorf("report names an unmoved pick:\n%s", md)
 	}
 }
+
+func TestAFlipBetweenTwoItemsThatTieInBothRunsIsNotAChange(t *testing.T) {
+	// Old: 102 races 1 DPS behind 101, inside 3 x 0.5. New: 101 races 1.2 behind 102, also inside. Noise both times.
+	old := run(101, []report.Row{{ID: 101, Tie: true}, {ID: 102, Delta: -1, PairedErr: 0.5, Tie: true}})
+	next := run(102, []report.Row{{ID: 102, Tie: true}, {ID: 101, Delta: -1.2, PairedErr: 0.5, Tie: true}})
+
+	md, changelog := report.Diff([]report.Run{old}, []report.Run{next})
+
+	if changelog != "" {
+		t.Errorf("changelog = %q, want none", changelog)
+	}
+	if strings.Contains(md, "replaces") {
+		t.Errorf("report shows a move inside the noise:\n%s", md)
+	}
+}
