@@ -19,9 +19,11 @@ type Result struct {
 	PairedErr float64 // standard error of that paired difference
 }
 
-// Racer compares sets at common seeds: upstream's sim/core/bulk in production.
+// Racer compares sets at common seeds: upstream's sim/core/bulk in production. DPS measures one set wearing
+// enchants, at the same seed and precision.
 type Racer interface {
 	Race(baseline Set, challengers []Set) []Result
+	DPS(set Set, enchants Enchants) float64
 }
 
 // Candidate is one item from Prepped's export, as the search needs it.
@@ -40,13 +42,16 @@ type Row struct {
 	ID        int
 	Delta     float64 // DPS against the best set, the rest of it equipped
 	PairedErr float64
-	Tie       bool // |Delta| <= TieSE x PairedErr (upstream's tie rule): shown "≈ BiS", sorts as a tie, never an upgrade arrow
+	Tie       bool // |Delta| <= max(TieSE x PairedErr, MinWin): shown "≈ BiS", sorts as a tie, never an upgrade arrow
+	OffHand   int  // a main hand row: the off hand its weapon setup wields (0 for a two-hander or none)
 }
 
 // Outcome: the best set, and each slot's ranking.
 type Outcome struct {
-	Best Set
-	Rows map[string][]Row
+	Best     Set
+	Enchants Enchants // step 4's enchants on Best; none without allowed enchants
+	BestDPS  float64  // the best set's DPS, wearing Enchants, as the racer measured it
+	Rows     map[string][]Row
 
 	Check *Result // step 3's best combination raced against step 2's set, kept or not; nil in quick mode
 }
@@ -56,12 +61,25 @@ type Options struct {
 	Rows    int             // items ranked per slot, best by weights first
 	K       int             // candidates tried per slot: the top K of those given (already filtered), best by weights first
 
+	Start Set // step 1's seed when given (an allowing case starts from the reference best set); nil: weights' picks
+
 	Exhaustive bool // run step 3, the exhaustive check around step 2's result; off is quick mode
+
+	// Enchants: the enchants Prepped's rules allow, for step 4 (the Racer must then be an EnchantRacer too); rows
+	// race on the enchanted best set. None: no enchant pass, rows unenchanted.
+	Enchants []Enchant
 }
 
 // TieSE: a challenger replaces the baseline only when it wins by more than this many paired standard errors
 // (upstream ranking.go's tie group).
 const TieSE = 3
+
+// MinWin: a challenger must also win by more than this many DPS (owner, 2026-12-06). Items that differ only in flat
+// stats follow identical random paths, so their paired error is about 0 and a rounding-sized edge would count.
+const MinWin = 0.05
+
+// wins: whether a paired difference wins outside the tie group: past TieSE paired standard errors and MinWin.
+func wins(delta, pairedErr float64) bool { return delta > max(TieSE*pairedErr, MinWin) }
 
 // positions: the set slots an export slot fills. Rings and trinkets fill two, with different items.
 func positions(slot string) []string {
@@ -74,7 +92,8 @@ func positions(slot string) []string {
 
 // Run: seed each slot with its best items by weights (step 1), then improve slot by slot (step 2): race the
 // slot's choices from its top K by weights in place (a ring or trinket pair as one choice), keep a swap only if
-// it wins outside the tie group, until a pass changes nothing.
+// it wins outside the tie group, until a pass changes nothing. Then the exhaustive check if asked (step 3), the
+// enchant pass if enchants are given (step 4), and each slot's rows against the enchanted best set (step 5).
 func Run(r Racer, cands []Candidate, opts Options) Outcome {
 	var kept []Candidate
 	for _, c := range cands {
@@ -91,25 +110,33 @@ func Run(r Racer, cands []Candidate, opts Options) Outcome {
 			best = apply(best, g.moves[0])
 		}
 	}
-	for changed := true; changed; {
-		changed = false
-		for _, g := range groups {
-			var challengers []Set
-			for _, m := range g.moves {
-				if next := apply(best, m); !same(next, best) {
-					challengers = append(challengers, next)
-				}
-			}
-			if win, ok := winner(r.Race(best, challengers)); ok {
-				best, changed = win, true
-			}
-		}
+	if opts.Start != nil {
+		best = apply(Set{}, move(opts.Start))
 	}
+	best = improve(r, best, groups)
 	var check *Result
 	if opts.Exhaustive {
 		best, check = exhaustive(r, best, groups)
 	}
-	return Outcome{Best: best, Rows: rows(r, best, ranked(cands), opts.Rows), Check: check}
+	var enchants Enchants
+	race := r.Race
+	if len(opts.Enchants) > 0 {
+		er, ok := r.(EnchantRacer)
+		if !ok {
+			panic("search: enchants given to a Racer that can't race them")
+		}
+		enchants = EnchantPass(er, best, opts.Enchants, opts.Exclude)
+		bySlot := allowedBySlot(opts.Enchants, opts.Exclude)
+		race = func(base Set, challengers []Set) []Result {
+			worn := make([]Enchants, len(challengers))
+			for i, c := range challengers {
+				worn[i] = refit(er, enchants, c, bySlot)
+			}
+			return er.RaceEnchanted(base, enchants, challengers, worn)
+		}
+	}
+	return Outcome{Best: best, Enchants: enchants, BestDPS: r.DPS(best, enchants),
+		Rows: rows(race, best, ranked(cands), opts.Rows), Check: check}
 }
 
 // ranked: each export slot's candidates, best by weights first.
@@ -127,7 +154,7 @@ func ranked(cands []Candidate) map[string][]Candidate {
 // rows: each slot's top n by weights, raced in place against the best set, best first. What the best set wears
 // is 0. A ring or trinket replaces whichever worn one costs least. A main hand row is a whole weapon setup (a
 // two-hander alone, a one-hander with its best off hand); off hand rows only beside a one-handed main hand.
-func rows(r Racer, best Set, bySlot map[string][]Candidate, n int) map[string][]Row {
+func rows(race func(Set, []Set) []Result, best Set, bySlot map[string][]Candidate, n int) map[string][]Row {
 	top := func(slot string) []Candidate {
 		list := bySlot[slot]
 		if len(list) > n {
@@ -140,7 +167,7 @@ func rows(r Racer, best Set, bySlot map[string][]Candidate, n int) map[string][]
 		switch slot {
 		case "main hand":
 			offs := top("off hand")
-			out[slot] = rank(r, best, top(slot), []string{"main hand"}, func(c Candidate) []move {
+			out[slot] = rank(race, best, top(slot), []string{"main hand"}, func(c Candidate) []move {
 				if c.TwoHand || len(offs) == 0 {
 					return []move{{"main hand": c.ID, "off hand": 0}}
 				}
@@ -152,13 +179,13 @@ func rows(r Racer, best Set, bySlot map[string][]Candidate, n int) map[string][]
 			})
 		case "off hand":
 			if _, ok := best["off hand"]; ok {
-				out[slot] = rank(r, best, top(slot), []string{"off hand"}, func(c Candidate) []move {
+				out[slot] = rank(race, best, top(slot), []string{"off hand"}, func(c Candidate) []move {
 					return []move{{"off hand": c.ID}}
 				})
 			}
 		default:
 			pos := positions(slot)
-			out[slot] = rank(r, best, top(slot), pos, func(c Candidate) []move {
+			out[slot] = rank(race, best, top(slot), pos, func(c Candidate) []move {
 				var ms []move
 				for _, p := range pos {
 					ms = append(ms, move{p: c.ID})
@@ -172,17 +199,21 @@ func rows(r Racer, best Set, bySlot map[string][]Candidate, n int) map[string][]
 
 // rank: a row per candidate, best first. One the best set wears in `worn` positions is 0 and a tie; any other
 // takes the best of its moves against the best set.
-func rank(r Racer, best Set, list []Candidate, worn []string, movesFor func(Candidate) []move) []Row {
+func rank(race func(Set, []Set) []Result, best Set, list []Candidate, worn []string, movesFor func(Candidate) []move) []Row {
 	wearing := map[int]bool{}
 	for _, p := range worn {
 		wearing[best[p]] = true
 	}
+	mainHand := slices.Equal(worn, []string{"main hand"})
 	var rs []Row
 	var challengers []Set
 	var owner []int // owner[i]: the row challenger i is for
 	for _, c := range list {
 		if wearing[c.ID] {
 			rs = append(rs, Row{ID: c.ID, Tie: true})
+			if mainHand {
+				rs[len(rs)-1].OffHand = best["off hand"]
+			}
 			continue
 		}
 		rs = append(rs, Row{ID: c.ID, Delta: math.Inf(-1)})
@@ -191,10 +222,13 @@ func rank(r Racer, best Set, list []Candidate, worn []string, movesFor func(Cand
 			owner = append(owner, len(rs)-1)
 		}
 	}
-	for i, res := range r.Race(best, challengers) {
+	for i, res := range race(best, challengers) {
 		if row := &rs[owner[i]]; res.Delta > row.Delta {
 			row.Delta, row.PairedErr = res.Delta, res.PairedErr
-			row.Tie = math.Abs(res.Delta) <= TieSE*res.PairedErr
+			row.Tie = !wins(math.Abs(res.Delta), res.PairedErr)
+			if mainHand {
+				row.OffHand = challengers[i]["off hand"]
+			}
 		}
 	}
 	sort.SliceStable(rs, func(i, j int) bool { return rs[i].Delta > rs[j].Delta })
@@ -368,7 +402,7 @@ func pairName(p string) string { return strings.TrimSuffix(strings.TrimSuffix(p,
 func winner(results []Result) (Set, bool) {
 	var top *Result
 	for i := range results {
-		if res := &results[i]; res.Delta > TieSE*res.PairedErr && (top == nil || res.Delta > top.Delta) {
+		if res := &results[i]; wins(res.Delta, res.PairedErr) && (top == nil || res.Delta > top.Delta) {
 			top = res
 		}
 	}

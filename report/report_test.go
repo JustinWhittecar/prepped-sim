@@ -12,7 +12,8 @@ func run(head int, rows []report.Row) report.Run {
 	return report.Run{
 		Spec: "Cat", Tier: "Pre-raid", Encounter: "single target",
 		Provenance: report.Provenance{UpstreamTag: "v1.0.25", Seed: 20261204, GoVersion: "go1.27.3",
-			RunnerImage: "ubuntu-24.04", LedgerVersion: "abc123", RunID: "100", ItemData: "p1", Profile: "r1", Overrides: "o1"},
+			RunnerImage: "ubuntu-24.04", LedgerVersion: "abc123", RunID: "100", ItemData: "p1", Profile: "r1", Overrides: "o1",
+			Consumables: "c1", Enchants: "e1"},
 		Best:    map[string]int{"head": head, "hands": 201},
 		BestDPS: 500,
 		Rows:    map[string][]report.Row{"head": rows, "hands": {{ID: 201, Tie: true}}},
@@ -126,6 +127,8 @@ func TestTheCauseIsWhicheverInputsDiffer(t *testing.T) {
 		{"profile", func(p *report.Provenance) { p.Profile = "r2" }, "cause: reference profile r1 → r2"},
 		{"overrides", func(p *report.Provenance) { p.Overrides = "o2" }, "cause: overrides o1 → o2"},
 		{"ledger", func(p *report.Provenance) { p.LedgerVersion = "def456" }, "cause: ledger abc123 → def456"},
+		{"consumables", func(p *report.Provenance) { p.Consumables = "c2" }, "cause: consumable plan c1 → c2"},
+		{"enchants", func(p *report.Provenance) { p.Enchants = "e2" }, "cause: allowed enchants e1 → e2"},
 		{"two", func(p *report.Provenance) { p.UpstreamTag, p.ItemData = "v1.0.26", "p2" },
 			"cause: upstream tag v1.0.25 → v1.0.26, or Prepped item data p1 → p2"},
 		// The seed, Go version, runner image and run ID don't change results (spec §2), so they are no cause.
@@ -173,6 +176,8 @@ func TestTheReportStampsBothRunsProvenance(t *testing.T) {
 		"| Prepped item data | p1 | p1 |\n",
 		"| Reference profile | r1 | r1 |\n",
 		"| Overrides | o1 | o1 |\n",
+		"| Consumable plan | c1 | c1 |\n",
+		"| Allowed enchants | e1 | e1 |\n",
 	} {
 		if !strings.Contains(md, want) {
 			t.Errorf("want %q in\n%s", want, md)

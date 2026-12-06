@@ -11,6 +11,9 @@ type Case struct {
 	Filters []string // the filters it stands for: each one hides only items in Removed (sorted)
 	Removed []int    // the best-set items hidden (sorted); any choice of Filters that hides exactly these is this case
 	Best    Set
+	// Combinations: every filter state the case serves: each choice of Filters that hides exactly Removed, with the
+	// reference's exclusions, as Prepped's ticked filters (each sorted).
+	Combinations [][]string
 }
 
 // Cases (step 6): group every combination of the filters the reference keeps by which of best's items it hides,
@@ -21,24 +24,7 @@ func Cases(r Racer, cands []Candidate, best Set, opts Options) []Case {
 	for _, c := range cands {
 		setOf[c.ID] = c.SetID
 	}
-	worn := map[int]bool{}
-	for _, id := range best {
-		worn[id] = true
-	}
-	hides := map[string][]int{} // filter -> the best-set items it hides
-	for _, c := range cands {
-		for _, f := range c.Filters {
-			if opts.Exclude[f] {
-				continue
-			}
-			if worn[c.ID] && !slices.Contains(hides[f], c.ID) {
-				hides[f] = append(hides[f], c.ID)
-			} else if _, ok := hides[f]; !ok {
-				hides[f] = nil
-			}
-		}
-	}
-	names := slices.Sorted(maps.Keys(hides))
+	hides, names := hiding(cands, best, opts.Exclude)
 
 	// Every combination's removals are a union of single filters' removals: build them up one filter at a time.
 	removals := map[string][]int{"": nil}
@@ -71,7 +57,63 @@ func Cases(r Racer, cands []Candidate, best Set, opts Options) []Case {
 				pool = append(pool, c)
 			}
 		}
-		out = append(out, Case{Filters: filters, Removed: removed, Best: reopen(r, pool, best, removed, setOf, opts.K)})
+		out = append(out, Case{Filters: filters, Removed: removed, Best: reopen(r, pool, best, removed, setOf, opts.K),
+			Combinations: served(hides, names, removed, opts.Exclude)})
+	}
+	return out
+}
+
+// ReferenceCombinations: every filter state the reference best set serves: each choice of the filters the
+// reference keeps that hides none of best's items, with the reference's exclusions (each sorted).
+func ReferenceCombinations(cands []Candidate, best Set, opts Options) [][]string {
+	hides, names := hiding(cands, best, opts.Exclude)
+	return served(hides, names, nil, opts.Exclude)
+}
+
+// hiding: each filter the reference keeps (sorted), with the best-set items it hides.
+func hiding(cands []Candidate, best Set, exclude map[string]bool) (map[string][]int, []string) {
+	worn := map[int]bool{}
+	for _, id := range best {
+		worn[id] = true
+	}
+	hides := map[string][]int{} // filter -> the best-set items it hides
+	for _, c := range cands {
+		for _, f := range c.Filters {
+			if exclude[f] {
+				continue
+			}
+			if worn[c.ID] && !slices.Contains(hides[f], c.ID) {
+				hides[f] = append(hides[f], c.ID)
+			} else if _, ok := hides[f]; !ok {
+				hides[f] = nil
+			}
+		}
+	}
+	return hides, slices.Sorted(maps.Keys(hides))
+}
+
+// served: each choice of names whose hidden items are exactly removed, with exclude's filters added, sorted.
+func served(hides map[string][]int, names []string, removed []int, exclude map[string]bool) [][]string {
+	var out [][]string
+	for n := 0; n <= len(names); n++ {
+		for _, idx := range combinations(indexes(len(names)), n) {
+			var ids []int
+			var combo []string
+			for _, i := range idx {
+				ids = union(ids, hides[names[i]])
+				combo = append(combo, names[i])
+			}
+			if !slices.Equal(ids, removed) {
+				continue
+			}
+			for f, on := range exclude {
+				if on {
+					combo = append(combo, f)
+				}
+			}
+			slices.Sort(combo)
+			out = append(out, combo)
+		}
 	}
 	return out
 }
@@ -149,6 +191,51 @@ func improve(r Racer, best Set, groups []group) Set {
 		}
 	}
 	return best
+}
+
+// AllowCase is a filter case that lets in items the reference leaves out (owner, 2026-12-06): PvP, profession
+// or both allowed.
+type AllowCase struct {
+	Allowed []string // the reference's exclusions lifted (sorted)
+	Filters []string // the filter state it serves: the reference's exclusions still ticked (sorted)
+	Outcome Outcome
+}
+
+// Allowing: for each non-empty choice of the reference's exclusions (fewest first, then by name), a full search
+// (steps 1-5, and 3 if asked) with them lifted, seeded from the reference best set ref. Hiding filters (reputation,
+// darkmoon) combined with an allowing choice are not cases yet.
+func Allowing(r Racer, cands []Candidate, ref Set, opts Options) []AllowCase {
+	var excluded []string
+	for f, on := range opts.Exclude {
+		if on {
+			excluded = append(excluded, f)
+		}
+	}
+	slices.Sort(excluded)
+	var choices [][]string
+	for n := 1; n <= len(excluded); n++ {
+		for _, idx := range combinations(indexes(len(excluded)), n) {
+			var c []string
+			for _, i := range idx {
+				c = append(c, excluded[i])
+			}
+			choices = append(choices, c)
+		}
+	}
+	var out []AllowCase
+	for _, allowed := range choices {
+		o := opts
+		o.Start, o.Exclude = ref, map[string]bool{}
+		var ticked []string
+		for _, f := range excluded {
+			if !slices.Contains(allowed, f) {
+				o.Exclude[f] = true
+				ticked = append(ticked, f)
+			}
+		}
+		out = append(out, AllowCase{Allowed: allowed, Filters: ticked, Outcome: Run(r, cands, o)})
+	}
+	return out
 }
 
 // union: a and b's items, sorted, once each.

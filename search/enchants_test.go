@@ -29,6 +29,17 @@ func (f enchantRacer) RaceEnchants(set search.Set, baseline search.Enchants, cha
 	return out
 }
 
+func (f enchantRacer) DPS(s search.Set, e search.Enchants) float64 { return f.dpsWith(s, e) }
+
+// RaceEnchanted: challenger i wearing enchants[i] against baseline wearing baseEnchants.
+func (f enchantRacer) RaceEnchanted(baseline search.Set, baseEnchants search.Enchants, challengers []search.Set, enchants []search.Enchants) []search.Result {
+	out := make([]search.Result, len(challengers))
+	for i, c := range challengers {
+		out[i] = search.Result{Set: c, Delta: f.dpsWith(c, enchants[i]) - f.dpsWith(baseline, baseEnchants), PairedErr: f.pairedErr}
+	}
+	return out
+}
+
 func (f enchantRacer) Fits(enchant, item int) bool {
 	for _, id := range f.fit[enchant] {
 		if id == item {
@@ -103,5 +114,40 @@ func TestExcludedFiltersLeaveTheirEnchantsOut(t *testing.T) {
 
 	if got["head"] != 1002 {
 		t.Fatalf("head enchant = %d, want 1002 (1001 needs a profession)", got["head"])
+	}
+}
+
+func TestRunRacesRowsOnTheEnchantedBestSet(t *testing.T) {
+	// Best head 102 (60); the enchant pass seeds 1001 (5) and swaps to 1002 (12, +7): the best set is 72.
+	// 1000 (profession) is left out. Rows: 101 keeps 1002 (it fits): 62, -10. 1002 doesn't fit 103, so it takes the
+	// head's first fitting allowed enchant, 1001: 64, -8.
+	cands := []search.Candidate{
+		{ID: 101, Slot: "head", WeightRank: 1}, {ID: 102, Slot: "head", WeightRank: 2}, {ID: 103, Slot: "head", WeightRank: 3},
+	}
+	allowed := []search.Enchant{
+		{ID: 1000, Slot: "head", Filters: []string{"profession"}}, {ID: 1001, Slot: "head"}, {ID: 1002, Slot: "head"},
+	}
+	racer := enchantRacer{fakeRacer: fakeRacer{value: map[int]float64{101: 50, 102: 60, 103: 59}, pairedErr: 1},
+		enchant: map[int]float64{1000: 1, 1001: 5, 1002: 12},
+		fit:     map[int][]int{1000: {101, 102, 103}, 1001: {101, 102, 103}, 1002: {101, 102}}}
+
+	out := search.Run(racer, cands, search.Options{K: 5, Rows: 15, Enchants: allowed, Exclude: reference})
+
+	if out.Enchants["head"] != 1002 || out.BestDPS != 72 {
+		t.Fatalf("enchants = %v, best DPS %v; want head 1002, 72", out.Enchants, out.BestDPS)
+	}
+	rowsEqual(t, "head", out.Rows["head"], []search.Row{
+		{ID: 102, Tie: true}, {ID: 103, Delta: -8, PairedErr: 1}, {ID: 101, Delta: -10, PairedErr: 1}})
+}
+
+func TestAnEnchantWinMustAlsoClearTheDPSFloor(t *testing.T) {
+	// Paired error 0: 1002 is only 0.0007 better than the seed 1001, a tie, so Prepped's default stays.
+	best := search.Set{"head": 101}
+	allowed := []search.Enchant{{ID: 1001, Slot: "head"}, {ID: 1002, Slot: "head"}}
+	racer := enchantRacer{fakeRacer: fakeRacer{value: map[int]float64{101: 50}, pairedErr: 0},
+		enchant: map[int]float64{1001: 5, 1002: 5.0007}, fit: map[int][]int{1001: {101}, 1002: {101}}}
+
+	if got := search.EnchantPass(racer, best, allowed, nil); got["head"] != 1001 {
+		t.Fatalf("head enchant = %d, want the default 1001", got["head"])
 	}
 }

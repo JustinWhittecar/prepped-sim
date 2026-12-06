@@ -34,6 +34,22 @@ func (f fakeRacer) Race(baseline search.Set, challengers []search.Set) []search.
 	return out
 }
 
+// DPS: the set's absolute DPS, enchants ignored (fakeRacer's items carry none).
+func (f fakeRacer) DPS(s search.Set, _ search.Enchants) float64 { return f.dps(s) }
+
+func TestOutcomeCarriesTheBestSetsDPS(t *testing.T) {
+	// Best: head 102 (60) + hands 201 (30) = 90, the number emit and the report both read.
+	cands := []search.Candidate{
+		{ID: 101, Slot: "head", WeightRank: 1}, {ID: 102, Slot: "head", WeightRank: 2},
+		{ID: 201, Slot: "hands", WeightRank: 1},
+	}
+	racer := fakeRacer{value: map[int]float64{101: 50, 102: 60, 201: 30}, pairedErr: 1}
+
+	if out := search.Run(racer, cands, search.Options{K: 5}); out.BestDPS != 90 {
+		t.Fatalf("best DPS = %v, want 90", out.BestDPS)
+	}
+}
+
 func TestSimBeatsWeightsWhenItWinsOutsideTheTieGroup(t *testing.T) {
 	// Weights rank 101 first; the sim says 102 is 10 DPS better, far outside 3 paired SE (3).
 	cands := []search.Candidate{
@@ -262,9 +278,24 @@ func TestMainHandRowsCompareWholeWeaponSetups(t *testing.T) {
 	out := search.Run(racer, cands, search.Options{K: 5, Rows: 15})
 
 	rowsEqual(t, "main hand", out.Rows["main hand"], []search.Row{
-		{ID: 402, Tie: true}, {ID: 401, Delta: -5, PairedErr: 1}, {ID: 403, Delta: -15, PairedErr: 1}})
+		{ID: 402, Tie: true, OffHand: 501}, {ID: 401, Delta: -5, PairedErr: 1}, {ID: 403, Delta: -15, PairedErr: 1, OffHand: 501}})
 	rowsEqual(t, "off hand", out.Rows["off hand"], []search.Row{
 		{ID: 501, Tie: true}, {ID: 502, Delta: -10, PairedErr: 1}})
+}
+
+func TestAMainHandRowRecordsItsBestOffHand(t *testing.T) {
+	// Best: 402 + 501 = 105. 403 does best beside 502 (50 + 30 + 15 together = 95, against 90 with 501): its row is
+	// -10 with off hand 502. The worn 402's row names the worn 501.
+	cands := []search.Candidate{
+		{ID: 402, Slot: "main hand", WeightRank: 1}, {ID: 403, Slot: "main hand", WeightRank: 2},
+		{ID: 501, Slot: "off hand", WeightRank: 1}, {ID: 502, Slot: "off hand", WeightRank: 2},
+	}
+	racer := fakeRacer{value: map[int]float64{402: 65, 403: 50, 501: 40, 502: 30}, pairedErr: 1, bonus: together(15, 403, 502)}
+
+	out := search.Run(racer, cands, search.Options{K: 5, Rows: 15})
+
+	rowsEqual(t, "main hand", out.Rows["main hand"], []search.Row{
+		{ID: 402, Tie: true, OffHand: 501}, {ID: 403, Delta: -10, PairedErr: 1, OffHand: 502}})
 }
 
 func TestNoOffHandRowsBesideATwoHander(t *testing.T) {
@@ -279,7 +310,7 @@ func TestNoOffHandRowsBesideATwoHander(t *testing.T) {
 	if rows, ok := out.Rows["off hand"]; ok {
 		t.Fatalf("off hand rows = %+v, want none (the best set wields a two-hander)", rows)
 	}
-	rowsEqual(t, "main hand", out.Rows["main hand"], []search.Row{{ID: 401, Tie: true}, {ID: 402, Delta: -30, PairedErr: 1}})
+	rowsEqual(t, "main hand", out.Rows["main hand"], []search.Row{{ID: 401, Tie: true}, {ID: 402, Delta: -30, PairedErr: 1, OffHand: 501}})
 }
 
 func TestReadsPreppedsExport(t *testing.T) {
@@ -348,4 +379,42 @@ func TestExcludedFiltersLeaveTheirItemsOut(t *testing.T) {
 		t.Fatalf("head = %d, want 103 (101 is PvP, 102 and 105 need a profession)", out.Best["head"])
 	}
 	rowsEqual(t, "head", out.Rows["head"], []search.Row{{ID: 103, Tie: true}, {ID: 104, Delta: -10, PairedErr: 1}})
+}
+
+func TestASlotGroupWithNoCandidates(t *testing.T) {
+	// Prepped's exporter lists no off hand for a spec without Dual Wield, and the reference can filter a slot
+	// empty: one-handers are raced alone. Best 402 (65); 403 (50) alone is -15. No off hand, no off hand rows.
+	cands := []search.Candidate{
+		{ID: 402, Slot: "main hand", WeightRank: 1}, {ID: 403, Slot: "main hand", WeightRank: 2},
+		{ID: 501, Slot: "off hand", WeightRank: 1, Filters: []string{"pvp"}},
+		{ID: 101, Slot: "head", WeightRank: 1},
+	}
+	racer := fakeRacer{value: map[int]float64{402: 65, 403: 50, 501: 40, 101: 50}, pairedErr: 1}
+
+	out := search.Run(racer, cands, search.Options{K: 5, Rows: 15, Exhaustive: true, Exclude: map[string]bool{"pvp": true}})
+
+	if off, ok := out.Best["off hand"]; out.Best["main hand"] != 402 || ok || out.BestDPS != 115 {
+		t.Fatalf("best = %v (off hand %d), DPS %v; want main hand 402 alone, 115", out.Best, off, out.BestDPS)
+	}
+	if rows, ok := out.Rows["off hand"]; ok {
+		t.Fatalf("off hand rows = %+v, want none", rows)
+	}
+	rowsEqual(t, "main hand", out.Rows["main hand"], []search.Row{{ID: 402, Tie: true}, {ID: 403, Delta: -15, PairedErr: 1}})
+}
+
+func TestAWinMustAlsoClearTheDPSFloor(t *testing.T) {
+	// Items differing only in flat stats follow identical random paths: paired error 0. A 0.0007 DPS edge is a tie
+	// (the seed stays, its row "≈"); a 0.06 edge clears the 0.05 floor and wins.
+	cands := []search.Candidate{{ID: 101, Slot: "head", WeightRank: 1}, {ID: 102, Slot: "head", WeightRank: 2}}
+	tiny := fakeRacer{value: map[int]float64{101: 50, 102: 50.0007}, pairedErr: 0}
+
+	out := search.Run(tiny, cands, search.Options{K: 5, Rows: 15})
+
+	if out.Best["head"] != 101 || len(out.Rows["head"]) != 2 || !out.Rows["head"][1].Tie {
+		t.Fatalf("best = %v, rows %+v; want the seed 101 kept and 102 a tie", out.Best, out.Rows["head"])
+	}
+	clear := fakeRacer{value: map[int]float64{101: 50, 102: 50.06}, pairedErr: 0}
+	if best := search.Run(clear, cands, search.Options{K: 5}).Best; best["head"] != 102 {
+		t.Fatalf("head = %d, want 102 (+0.06 clears the floor)", best["head"])
+	}
 }

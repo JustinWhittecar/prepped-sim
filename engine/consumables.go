@@ -25,6 +25,25 @@ func (r *Racer) RaceWithout(set search.Set, enchants search.Enchants, drop []int
 	if len(drop) == 0 {
 		return nil
 	}
+	values := r.lanes(set, enchants, drop)
+	out := make([]search.Result, len(drop))
+	for i := range drop {
+		var d rounds.Sums
+		d.AddDifferences(values[i+1], values[0])
+		out[i] = search.Result{Set: set, Delta: d.Mean(), PairedErr: d.Stdev() / math.Sqrt(float64(d.N))}
+	}
+	return out
+}
+
+// DPS: set with enchants and the full consumable plan, run alone by RaceWithout's rule (its lane 0).
+func (r *Racer) DPS(set search.Set, enchants search.Enchants) float64 {
+	r.lanes(set, enchants, nil)
+	return r.BaselineDPS
+}
+
+// lanes: each lane's per-iteration DPS, lane 0 with the full plan and lane i+1 without drop[i], all at the same
+// seeds; sets BaselineDPS to lane 0's mean.
+func (r *Racer) lanes(set search.Set, enchants search.Enchants, drop []int) [][]float64 {
 	base, err := profile.Build(r.Player, set, enchants, r.Seed)
 	if err != nil {
 		panic(err)
@@ -52,13 +71,7 @@ func (r *Racer) RaceWithout(set search.Set, enchants search.Enchants, drop []int
 		b.Add(v)
 	}
 	r.BaselineDPS = b.Mean()
-	out := make([]search.Result, len(drop))
-	for i := range drop {
-		var d rounds.Sums
-		d.AddDifferences(rule.values[i+1], rule.values[0])
-		out[i] = search.Result{Set: set, Delta: d.Mean(), PairedErr: d.Stdev() / math.Sqrt(float64(d.N))}
-	}
-	return out
+	return rule.values
 }
 
 // without: the plan with every row of the consumable taken out.

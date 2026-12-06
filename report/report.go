@@ -9,7 +9,7 @@ import (
 	"strings"
 )
 
-// Provenance: what a run was built from. The first six are the stamp the report prints; the last three are
+// Provenance: what a run was built from. The first six are the stamp the report prints; the rest are
 // fingerprints of the inputs (a commit or a hash), compared to find the cause of a move.
 type Provenance struct {
 	UpstreamTag   string
@@ -19,8 +19,10 @@ type Provenance struct {
 	LedgerVersion string
 	RunID         string
 	ItemData      string // Prepped's candidate export
-	Profile       string // the reference profile
+	Profile       string // the reference profile (the spec map's row)
 	Overrides     string
+	Consumables   string // Prepped's consumable plan
+	Enchants      string // Prepped's allowed enchants
 }
 
 // Row is one item in a slot's ranking against the best set: search.Row, field for field.
@@ -127,6 +129,8 @@ func stamp(md *strings.Builder, o, n Provenance) {
 		{"Prepped item data", o.ItemData, n.ItemData},
 		{"Reference profile", o.Profile, n.Profile},
 		{"Overrides", o.Overrides, n.Overrides},
+		{"Consumable plan", o.Consumables, n.Consumables},
+		{"Allowed enchants", o.Enchants, n.Enchants},
 	} {
 		fmt.Fprintf(md, "| %s | %s | %s |\n", f.name, f.was, f.now)
 	}
@@ -142,6 +146,8 @@ func cause(o, n Provenance) string {
 		{"reference profile", o.Profile, n.Profile},
 		{"overrides", o.Overrides, n.Overrides},
 		{"ledger", o.LedgerVersion, n.LedgerVersion},
+		{"consumable plan", o.Consumables, n.Consumables},
+		{"allowed enchants", o.Enchants, n.Enchants},
 	}
 	var out []string
 	for _, in := range inputs {
