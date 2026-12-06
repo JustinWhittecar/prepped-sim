@@ -278,9 +278,24 @@ func TestMainHandRowsCompareWholeWeaponSetups(t *testing.T) {
 	out := search.Run(racer, cands, search.Options{K: 5, Rows: 15})
 
 	rowsEqual(t, "main hand", out.Rows["main hand"], []search.Row{
-		{ID: 402, Tie: true}, {ID: 401, Delta: -5, PairedErr: 1}, {ID: 403, Delta: -15, PairedErr: 1}})
+		{ID: 402, Tie: true, OffHand: 501}, {ID: 401, Delta: -5, PairedErr: 1}, {ID: 403, Delta: -15, PairedErr: 1, OffHand: 501}})
 	rowsEqual(t, "off hand", out.Rows["off hand"], []search.Row{
 		{ID: 501, Tie: true}, {ID: 502, Delta: -10, PairedErr: 1}})
+}
+
+func TestAMainHandRowRecordsItsBestOffHand(t *testing.T) {
+	// Best: 402 + 501 = 105. 403 does best beside 502 (50 + 30 + 15 together = 95, against 90 with 501): its row is
+	// -10 with off hand 502. The worn 402's row names the worn 501.
+	cands := []search.Candidate{
+		{ID: 402, Slot: "main hand", WeightRank: 1}, {ID: 403, Slot: "main hand", WeightRank: 2},
+		{ID: 501, Slot: "off hand", WeightRank: 1}, {ID: 502, Slot: "off hand", WeightRank: 2},
+	}
+	racer := fakeRacer{value: map[int]float64{402: 65, 403: 50, 501: 40, 502: 30}, pairedErr: 1, bonus: together(15, 403, 502)}
+
+	out := search.Run(racer, cands, search.Options{K: 5, Rows: 15})
+
+	rowsEqual(t, "main hand", out.Rows["main hand"], []search.Row{
+		{ID: 402, Tie: true, OffHand: 501}, {ID: 403, Delta: -10, PairedErr: 1, OffHand: 502}})
 }
 
 func TestNoOffHandRowsBesideATwoHander(t *testing.T) {
@@ -295,7 +310,7 @@ func TestNoOffHandRowsBesideATwoHander(t *testing.T) {
 	if rows, ok := out.Rows["off hand"]; ok {
 		t.Fatalf("off hand rows = %+v, want none (the best set wields a two-hander)", rows)
 	}
-	rowsEqual(t, "main hand", out.Rows["main hand"], []search.Row{{ID: 401, Tie: true}, {ID: 402, Delta: -30, PairedErr: 1}})
+	rowsEqual(t, "main hand", out.Rows["main hand"], []search.Row{{ID: 401, Tie: true}, {ID: 402, Delta: -30, PairedErr: 1, OffHand: 501}})
 }
 
 func TestReadsPreppedsExport(t *testing.T) {

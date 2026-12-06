@@ -43,6 +43,7 @@ type Row struct {
 	Delta     float64 // DPS against the best set, the rest of it equipped
 	PairedErr float64
 	Tie       bool // |Delta| <= TieSE x PairedErr (upstream's tie rule): shown "≈ BiS", sorts as a tie, never an upgrade arrow
+	OffHand   int  // a main hand row: the off hand its weapon setup wields (0 for a two-hander or none)
 }
 
 // Outcome: the best set, and each slot's ranking.
@@ -191,12 +192,16 @@ func rank(race func(Set, []Set) []Result, best Set, list []Candidate, worn []str
 	for _, p := range worn {
 		wearing[best[p]] = true
 	}
+	mainHand := slices.Equal(worn, []string{"main hand"})
 	var rs []Row
 	var challengers []Set
 	var owner []int // owner[i]: the row challenger i is for
 	for _, c := range list {
 		if wearing[c.ID] {
 			rs = append(rs, Row{ID: c.ID, Tie: true})
+			if mainHand {
+				rs[len(rs)-1].OffHand = best["off hand"]
+			}
 			continue
 		}
 		rs = append(rs, Row{ID: c.ID, Delta: math.Inf(-1)})
@@ -209,6 +214,9 @@ func rank(race func(Set, []Set) []Result, best Set, list []Candidate, worn []str
 		if row := &rs[owner[i]]; res.Delta > row.Delta {
 			row.Delta, row.PairedErr = res.Delta, res.PairedErr
 			row.Tie = math.Abs(res.Delta) <= TieSE*res.PairedErr
+			if mainHand {
+				row.OffHand = challengers[i]["off hand"]
+			}
 		}
 	}
 	sort.SliceStable(rs, func(i, j int) bool { return rs[i].Delta > rs[j].Delta })

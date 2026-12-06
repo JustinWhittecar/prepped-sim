@@ -101,6 +101,19 @@ eq(R.slots[16][1][1], 501, "main hand")
 `)
 }
 
+func TestAMainHandRowNamesItsOffHand(t *testing.T) {
+	r := cat()
+	r.Outcome.Rows = map[string][]search.Row{"main hand": {
+		{ID: 501, Tie: true, OffHand: 551}, {ID: 502, Delta: -2, PairedErr: 0.3, OffHand: 552}, {ID: 503, Delta: -4, PairedErr: 0.3},
+	}}
+	check(t, lua(t, r), "FERAL_CAT.preraid.single", `
+local mh = R.slots[16]
+eq(mh[1][1], 501, "1 id") eq(mh[1][3], true, "1 tie") eq(mh[1][4], 551, "1 off hand")
+eq(mh[2][1], 502, "2 id") eq(mh[2][2], -2, "2 delta") eq(mh[2][3], nil, "2 tie") eq(mh[2][4], 552, "2 off hand")
+eq(mh[3][1], 503, "two-hander") eq(mh[3][4], nil, "two-hander off hand")
+`)
+}
+
 func TestKeepsTheTop15RowsPerSlot(t *testing.T) {
 	r := cat()
 	for id := 1; id <= 20; id++ {
