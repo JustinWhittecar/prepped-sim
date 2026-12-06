@@ -123,3 +123,25 @@ eq(R.estimated[226822], true, "another Feralheart piece")
 eq(R.estimated[101], nil, "a ranked item")
 `)
 }
+
+func TestFilterCases(t *testing.T) {
+	r := cat()
+	r.Reference = [][]string{{"pvp", "profession"}, {"pvp", "profession", "darkmoon"}}
+	r.Cases = []emit.Case{
+		{Filters: [][]string{{"reputation", "pvp", "profession"}}, Best: search.Set{"head": 102, "main hand": 501}},
+		{Filters: [][]string{{"profession"}, {}}, Best: search.Set{"head": 101, "main hand": 502}},
+	}
+	check(t, lua(t, r), "FERAL_CAT.preraid.single", `
+eq(#R.cases, 3, "cases")
+eq(#R.cases[1].filters, 2, "reference combinations")
+eq(R.cases[1].filters[1], "darkmoon+profession+pvp", "reference 1")
+eq(R.cases[1].filters[2], "profession+pvp", "reference 2")
+eq(R.cases[1].best[1], 101, "reference head")
+eq(R.cases[2].filters[1], "profession+pvp+reputation", "rep case")
+eq(R.cases[2].best[1], 102, "rep case head") eq(R.cases[2].best[16], 501, "rep case main hand")
+eq(R.cases[2].best[11], nil, "a case lists its whole best set")
+eq(R.cases[3].filters[1], "", "no filters")
+eq(R.cases[3].filters[2], "profession", "profession only")
+eq(R.cases[3].best[16], 502, "pvp case main hand")
+`)
+}
