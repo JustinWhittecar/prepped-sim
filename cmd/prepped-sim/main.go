@@ -266,6 +266,24 @@ func main() {
 		}
 	}
 
+	// The Enchants tab's values (owner 2026-12-06): every simmed enchant that fits, filtered or not, against none.
+	// They need the final best set, so a sharded run makes them in its last stage, through the memo like every race.
+	var enchValues map[string][]search.EnchantValue
+	if len(known) > 0 {
+		start := time.Now()
+		enchValues = search.EnchantValues(memo, out.Best, out.Enchants, known)
+		fmt.Printf("enchant values (best set, each against no enchant in its slot; %s):\n", time.Since(start).Round(time.Second))
+		for _, slot := range slices.Sorted(maps.Keys(enchValues)) {
+			for _, v := range enchValues[slot] {
+				tie := ""
+				if v.Tie {
+					tie = " ≈"
+				}
+				fmt.Printf("  %-10s %6d %-36s %+9.4f ± %.4f%s\n", slot, v.ID, enchName[fmt.Sprint(slot, v.ID)], v.Gain, v.PairedErr, tie)
+			}
+		}
+	}
+
 	if *planOut != "" {
 		writePlan(*planOut, search.Plan{}) // nothing pending: the run is done
 	}
@@ -288,7 +306,7 @@ func main() {
 	run := emit.Run{
 		Spec: specKey, Tier: "preraid", Encounter: "single",
 		Provenance: emit.Provenance{Upstream: prov.UpstreamTag, Date: now, Seed: *seed, TierName: "Pre-raid", EncounterName: "single target"},
-		Outcome:    out, Reference: refCombos, Cases: cases, Estimated: estimated,
+		Outcome:    out, Reference: refCombos, Cases: cases, Estimated: estimated, EnchantValues: enchValues,
 	}
 	for _, v := range values {
 		run.Consumables = append(run.Consumables, emit.Consumable{ID: v.ID, DPS: v.Value})

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/JustinWhittecar/prepped-sim/emit"
@@ -54,11 +55,32 @@ func shardWorld() ([]search.Candidate, search.Racer) {
 	bonus := func(s search.Set) float64 {
 		return together(10, 102, 202)(s) + together(9, 302, 402)(s) + together(8, 502, 602)(s)
 	}
-	return cands, batchRacer{fakeRacer{value: value, pairedErr: 1, bonus: bonus}}
+	fit := func(ids ...int) []int { return ids }
+	return cands, batchEnchantRacer{enchantRacer{
+		fakeRacer: fakeRacer{value: value, pairedErr: 1, bonus: bonus},
+		enchant:   map[int]float64{9001: 3, 9002: 1, 9003: 2},
+		fit:       map[int][]int{9001: fit(101, 102, 103), 9002: fit(101, 102, 103), 9003: fit(501, 502, 503)},
+	}}
+}
+
+// shardEnchants: two head enchants (one a reputation enchant, hidden by no reference filter here) and a chest one.
+func shardEnchants() []search.Enchant {
+	return []search.Enchant{
+		{ID: 9001, Name: "Head A", Slot: "head"}, {ID: 9002, Name: "Head B", Slot: "head", Filters: []string{"reputation"}},
+		{ID: 9003, Name: "Chest A", Slot: "chest"},
+	}
+}
+
+// batchEnchantRacer: batchRacer's batch-dependent gear races, with enchantRacer's enchants (step 4 and the values).
+type batchEnchantRacer struct{ enchantRacer }
+
+func (b batchEnchantRacer) Race(baseline search.Set, challengers []search.Set) []search.Result {
+	return batchRacer{b.fakeRacer}.Race(baseline, challengers)
 }
 
 func shardOpts() search.Options {
-	return search.Options{K: 3, Rows: 3, Exclude: map[string]bool{"pvp": true}, Exhaustive: true, ExhaustiveChunk: 8}
+	return search.Options{K: 3, Rows: 3, Exclude: map[string]bool{"pvp": true}, Exhaustive: true, ExhaustiveChunk: 8,
+		Enchants: shardEnchants()}
 }
 
 // viaJSON: what a shard job uploads and the next job reads back.
@@ -126,8 +148,18 @@ func TestShardedRunEqualsTheUnshardedRun(t *testing.T) {
 			if p := o.Checks.Pending(); len(p) != 0 {
 				t.Fatalf("final job left %d checks pending", len(p))
 			}
-			// What ships: the same SimRankings.lua, byte for byte.
-			if a, b := emitted(t, got, gotAllow), emitted(t, want, wantAllow); string(a) != string(b) {
+			// What ships: the same SimRankings.lua, byte for byte, enchant values included (the last stage makes them).
+			er := r.(search.EnchantRacer)
+			gotValues := search.EnchantValues(er, got.Best, got.Enchants, shardEnchants())
+			wantValues := search.EnchantValues(er, want.Best, want.Enchants, shardEnchants())
+			if len(wantValues) == 0 || len(want.Enchants) == 0 {
+				t.Fatalf("no enchants worn (%v) or valued (%v): the test can't compare them", want.Enchants, wantValues)
+			}
+			a, b := emitted(t, got, gotAllow, gotValues), emitted(t, want, wantAllow, wantValues)
+			if !strings.Contains(string(b), "9002") {
+				t.Fatalf("the reputation enchant 9002 isn't in the enchants section:\n%s", b)
+			}
+			if string(a) != string(b) {
 				t.Fatalf("SimRankings.lua differs:\n%s\nwant:\n%s", a, b)
 			}
 		})
@@ -183,9 +215,9 @@ func TestExhaustiveSlotsCapsTheCombinations(t *testing.T) {
 	// Test-only: only the first 2 slots (by name: back, chest) get a runner-up, so 2^2 - 1 = 3 combinations.
 	cands, r := shardWorld()
 	var calls []int
-	racer := countingRacer{r.(batchRacer).fakeRacer, &calls}
+	racer := countingRacer{r.(batchEnchantRacer).fakeRacer, &calls}
 	o := shardOpts()
-	o.ExhaustiveSlots, o.Rows = 2, 0
+	o.ExhaustiveSlots, o.Rows, o.Enchants = 2, 0, nil
 	o.Checks = search.NewStore(nil)
 	search.Run(racer, cands, o)
 	plan := search.Plan{Checks: o.Checks.Pending()}
@@ -202,9 +234,9 @@ func TestExhaustiveSlotsCapsTheCombinations(t *testing.T) {
 }
 
 // emitted: SimRankings.lua for a reference outcome and its allowing cases, as the command assembles it.
-func emitted(t *testing.T, out search.Outcome, allow []search.AllowCase) []byte {
+func emitted(t *testing.T, out search.Outcome, allow []search.AllowCase, values map[string][]search.EnchantValue) []byte {
 	t.Helper()
-	run := emit.Run{Spec: "FERAL_CAT", Tier: "preraid", Encounter: "single", Outcome: out,
+	run := emit.Run{Spec: "FERAL_CAT", Tier: "preraid", Encounter: "single", Outcome: out, EnchantValues: values,
 		Provenance: emit.Provenance{Upstream: "v1.0.25", Seed: 1, TierName: "Pre-raid", EncounterName: "single target"}}
 	for _, c := range allow {
 		run.Cases = append(run.Cases, emit.Case{Filters: [][]string{c.Filters}, Best: c.Outcome.Best})
