@@ -154,3 +154,28 @@ func TestItemsMissingUpstreamAreListedAsEstimated(t *testing.T) {
 		t.Errorf("want %q in\n%s", want, md)
 	}
 }
+
+func TestTheReportStampsBothRunsProvenance(t *testing.T) {
+	old := run(101, []report.Row{{ID: 101, Tie: true}})
+	next := old
+	next.Provenance.UpstreamTag, next.Provenance.RunID = "v1.0.26", "101"
+
+	md, _ := report.Diff([]report.Run{old}, []report.Run{next})
+
+	for _, want := range []string{
+		"| | Old | New |\n|---|---|---|\n",
+		"| Upstream tag | v1.0.25 | v1.0.26 |\n",
+		"| Seed | 20261204 | 20261204 |\n",
+		"| Go version | go1.27.3 | go1.27.3 |\n",
+		"| Runner image | ubuntu-24.04 | ubuntu-24.04 |\n",
+		"| Ledger version | abc123 | abc123 |\n",
+		"| Run ID | 100 | 101 |\n",
+		"| Prepped item data | p1 | p1 |\n",
+		"| Reference profile | r1 | r1 |\n",
+		"| Overrides | o1 | o1 |\n",
+	} {
+		if !strings.Contains(md, want) {
+			t.Errorf("want %q in\n%s", want, md)
+		}
+	}
+}

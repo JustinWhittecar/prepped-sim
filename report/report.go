@@ -50,6 +50,7 @@ func Diff(old, new []Run) (markdown, changelog string) {
 	for _, n := range new {
 		o, _ := find(old, n)
 		fmt.Fprintf(&md, "## %s, %s, %s\n\n", n.Spec, n.Tier, n.Encounter)
+		stamp(&md, o.Provenance, n.Provenance)
 		var lines []string
 		for _, m := range moves(o, n) {
 			noise := ""
@@ -79,6 +80,25 @@ func Diff(old, new []Run) (markdown, changelog string) {
 		}
 	}
 	return md.String(), log.String()
+}
+
+// stamp: both runs' provenance as a table.
+func stamp(md *strings.Builder, o, n Provenance) {
+	md.WriteString("| | Old | New |\n|---|---|---|\n")
+	for _, f := range []struct{ name, was, now string }{
+		{"Upstream tag", o.UpstreamTag, n.UpstreamTag},
+		{"Seed", fmt.Sprint(o.Seed), fmt.Sprint(n.Seed)},
+		{"Go version", o.GoVersion, n.GoVersion},
+		{"Runner image", o.RunnerImage, n.RunnerImage},
+		{"Ledger version", o.LedgerVersion, n.LedgerVersion},
+		{"Run ID", o.RunID, n.RunID},
+		{"Prepped item data", o.ItemData, n.ItemData},
+		{"Reference profile", o.Profile, n.Profile},
+		{"Overrides", o.Overrides, n.Overrides},
+	} {
+		fmt.Fprintf(md, "| %s | %s | %s |\n", f.name, f.was, f.now)
+	}
+	md.WriteString("\n")
 }
 
 // cause: the inputs that differ between two runs, any of which may have moved a pick; "unknown" if none do. The
