@@ -46,8 +46,8 @@ func cat() emit.Run {
 			Upstream: "v1.0.25", Date: time.Date(2026, 12, 6, 21, 30, 0, 0, time.UTC), Seed: 20261204,
 			TierName: "Pre-raid", EncounterName: "single target",
 		},
-		DPS: 612.345,
 		Outcome: search.Outcome{
+			BestDPS: 612.345,
 			Best: search.Set{"head": 101, "finger 1": 301, "finger 2": 302, "trinket 1": 401, "trinket 2": 402,
 				"main hand": 501, "ranged": 601},
 		},
@@ -164,7 +164,7 @@ func TestNestsRunsBySpecTierAndEncounter(t *testing.T) {
 	aoe := cat()
 	aoe.Encounter, aoe.EncounterName = "aoe", "4 targets"
 	bear := cat()
-	bear.Spec, bear.DPS = "FERAL_BEAR", 300
+	bear.Spec, bear.Outcome.BestDPS = "FERAL_BEAR", 300
 	check(t, lua(t, cat(), bear, aoe), "FERAL_CAT.preraid", `
 eq(R.single.encounter, "single target", "single")
 eq(R.aoe.encounter, "4 targets", "aoe")

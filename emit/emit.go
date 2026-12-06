@@ -30,8 +30,7 @@ type Run struct {
 	Tier      string // preraid
 	Encounter string // single, aoe
 	Provenance
-	DPS     float64        // the best set's DPS
-	Outcome search.Outcome // the reference filter case: its best set and each slot's rows
+	Outcome search.Outcome // the reference filter case: its best set, its DPS and each slot's rows
 	// Reference: the filter combinations the reference best set holds for (spec §5 step 6).
 	Reference [][]string
 	// Cases: the other filter cases, in the order given.
@@ -147,7 +146,7 @@ func writeRun(w *bytes.Buffer, r Run) error {
 	fmt.Fprintf(w, "      %s = {\n", r.Encounter)
 	fmt.Fprintf(w, "        upstream = %s, run = %s, seed = %d, tier = %s, encounter = %s,\n",
 		str(r.Upstream), str(r.Date.UTC().Format(time.DateOnly)), r.Seed, str(r.TierName), str(r.EncounterName))
-	fmt.Fprintf(w, "        dps = %s,\n", num(r.DPS))
+	fmt.Fprintf(w, "        dps = %s,\n", num(r.Outcome.BestDPS))
 	cases := append([]Case{{Filters: r.Reference, Best: r.Outcome.Best}}, r.Cases...)
 	w.WriteString("        cases = {\n")
 	for i, c := range cases {
