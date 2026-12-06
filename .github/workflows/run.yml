@@ -88,6 +88,9 @@ jobs:
                   CLASS: ${{ steps.names.outputs.class }}
                   SPECNAME: ${{ steps.names.outputs.specname }}
                   IN: ${{ steps.names.outputs.run }}/inputs
+                  # Prepped's own snapshot of SimGear's data (PreppedBackup_<Class>), as Prepped's CI reads it:
+                  # the runner has no WoW AddOns folder, and SimGear is on CurseForge only.
+                  PREPPED_TEST_DATA: backup
               run: |
                   luajit tools/sim_export.lua "$CLASS" "$SPECNAME" > "$IN/candidates.json"
                   luajit tools/sim_export.lua "$CLASS" "$SPECNAME" consumables > "$IN/consumables.json"
