@@ -61,6 +61,8 @@ type Options struct {
 	Rows    int             // items ranked per slot, best by weights first
 	K       int             // candidates tried per slot: the top K of those given (already filtered), best by weights first
 
+	Start Set // step 1's seed when given (an allowing case starts from the reference best set); nil: weights' picks
+
 	Exhaustive bool // run step 3, the exhaustive check around step 2's result; off is quick mode
 
 	// Enchants: the enchants Prepped's rules allow, for step 4 (the Racer must then be an EnchantRacer too); rows
@@ -107,6 +109,9 @@ func Run(r Racer, cands []Candidate, opts Options) Outcome {
 		if g.seed {
 			best = apply(best, g.moves[0])
 		}
+	}
+	if opts.Start != nil {
+		best = apply(Set{}, move(opts.Start))
 	}
 	best = improve(r, best, groups)
 	var check *Result

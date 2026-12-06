@@ -151,6 +151,51 @@ func improve(r Racer, best Set, groups []group) Set {
 	return best
 }
 
+// AllowCase is a filter case that lets in items the reference leaves out (owner, 2026-12-06): PvP, profession
+// or both allowed.
+type AllowCase struct {
+	Allowed []string // the reference's exclusions lifted (sorted)
+	Filters []string // the filter state it serves: the reference's exclusions still ticked (sorted)
+	Outcome Outcome
+}
+
+// Allowing: for each non-empty choice of the reference's exclusions (fewest first, then by name), a full search
+// (steps 1-5, and 3 if asked) with them lifted, seeded from the reference best set ref. Hiding filters (reputation,
+// darkmoon) combined with an allowing choice are not cases yet.
+func Allowing(r Racer, cands []Candidate, ref Set, opts Options) []AllowCase {
+	var excluded []string
+	for f, on := range opts.Exclude {
+		if on {
+			excluded = append(excluded, f)
+		}
+	}
+	slices.Sort(excluded)
+	var choices [][]string
+	for n := 1; n <= len(excluded); n++ {
+		for _, idx := range combinations(indexes(len(excluded)), n) {
+			var c []string
+			for _, i := range idx {
+				c = append(c, excluded[i])
+			}
+			choices = append(choices, c)
+		}
+	}
+	var out []AllowCase
+	for _, allowed := range choices {
+		o := opts
+		o.Start, o.Exclude = ref, map[string]bool{}
+		var ticked []string
+		for _, f := range excluded {
+			if !slices.Contains(allowed, f) {
+				o.Exclude[f] = true
+				ticked = append(ticked, f)
+			}
+		}
+		out = append(out, AllowCase{Allowed: allowed, Filters: ticked, Outcome: Run(r, cands, o)})
+	}
+	return out
+}
+
 // union: a and b's items, sorted, once each.
 func union(a, b []int) []int {
 	out := slices.Clone(a)

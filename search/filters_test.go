@@ -117,3 +117,52 @@ func TestLosingASetPieceReopensTheOtherPieces(t *testing.T) {
 		t.Fatalf("cases = %+v, want one: head 101 + hands 201", cases)
 	}
 }
+
+func TestAllowingCasesLiftEachChoiceOfTheReferenceExclusions(t *testing.T) {
+	// Reference: head 101 (60), PvP 103 (90) and profession 102 (80) left out. PvP allowed (profession still
+	// ticked): 103. Profession allowed (PvP ticked): 102. Both allowed (nothing ticked): 103.
+	cands := []search.Candidate{
+		{ID: 103, Slot: "head", WeightRank: 1, Filters: []string{"pvp"}},
+		{ID: 102, Slot: "head", WeightRank: 2, Filters: []string{"profession"}},
+		{ID: 101, Slot: "head", WeightRank: 3}, {ID: 201, Slot: "hands", WeightRank: 1},
+	}
+	racer := fakeRacer{value: map[int]float64{101: 60, 102: 80, 103: 90, 201: 30}, pairedErr: 1}
+	opts := search.Options{K: 5, Rows: 15, Exclude: reference}
+	ref := search.Run(racer, cands, opts).Best
+
+	cases := search.Allowing(racer, cands, ref, opts)
+
+	want := []struct {
+		allowed, ticked []string
+		head            int
+	}{{[]string{"profession"}, []string{"pvp"}, 102}, {[]string{"pvp"}, []string{"profession"}, 103}, {[]string{"profession", "pvp"}, nil, 103}}
+	if len(cases) != len(want) {
+		t.Fatalf("cases = %+v, want %d", cases, len(want))
+	}
+	for i, w := range want {
+		c := cases[i]
+		if !slices.Equal(c.Allowed, w.allowed) || !slices.Equal(c.Filters, w.ticked) || c.Outcome.Best["head"] != w.head || c.Outcome.Best["hands"] != 201 {
+			t.Fatalf("case %d = %+v, want allowed %v, ticked %v, head %d", i, c, w.allowed, w.ticked, w.head)
+		}
+	}
+	if rows := cases[1].Outcome.Rows["head"]; len(rows) != 2 || rows[0].ID != 103 || rows[1].ID != 101 {
+		t.Fatalf("pvp case head rows = %+v, want 103 then 101 (102 still needs a profession)", rows)
+	}
+}
+
+func TestAnAllowingCaseStartsFromTheReferenceBestSet(t *testing.T) {
+	// K 1: the PvP case tries only its top by weights, 103 (40), which loses to the reference's 101 (60). Seeded
+	// from the reference it keeps 101; seeded by weights it would be stuck with 103.
+	cands := []search.Candidate{
+		{ID: 103, Slot: "head", WeightRank: 1, Filters: []string{"pvp"}},
+		{ID: 101, Slot: "head", WeightRank: 2},
+	}
+	racer := fakeRacer{value: map[int]float64{101: 60, 103: 40}, pairedErr: 1}
+	opts := search.Options{K: 1, Exclude: map[string]bool{"pvp": true}}
+
+	cases := search.Allowing(racer, cands, search.Set{"head": 101}, opts)
+
+	if len(cases) != 1 || cases[0].Outcome.Best["head"] != 101 {
+		t.Fatalf("cases = %+v, want one keeping head 101", cases)
+	}
+}
