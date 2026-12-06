@@ -102,8 +102,9 @@ For each spec, tier and encounter:
      result and stays fixed between runs that are compared. Tested in `search/shard_test.go` with a fake racer whose results
      depend on the batch.
    - The workflow: `prepare` exports and builds once, runs the search until step 3 needs combinations raced and writes them
-     as a plan; `shards-1` race it; `combine-1` reruns the search from the start (deterministic), reads the shards' results and
-     stops at the allowing cases' checks (§5 step 6, each seeded from the reference's best set); `shards-2` race those; and
+     as a plan; `shards-1` race it; `combine-1` reruns the search from the start, replaying every race an earlier stage made from
+     its memo file instead of racing it again (`engine.Memo`; the engine is deterministic at the seed, and the memo's key holds
+     the seed, precision and consumable plan), reads the shards' results and stops at the allowing cases' checks (§5 step 6, each seeded from the reference's best set); `shards-2` race those; and
      `combine-2` finishes. A run with nothing to race (quick mode) finishes in `prepare`. A chunk missing from a shard's
      results fails the run.
    - Test-only inputs keep a trial run short: `exhaustive_slots` (only the first n slots get a runner-up: 2^n − 1

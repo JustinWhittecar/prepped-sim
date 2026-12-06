@@ -64,6 +64,8 @@ func main() {
 	shards := flag.Int("shards", 1, "shard job: how many shards share the plan")
 	partialOut := flag.String("partial-out", "", "shard job: write this shard's results here")
 	chunk := flag.Int("exhaustive-chunk", search.ChunkSize, "combinations per chunk race in step 3 (every job of a run must agree)")
+	memoIn := flag.String("memo-in", "", "sharded: a directory of memo files (*.memo) earlier stages wrote: their races are replayed, not raced")
+	memoOut := flag.String("memo-out", "", "sharded: write every race's answer here, for the next stage")
 	slotsCap := flag.Int("exhaustive-slots", 0, "TEST ONLY: give only the first n slots a runner-up in step 3 (2^n - 1 combinations); 0: all")
 	flag.Parse()
 
@@ -143,6 +145,20 @@ func main() {
 		return
 	}
 	fmt.Printf("candidates: %s (%d); spec: %s; seed %d; precision %.2f%%; K %d; exhaustive %v (chunk %d, slots cap %d)\n", *candPath, len(cands), *spec, *seed, *precision, *k, *exhaustive, *chunk, *slotsCap)
+	// Every race goes through the memo: a stage replays what earlier stages raced (the engine is deterministic).
+	memo := engine.NewMemo(racer)
+	if *memoIn != "" {
+		files, err := filepath.Glob(filepath.Join(*memoIn, "*.memo"))
+		must(err)
+		must(memo.Load(files...))
+		fmt.Printf("memo: %d answers from %d files in %s\n", memo.Len(), len(files), *memoIn)
+	}
+	saveMemo := func() {
+		if *memoOut != "" {
+			must(memo.Save(*memoOut))
+			fmt.Printf("memo: %d answers (%d replayed this stage) -> %s\n", memo.Len(), memo.Hits.Load(), *memoOut)
+		}
+	}
 	var store *search.Store
 	if *planOut != "" || *partials != "" {
 		store = search.NewStore(readShards(*partials))
@@ -157,6 +173,7 @@ func main() {
 			must(fmt.Errorf("step 3 has %d checks no shard raced (from -partials %q) and no -plan-out", len(pending), *partials))
 		}
 		writePlan(*planOut, search.Plan{Checks: pending})
+		saveMemo()
 		return true
 	}
 
@@ -165,7 +182,7 @@ func main() {
 	exclude := map[string]bool{"pvp": true, "profession": true}
 	opts := search.Options{K: *k, Rows: *rows, Exclude: exclude, Exhaustive: *exhaustive, Enchants: known,
 		Checks: store, ExhaustiveChunk: *chunk, ExhaustiveSlots: *slotsCap}
-	out := search.Run(racer, cands, opts)
+	out := search.Run(memo, cands, opts)
 	if store != nil && stop() {
 		return
 	}
@@ -190,7 +207,7 @@ func main() {
 
 	// Success criterion 1 (spec §13): the sim's best set against the weights' own picks (K 1: no racing).
 	seedSet := search.Run(noRace{}, cands, search.Options{K: 1, Exclude: exclude}).Best
-	vs := racer.Race(seedSet, []search.Set{out.Best})[0]
+	vs := memo.Race(seedSet, []search.Set{out.Best})[0]
 	fmt.Printf("best set vs weights' set (unenchanted): %+.4f DPS ± %.4f paired SE (tie group: <= %.4f)\n", vs.Delta, vs.PairedErr, max(search.TieSE*vs.PairedErr, search.MinWin))
 	for _, p := range pos {
 		if ids := out.Best[p]; seedSet[p] != ids {
@@ -218,14 +235,14 @@ func main() {
 	// Step 6: the hiding filters' cases, then the allowing ones (owner 2026-12-06). The allowing ones run first:
 	// their step 3 may need shards.
 	start = time.Now()
-	allowing := search.Allowing(racer, cands, out.Best, opts)
+	allowing := search.Allowing(memo, cands, out.Best, opts)
 	if store != nil && stop() {
 		return
 	}
 	caseOpts := search.Options{K: *k, Exclude: exclude}
 	refCombos := search.ReferenceCombinations(cands, out.Best, caseOpts)
 	var cases []emit.Case
-	for _, c := range search.Cases(racer, cands, out.Best, caseOpts) {
+	for _, c := range search.Cases(memo, cands, out.Best, caseOpts) {
 		fmt.Printf("filter case %v (hides %v): %d positions differ\n", c.Filters, c.Removed, differ(out.Best, c.Best))
 		cases = append(cases, emit.Case{Filters: c.Combinations, Best: c.Best})
 	}
@@ -242,7 +259,7 @@ func main() {
 			plan = append(plan, c.ID)
 		}
 		start := time.Now()
-		values = search.ConsumableValues(racer, out.Best, out.Enchants, plan)
+		values = search.ConsumableValues(memo, out.Best, out.Enchants, plan)
 		fmt.Printf("consumable values (best set, full plan %.4f DPS; each a paired race without it, %s):\n", racer.BaselineDPS, time.Since(start).Round(time.Second))
 		for i, v := range values {
 			fmt.Printf("  %6d %-28s %-7s %+9.4f ± %.4f\n", v.ID, cons[i].Name, cons[i].Family, v.Value, v.PairedErr)
@@ -252,6 +269,7 @@ func main() {
 	if *planOut != "" {
 		writePlan(*planOut, search.Plan{}) // nothing pending: the run is done
 	}
+	saveMemo()
 	if *outDir == "" {
 		return
 	}

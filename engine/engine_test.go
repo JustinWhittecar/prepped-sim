@@ -55,3 +55,48 @@ func same(a, b search.Set) bool {
 	}
 	return true
 }
+
+// A memo saved by one job answers the same requests in the next without racing, with the same results.
+func TestMemoReplaysWithoutRacing(t *testing.T) {
+	player, err := profile.SpecPlayer("Druid FERAL_CAT", filepath.Join("..", "..", "src", "forever"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	base := search.Set{"main hand": 18420}
+	challengers := []search.Set{{"main hand": 18420, "finger 2": 13098}, {"main hand": 18420, "head": 226792}}
+	first := engine.NewMemo(&engine.Racer{Player: player, Seed: 7, Precision: 1})
+	want := first.Race(base, challengers)
+	wantDPS := first.DPS(base, nil)
+	path := filepath.Join(t.TempDir(), "m.memo")
+	if err := first.Save(path); err != nil {
+		t.Fatal(err)
+	}
+
+	next := engine.NewMemo(&engine.Racer{Player: player, Seed: 7, Precision: 1})
+	if err := next.Load(path); err != nil {
+		t.Fatal(err)
+	}
+	got := next.Race(base, challengers)
+	gotDPS := next.DPS(base, nil)
+
+	if n := next.Sims.Load(); n != 0 || next.Hits.Load() != 2 {
+		t.Fatalf("replay raced %d times, %d hits; want 0 races, 2 hits", n, next.Hits.Load())
+	}
+	if gotDPS != wantDPS || len(got) != len(want) {
+		t.Fatalf("replay DPS %v, %d rows; want %v, %d", gotDPS, len(got), wantDPS, len(want))
+	}
+	for i := range want {
+		if got[i].Delta != want[i].Delta || got[i].PairedErr != want[i].PairedErr || !same(got[i].Set, want[i].Set) {
+			t.Fatalf("row %d: replay %+v, raced %+v", i, got[i], want[i])
+		}
+	}
+	// Another seed is another question: the memo must not answer it.
+	other := engine.NewMemo(&engine.Racer{Player: player, Seed: 8, Precision: 1})
+	if err := other.Load(path); err != nil {
+		t.Fatal(err)
+	}
+	other.Race(base, challengers)
+	if other.Hits.Load() != 0 {
+		t.Fatal("a memo at seed 7 answered a race at seed 8")
+	}
+}

@@ -45,8 +45,9 @@ env:
 # Sharded (spec §2, §5 step 3): the exhaustive check is too big for one job (GitHub's 6 h limit), so it races in
 # chunks of a fixed size, spread over a matrix of shard jobs. prepare exports and builds once and runs the search until
 # step 3 needs combinations raced (the reference's check), and hands their plan on; shards-1 race it; combine-1 reruns
-# the search from the start (the engine is deterministic at the fixed seed), reads their results, finishes the
-# reference and stops again at the allowing cases' checks (step 6); shards-2 race those; combine-2 finishes the run.
+# the search from the start, replaying every race prepare made from its memo file (the engine is deterministic at the
+# fixed seed), reads the shards' results, finishes the reference and stops again at the allowing cases' checks
+# (step 6); shards-2 race those; combine-2 finishes the run, replaying both earlier stages' races.
 # A stage with nothing left to race finishes the run itself (quick mode: prepare alone), and the later jobs skip. The
 # chunks, not the shard count, decide which challengers race together, so any shard count gives the same outputs.
 jobs:
@@ -249,9 +250,10 @@ jobs:
               name: Sort the hand-offs
               run: |
                   run="$RUNNER_TEMP/run"
-                  mkdir -p "$run/parts" "$run/stages"
+                  mkdir -p "$run/parts" "$run/stages" "$run/memo"
                   shopt -s nullglob
                   mv "$RUNNER_TEMP"/handoff-in/shard-*.json "$run/parts/"
+                  mv "$RUNNER_TEMP"/handoff-in/*.memo "$run/memo/"
                   mv "$RUNNER_TEMP"/handoff-in/*.txt "$RUNNER_TEMP"/handoff-in/*.timing "$run/stages/"
                   ls -l "$run/parts" "$run/stages"
             - name: Search (round 2)

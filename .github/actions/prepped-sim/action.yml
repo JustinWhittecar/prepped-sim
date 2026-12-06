@@ -2,7 +2,7 @@ name: prepped-sim stage
 description: >-
   One stage of a sharded run (spec §2, §5 step 3). Runs the prepped-sim binary the prepare job built, on the inputs it
   exported, both under $RUNNER_TEMP/run (bin/, inputs/). A stage (mode stage) reads every shard file under
-  $RUNNER_TEMP/run/parts, runs the search until step 3 needs combinations raced, and writes them to a plan for the
+  $RUNNER_TEMP/run/parts and memo file under $RUNNER_TEMP/run/memo, runs the search until step 3 needs combinations raced, and writes them to a plan for the
   next round of shards; with nothing left to race it finishes the run and uploads it. A shard (mode shard) races its
   share of a plan. Expects prepped-sim checked out at prepped-sim/ and the upstream engine at src/forever/.
 inputs:
@@ -83,7 +83,9 @@ runs:
                   args+=(-plan "$RUN/plan.json" -shard "$SHARD" -shards "$SHARDS" -partial-out "$RUNNER_TEMP/handoff/$NAME.json")
               else
                   if compgen -G "$RUN/parts/*.json" > /dev/null; then args+=(-partials "$RUN/parts"); fi
-                  args+=(-plan-out "$RUNNER_TEMP/handoff/$NAME.plan" -out "$RUN/out")
+                  # Earlier stages' races, replayed instead of raced again.
+                  if compgen -G "$RUN/memo/*.memo" > /dev/null; then args+=(-memo-in "$RUN/memo"); fi
+                  args+=(-plan-out "$RUNNER_TEMP/handoff/$NAME.plan" -memo-out "$RUNNER_TEMP/handoff/$NAME.memo" -out "$RUN/out")
               fi
               log="$RUN/stages/$NAME.txt"
               echo "prepped-sim ${args[*]}"
@@ -160,6 +162,7 @@ runs:
                   ${{ runner.temp }}/run
                   !${{ runner.temp }}/run/bin
                   !${{ runner.temp }}/run/parts
+                  !${{ runner.temp }}/run/memo
                   !${{ runner.temp }}/run/plan.json
               if-no-files-found: error
               retention-days: 30
