@@ -3,6 +3,8 @@
 //	prepped-sim -candidates feral_cat.json -consumables feral_cat_consumables.json -enchants feral_cat_enchants.json \
 //		-upstream ../src/forever -out out -previous last/run.json
 //
+// Its last line is "total: <n> sims in <duration>", every bulk and lane run the whole run made.
+//
 // Milestone 1 tracer: feral cat only; the player (race, talents, rotation) comes from the spec map, the consumables
 // from Prepped's plan.
 package main
@@ -49,6 +51,17 @@ func main() {
 	previous := flag.String("previous", "", "the previous run's run.json, for the change report; none: first run")
 	flag.Parse()
 
+	begin := time.Now()
+	var racer *engine.Racer
+	// The last line, which the Run workflow reads for throughput: every bulk and lane run (gear search, enchant
+	// pass, cases, consumable values) and the wall time.
+	defer func() {
+		sims := int64(0)
+		if racer != nil {
+			sims = racer.Sims.Load()
+		}
+		fmt.Printf("total: %d sims in %s\n", sims, time.Since(begin).Round(time.Second))
+	}()
 	log.SetOutput(io.Discard) // upstream logs every race
 	gate()
 	candBytes, err := os.ReadFile(*candPath)
@@ -108,7 +121,7 @@ func main() {
 			enchName[fmt.Sprint(e.Slot, e.ID)] = e.Name
 		}
 	}
-	racer := &engine.Racer{Player: player, Consumables: cons, Seed: *seed, Precision: *precision}
+	racer = &engine.Racer{Player: player, Consumables: cons, Seed: *seed, Precision: *precision}
 	fmt.Printf("candidates: %s (%d); spec: %s; seed %d; precision %.2f%%; K %d; exhaustive %v\n", *candPath, len(cands), *spec, *seed, *precision, *k, *exhaustive)
 
 	start := time.Now()
