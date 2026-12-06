@@ -47,6 +47,8 @@ type Row struct {
 type Outcome struct {
 	Best Set
 	Rows map[string][]Row
+
+	Check *Result // step 3's best combination raced against step 2's set, kept or not; nil in quick mode
 }
 
 type Options struct {
@@ -103,10 +105,11 @@ func Run(r Racer, cands []Candidate, opts Options) Outcome {
 			}
 		}
 	}
+	var check *Result
 	if opts.Exhaustive {
-		best = exhaustive(r, best, groups)
+		best, check = exhaustive(r, best, groups)
 	}
-	return Outcome{Best: best, Rows: rows(r, best, ranked(cands), opts.Rows)}
+	return Outcome{Best: best, Rows: rows(r, best, ranked(cands), opts.Rows), Check: check}
 }
 
 // ranked: each export slot's candidates, best by weights first.

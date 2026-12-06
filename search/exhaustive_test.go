@@ -105,3 +105,23 @@ func TestExhaustiveCountsRingsTrinketsAndWeaponsAsOneSlotEach(t *testing.T) {
 		t.Fatalf("race calls had %v challengers, want one of 15 and none bigger", calls)
 	}
 }
+
+func TestExhaustiveReportsItsBestCombinationAgainstQuickMode(t *testing.T) {
+	// The milestone-1 question: by how much does step 3 beat quick mode? Here 102 + 202 = 82 against 80: +2, a
+	// tie, so the set stays but the check still reports the gap. Quick mode runs no check.
+	cands := []search.Candidate{
+		{ID: 101, Slot: "head", WeightRank: 1}, {ID: 102, Slot: "head", WeightRank: 2},
+		{ID: 201, Slot: "hands", WeightRank: 1}, {ID: 202, Slot: "hands", WeightRank: 2},
+	}
+	racer := fakeRacer{value: map[int]float64{101: 50, 102: 48, 201: 30, 202: 28}, pairedErr: 1, bonus: together(6, 102, 202)}
+
+	full := search.Run(racer, cands, search.Options{K: 5, Exhaustive: true})
+	quick := search.Run(racer, cands, search.Options{K: 5})
+
+	if c := full.Check; c == nil || c.Delta != 2 || c.PairedErr != 1 || c.Set["head"] != 102 || c.Set["hands"] != 202 {
+		t.Fatalf("check = %+v, want 102 + 202 at +2 ± 1", c)
+	}
+	if quick.Check != nil {
+		t.Fatalf("quick mode check = %+v, want none", quick.Check)
+	}
+}

@@ -2,9 +2,10 @@ package search
 
 // exhaustive (step 3): race every combination of the top 2 per slot around the step-2 set, rings, trinkets and
 // the weapon setup counting as one slot each, and keep the best combination if it wins outside the tie group.
+// It also returns that best combination's race against the step-2 set (nil if no slot has a runner-up).
 // A slot's top 2 are what it wears and its runner-up in place: the move that does best raced against the set.
-func exhaustive(r Racer, best Set, groups []group) Set {
-	var slots []group
+func exhaustive(r Racer, best Set, groups []group) (Set, *Result) {
+	n := 0 // slots
 	var challengers []Set
 	var owner []int // owner[i]: the slot challenger i is for
 	for _, g := range groups {
@@ -14,16 +15,16 @@ func exhaustive(r Racer, best Set, groups []group) Set {
 		for _, m := range g.moves {
 			if next := apply(best, m); !same(next, best) {
 				challengers = append(challengers, next)
-				owner = append(owner, len(slots))
+				owner = append(owner, n)
 			}
 		}
-		slots = append(slots, g)
+		n++
 	}
-	second := make([]move, len(slots))
-	top := make([]float64, len(slots))
+	second := make([]move, n)
+	gain := make([]float64, n)
 	for i, res := range r.Race(best, challengers) {
-		if s := owner[i]; second[s] == nil || res.Delta > top[s] {
-			second[s], top[s] = diff(best, res.Set), res.Delta
+		if s := owner[i]; second[s] == nil || res.Delta > gain[s] {
+			second[s], gain[s] = diff(best, res.Set), res.Delta
 		}
 	}
 
@@ -36,10 +37,17 @@ func exhaustive(r Racer, best Set, groups []group) Set {
 			combos = append(combos, apply(c, m))
 		}
 	}
-	if win, ok := winner(r.Race(best, combos[1:])); ok {
-		return win
+	results := r.Race(best, combos[1:])
+	var top *Result
+	for i := range results {
+		if top == nil || results[i].Delta > top.Delta {
+			top = &results[i]
+		}
 	}
-	return best
+	if win, ok := winner(results); ok {
+		return win, top
+	}
+	return best, top
 }
 
 // diff: the move that turns a into b.
