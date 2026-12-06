@@ -154,6 +154,9 @@ Inferring the tier from attunements and progress is an open item (§12).
   Rake ticks, Rip ticks, Ferocious Bite) within **±3%** of the logs, and each crit rate within **±1 percentage point**. It
   compares damage and crit rate only, never the logged attack power: the log's AP carries a weapon term that isn't real (§8,
   weapon DPS fact).
+  **Crit rule revised by the owner 2026-12-06, after the first run showed every crit gap under 2 standard errors:** a crit
+  rate passes when the sim is within ±1 percentage point **or** within 2 standard errors of the logged rate (1 point needs
+  about 9,000 hits per ability; the logs had 16–387). The damage tolerance is unchanged.
 - **MythicSim cross-check (advisory):** for each spec, the best set and top alternatives in each slot are also run through
   [mythicsim-forever-engine](https://github.com/sage3648/mythicsim-forever-engine) (MIT). Rank flips or gaps over 2%
   are listed in the change report as "investigate". They never block a run. The two engines share lineage, so agreement between them is weak
