@@ -63,11 +63,13 @@ func main() {
 	must(err)
 	var cands []search.Candidate
 	var estimated []int
+	estimatedRanks := map[int]int{}
 	for _, c := range all {
 		if _, ok := up[c.ID]; ok {
 			cands = append(cands, c)
 		} else {
 			estimated = append(estimated, c.ID)
+			estimatedRanks[c.ID] = c.WeightRank
 		}
 	}
 	fmt.Printf("upstream: %s (%d items); %d of %d candidates estimated (not in it)\n", dbPath, len(up), len(estimated), len(all))
@@ -218,7 +220,8 @@ func main() {
 	must(os.WriteFile(filepath.Join(*outDir, "data", "SimRankings.lua"), lua, 0o644))
 
 	next := report.Run{Spec: specKey, Tier: "preraid", Encounter: "single", Provenance: prov, Best: out.Best,
-		BestDPS: out.BestDPS, Rows: map[string][]report.Row{}, Names: name, Estimated: estimated}
+		BestDPS: out.BestDPS, Rows: map[string][]report.Row{}, Names: name, Estimated: estimated,
+		WeightRanks: estimatedRanks}
 	for slot, rs := range out.Rows {
 		for _, r := range rs {
 			next.Rows[slot] = append(next.Rows[slot], report.Row{ID: r.ID, Delta: r.Delta, PairedErr: r.PairedErr, Tie: r.Tie})

@@ -35,7 +35,7 @@ type Row struct {
 
 // Run is one spec, tier and encounter's result. From search: Best = Outcome.Best, Rows = Outcome.Rows (each
 // search.Row copied), Names = each search.Candidate's ID -> Name. BestDPS is the best set's absolute DPS,
-// Estimated the IDs of candidates missing upstream.
+// Estimated the IDs of candidates missing upstream, WeightRanks their search.Candidate.WeightRank.
 type Run struct {
 	Spec, Tier, Encounter string
 	Provenance            Provenance
@@ -44,7 +44,12 @@ type Run struct {
 	Rows                  map[string][]Row // export slot -> ranking
 	Names                 map[int]string
 	Estimated             []int
+	WeightRanks           map[int]int // estimated item -> its rank by weights in its slot (1 = best)
 }
+
+// Shown: the rows a player sees per slot, the top by weights (spec §10). Estimated items ranked below it are only
+// counted in the report; one with no rank is listed.
+const Shown = 15
 
 // Diff: the change report from old to new, and the player changelog: a line per run whose picks moved, naming the
 // spec, and its tier and encounter too when the spec has more than one run ("" when no pick moved).
@@ -103,14 +108,22 @@ func section(md *strings.Builder, old []Run, n Run) (changelog []string) {
 	}
 	if len(n.Estimated) > 0 {
 		var items []string
+		lower := 0
 		for _, id := range n.Estimated {
-			if name, ok := n.Names[id]; ok {
+			switch name, ok := n.Names[id]; {
+			case n.WeightRanks[id] > Shown:
+				lower++
+			case ok:
 				items = append(items, fmt.Sprintf("%s (%d)", name, id))
-			} else {
+			default:
 				items = append(items, n.name(id))
 			}
 		}
-		fmt.Fprintf(md, "\nEstimated (missing upstream): %s\n", strings.Join(items, ", "))
+		list := strings.Join(items, ", ")
+		if lower > 0 {
+			list = strings.TrimPrefix(fmt.Sprintf("%s; +%d more lower-ranked items", list, lower), "; ")
+		}
+		fmt.Fprintf(md, "\nEstimated (missing upstream): %s\n", list)
 	}
 	md.WriteString("\n")
 	return changelog

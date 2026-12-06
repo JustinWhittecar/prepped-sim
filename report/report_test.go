@@ -158,6 +158,20 @@ func TestItemsMissingUpstreamAreListedAsEstimated(t *testing.T) {
 	}
 }
 
+func TestOnlyEstimatedItemsAPlayerCouldBeShownAreListed(t *testing.T) {
+	// A slot shows its top 15 by weights: ranks 3 and 15 are listed, ranks 16 and 40 only counted.
+	r := run(101, []report.Row{{ID: 101, Tie: true}})
+	r.Estimated = []int{301, 302, 303, 304}
+	r.WeightRanks = map[int]int{301: 3, 302: 16, 303: 15, 304: 40}
+	r.Names[301], r.Names[303] = "Cowl", "Mask"
+
+	md, _ := report.Diff([]report.Run{r}, []report.Run{r})
+
+	if want := "Estimated (missing upstream): Cowl (301), Mask (303); +2 more lower-ranked items\n"; !strings.Contains(md, want) {
+		t.Errorf("want %q in\n%s", want, md)
+	}
+}
+
 func TestTheReportStampsBothRunsProvenance(t *testing.T) {
 	old := run(101, []report.Row{{ID: 101, Tie: true}})
 	next := old
