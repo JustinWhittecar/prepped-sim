@@ -142,3 +142,15 @@ func TestTheCauseIsWhicheverInputsDiffer(t *testing.T) {
 		})
 	}
 }
+
+func TestItemsMissingUpstreamAreListedAsEstimated(t *testing.T) {
+	r := run(101, []report.Row{{ID: 101, Tie: true}})
+	r.Estimated = []int{226815, 226816}
+	r.Names[226815] = "Feralheart Cowl"
+
+	md, _ := report.Diff([]report.Run{r}, []report.Run{r})
+
+	if want := "Estimated (missing upstream): Feralheart Cowl (226815), item 226816\n"; !strings.Contains(md, want) {
+		t.Errorf("want %q in\n%s", want, md)
+	}
+}

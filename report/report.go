@@ -63,6 +63,17 @@ func Diff(old, new []Run) (markdown, changelog string) {
 			}
 			lines = append(lines, fmt.Sprintf("%s replaces %s (+%.1f%%)", n.names(m.to), o.names(m.from), m.percent))
 		}
+		if len(n.Estimated) > 0 {
+			var items []string
+			for _, id := range n.Estimated {
+				if name, ok := n.Names[id]; ok {
+					items = append(items, fmt.Sprintf("%s (%d)", name, id))
+				} else {
+					items = append(items, n.name(id))
+				}
+			}
+			fmt.Fprintf(&md, "\nEstimated (missing upstream): %s\n", strings.Join(items, ", "))
+		}
 		if len(lines) > 0 {
 			fmt.Fprintf(&log, "%s: %s", n.Spec, strings.Join(lines, "; "))
 		}
