@@ -1,0 +1,177 @@
+name: Run
+# Spec §2 and §5: one spec's search on a GitHub runner, from Prepped's exports, at an upstream tag.
+on:
+    workflow_dispatch:
+        inputs:
+            upstream_tag:
+                description: Upstream wowsims/forever tag (empty = the pinned one in UPSTREAM_TAG)
+                type: string
+                default: ''
+            spec:
+                description: Prepped spec, a key of profile/specmap.json
+                type: string
+                default: Druid FERAL_CAT
+            exhaustive:
+                description: Run the exhaustive check around the result (§5 step 3)
+                type: boolean
+                default: false
+            k:
+                description: Candidates tried per slot
+                type: number
+                default: 2
+            prepped_ref:
+                description: Branch, tag or commit of JustinWhittecar/prepped to export from
+                type: string
+                default: prepped-sim-export
+permissions:
+    contents: read
+concurrency:
+    group: run-${{ inputs.spec }}
+    cancel-in-progress: false
+env:
+    GOTOOLCHAIN: local
+jobs:
+    # TODO(spec §2, after milestone 1): split the search into jobs that each fix 2–3 slots and return their top 40, then
+    # re-race the combined list in one final job (all jobs share the seed, so their results compare). One job for now.
+    run:
+        runs-on: ubuntu-latest
+        timeout-minutes: 360 # a standard runner's per-job limit
+        steps:
+            - name: Check out prepped-sim
+              uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+              with:
+                  path: prepped-sim
+                  persist-credentials: false
+
+            - name: Upstream engine
+              id: upstream
+              uses: ./prepped-sim/.github/actions/upstream
+              with:
+                  tag: ${{ inputs.upstream_tag }}
+
+            - name: Check out Prepped
+              uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+              with:
+                  repository: JustinWhittecar/prepped
+                  ref: ${{ inputs.prepped_ref }}
+                  path: prepped
+                  persist-credentials: false
+
+            - name: Install luajit
+              run: sudo apt-get update -q && sudo apt-get install -y -q luajit
+
+            # Everything the artifact holds goes under $RUN: inputs/ (Prepped's exports), out/ (prepped-sim -out),
+            # stdout.txt and runner.txt.
+            - name: Name the run
+              id: names
+              env:
+                  SPEC: ${{ inputs.spec }}
+              run: |
+                  read -r class specname extra <<< "$SPEC"
+                  if [ -z "$class" ] || [ -z "$specname" ] || [ -n "$extra" ]; then
+                      echo "::error::spec '$SPEC' is not '<Class> <SPEC>'"
+                      exit 1
+                  fi
+                  slug="$(printf '%s_%s' "$class" "$specname" | tr '[:upper:]' '[:lower:]')"
+                  run="$RUNNER_TEMP/run"
+                  mkdir -p "$run/inputs" "$run/out"
+                  {
+                      echo "class=$class"
+                      echo "specname=$specname"
+                      echo "slug=$slug"
+                      echo "run=$run"
+                  } >> "$GITHUB_OUTPUT"
+
+            - name: Export from Prepped
+              working-directory: prepped
+              env:
+                  CLASS: ${{ steps.names.outputs.class }}
+                  SPECNAME: ${{ steps.names.outputs.specname }}
+                  IN: ${{ steps.names.outputs.run }}/inputs
+              run: |
+                  luajit tools/sim_export.lua "$CLASS" "$SPECNAME" > "$IN/candidates.json"
+                  luajit tools/sim_export.lua "$CLASS" "$SPECNAME" consumables > "$IN/consumables.json"
+                  # An unknown mode falls through to the candidate export, so only ask for enchants where the exporter
+                  # has that mode; without it the run has no enchant pass (§5 step 4).
+                  if grep -q '"enchants"' tools/sim_export.lua; then
+                      luajit tools/sim_export.lua "$CLASS" "$SPECNAME" enchants > "$IN/enchants.json"
+                  else
+                      echo "::warning::Prepped's sim_export.lua at this ref has no enchants mode: no enchant pass"
+                  fi
+                  git rev-parse HEAD > "$IN/prepped-commit.txt"
+
+            - name: Build prepped-sim
+              working-directory: prepped-sim
+              # Without with_db the engine has no item database (panics: "No item with id").
+              run: go build --tags=with_db -o "$RUNNER_TEMP/prepped-sim" ./cmd/prepped-sim
+
+            - name: Runner
+              env:
+                  RUN: ${{ steps.names.outputs.run }}
+                  TAG: ${{ steps.upstream.outputs.tag }}
+              run: |
+                  {
+                      echo "nproc: $(nproc)"
+                      echo "cpu: $(lscpu | sed -n 's/^Model name: *//p')"
+                      echo "image: $ImageOS $ImageVersion"
+                      echo "go: $(go version)"
+                      echo "upstream: $TAG"
+                      echo "prepped-sim: $GITHUB_SHA"
+                      echo "prepped: $(cat "$RUN/inputs/prepped-commit.txt")"
+                  } | tee "$RUN/runner.txt"
+
+            - name: Search
+              working-directory: prepped-sim
+              env:
+                  RUN: ${{ steps.names.outputs.run }}
+                  SPEC: ${{ inputs.spec }}
+                  K: ${{ inputs.k }}
+                  EXHAUSTIVE: ${{ inputs.exhaustive }}
+              run: |
+                  set -o pipefail
+                  args=(-spec "$SPEC" -k "$K" -upstream "$GITHUB_WORKSPACE/src/forever"
+                      -candidates "$RUN/inputs/candidates.json" -consumables "$RUN/inputs/consumables.json"
+                      -out "$RUN/out")
+                  if [ -f "$RUN/inputs/enchants.json" ]; then args+=(-enchants "$RUN/inputs/enchants.json"); fi
+                  if [ "$EXHAUSTIVE" = true ]; then args+=(-exhaustive); fi
+                  echo "prepped-sim ${args[*]}"
+                  start="$(date +%s)"
+                  status=0
+                  "$RUNNER_TEMP/prepped-sim" "${args[@]}" 2>&1 | tee "$RUN/stdout.txt" || status=$?
+                  wall=$(( $(date +%s) - start ))
+                  # The command prints "<n> bulk runs in <duration>" after the gear search.
+                  runs="$(sed -nE 's/^([0-9]+) bulk runs in .*/\1/p' "$RUN/stdout.txt" | tail -1)"
+                  {
+                      echo "wall: ${wall}s"
+                      echo "bulk runs: ${runs:-none printed}"
+                      echo "exit: $status"
+                  } | tee -a "$RUN/runner.txt"
+                  {
+                      echo "### $SPEC on upstream $(sed -n 's/^upstream: //p' "$RUN/runner.txt")"
+                      echo
+                      echo '| | |'
+                      echo '|---|---|'
+                      sed -E 's/^([^:]+): (.*)$/| \1 | \2 |/' "$RUN/runner.txt"
+                  } >> "$GITHUB_STEP_SUMMARY"
+                  [ "$status" -eq 0 ] || exit "$status"
+                  if [ -z "$runs" ]; then
+                      echo "::error::no '<n> bulk runs' line in the output: throughput not measured"
+                      exit 1
+                  fi
+
+            - name: Upload the run
+              if: always() && steps.names.outputs.run != ''
+              uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+              with:
+                  name: prepped-sim-${{ steps.names.outputs.slug }}-${{ github.run_id }}
+                  path: ${{ steps.names.outputs.run }}
+                  if-no-files-found: error
+                  retention-days: 30
+
+            # Later step (spec §2 Handoff): open a PR against Prepped with the regenerated data files and the change
+            # report. GITHUB_TOKEN can't open a PR in another repo, so it needs a fine-grained PAT (or GitHub App token)
+            # scoped to JustinWhittecar/prepped contents + pull requests, stored as the secret PREPPED_TOKEN.
+            # - name: Open a PR against Prepped
+            #   env:
+            #       GH_TOKEN: ${{ secrets.PREPPED_TOKEN }}
+            #   run: ...

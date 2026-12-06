@@ -1,0 +1,58 @@
+name: Test
+on:
+    push:
+    pull_request:
+permissions:
+    contents: read
+concurrency:
+    group: test-${{ github.ref }}
+    cancel-in-progress: true
+env:
+    # Use the Go the upstream action installed, never a downloaded one.
+    GOTOOLCHAIN: local
+jobs:
+    test:
+        runs-on: ubuntu-latest
+        timeout-minutes: 30
+        steps:
+            # prepped-sim/ and src/forever/ side by side, so go.mod's replace (../src/forever) and the tests' relative
+            # paths resolve as they do locally.
+            - name: Check out prepped-sim
+              uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+              with:
+                  path: prepped-sim
+                  persist-credentials: false
+
+            - name: Upstream engine at the pinned tag
+              uses: ./prepped-sim/.github/actions/upstream
+
+            - name: UPSTREAM_TAG matches go.mod
+              working-directory: prepped-sim
+              run: |
+                  want="$(tr -d '[:space:]' < UPSTREAM_TAG)"
+                  got="$(go list -m -f '{{.Version}}' github.com/wowsims/forever)"
+                  if [ "$want" != "$got" ]; then
+                      echo "::error::UPSTREAM_TAG is $want but go.mod requires $got"
+                      exit 1
+                  fi
+
+            # The emit tests load the generated Lua in luajit.
+            - name: Install luajit
+              run: sudo apt-get update -q && sudo apt-get install -y -q luajit
+
+            - name: gofmt
+              working-directory: prepped-sim
+              run: |
+                  unformatted="$(gofmt -l .)"
+                  if [ -n "$unformatted" ]; then
+                      echo "::error::not gofmt'd: $unformatted"
+                      exit 1
+                  fi
+
+            - name: go vet
+              working-directory: prepped-sim
+              run: go vet --tags=with_db ./...
+
+            - name: go test
+              working-directory: prepped-sim
+              run: go test --tags=with_db ./...

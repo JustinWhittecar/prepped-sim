@@ -1,0 +1,95 @@
+name: Upstream engine
+description: >-
+  Checks out wowsims/forever at a tag into src/forever, where go.mod's replace (../src/forever) points from the
+  prepped-sim checkout, installs the Go toolchain upstream pins, and generates upstream's Go protos the way its makefile
+  does (sim/core/proto/*.pb.go is gitignored upstream). Expects prepped-sim checked out at prepped-sim/.
+inputs:
+    tag:
+        description: The upstream tag; empty means the pinned one in prepped-sim/UPSTREAM_TAG.
+        required: false
+        default: ''
+outputs:
+    tag:
+        description: The tag checked out.
+        value: ${{ steps.tag.outputs.tag }}
+    go-version:
+        description: The Go version installed (upstream go.mod's toolchain line).
+        value: ${{ steps.go.outputs.version }}
+runs:
+    using: composite
+    steps:
+        - name: Resolve the upstream tag
+          id: tag
+          shell: bash
+          env:
+              TAG: ${{ inputs.tag }}
+          run: |
+              tag="${TAG:-$(tr -d '[:space:]' < prepped-sim/UPSTREAM_TAG)}"
+              if [[ ! $tag =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+                  echo "::error::upstream tag '$tag' is not vX.Y.Z"
+                  exit 1
+              fi
+              echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
+        - name: Check out wowsims/forever
+          uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+          with:
+              repository: wowsims/forever
+              ref: ${{ steps.tag.outputs.tag }}
+              path: src/forever
+              persist-credentials: false
+
+        # Local builds use upstream's toolchain (GOTOOLCHAIN=go1.27.3); prepped-sim's go.mod only says go 1.27.0.
+        - name: Read upstream's Go version
+          id: go
+          shell: bash
+          run: |
+              v="$(sed -n 's/^toolchain go//p' src/forever/go.mod)"
+              [ -n "$v" ] || v="$(sed -n 's/^go //p' src/forever/go.mod)"
+              [ -n "$v" ] || { echo "::error::no Go version in src/forever/go.mod"; exit 1; }
+              echo "version=$v" >> "$GITHUB_OUTPUT"
+
+        - name: Install Go
+          uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+          with:
+              go-version: ${{ steps.go.outputs.version }}
+              cache-dependency-path: prepped-sim/go.sum
+
+        # The generated code depends only on the protos and the two generator versions below.
+        - name: Restore the generated protos
+          id: pb
+          uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+          with:
+              path: src/forever/sim/core/proto/*.pb.go
+              key: upstream-pb-${{ runner.os }}-${{ steps.tag.outputs.tag }}-${{ hashFiles('src/forever/proto/*.proto') }}-protoc36.2-pgg1.36.12
+
+        # As upstream's .github/actions/setup-protoc (v36.2) and run_tests.yml (protoc-gen-go v1.36.12, which is also
+        # the google.golang.org/protobuf version both go.mods require).
+        - name: Install protoc
+          if: steps.pb.outputs.cache-hit != 'true'
+          shell: bash
+          env:
+              PROTOC_VERSION: '36.2'
+          run: |
+              curl -fsSL --retry 5 --retry-all-errors -o "$RUNNER_TEMP/protoc.zip" "https://github.com/protocolbuffers/protobuf/releases/download/v$PROTOC_VERSION/protoc-$PROTOC_VERSION-linux-x86_64.zip"
+              rm -rf "$RUNNER_TEMP/protoc"
+              python3 -m zipfile -e "$RUNNER_TEMP/protoc.zip" "$RUNNER_TEMP/protoc"
+              chmod +x "$RUNNER_TEMP/protoc/bin/protoc"
+              echo "$RUNNER_TEMP/protoc/bin" >> "$GITHUB_PATH"
+
+        - name: Install the protoc Go plugin
+          if: steps.pb.outputs.cache-hit != 'true'
+          shell: bash
+          run: go install google.golang.org/protobuf/cmd/protoc-gen-go@v1.36.12
+
+        - name: Generate the protos
+          if: steps.pb.outputs.cache-hit != 'true'
+          shell: bash
+          run: make -C src/forever sim/core/proto/api.pb.go
+
+        - name: Save the generated protos
+          if: steps.pb.outputs.cache-hit != 'true'
+          uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+          with:
+              path: src/forever/sim/core/proto/*.pb.go
+              key: ${{ steps.pb.outputs.cache-primary-key }}
