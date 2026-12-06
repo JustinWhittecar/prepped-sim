@@ -9,9 +9,12 @@ import (
 // enchantRacer: fakeRacer's items plus enchant values; an enchant fits only the items its fit table lists.
 type enchantRacer struct {
 	fakeRacer
-	enchant map[int]float64
-	fit     map[int][]int // enchant -> the items it goes on
+	enchant  map[int]float64
+	fit      map[int][]int // enchant -> the items it goes on
+	unsimmed map[int]bool  // enchants upstream can't model
 }
+
+func (f enchantRacer) Simmed(enchant int) bool { return !f.unsimmed[enchant] }
 
 func (f enchantRacer) dpsWith(s search.Set, e search.Enchants) float64 {
 	total := f.dps(s)
@@ -149,5 +152,28 @@ func TestAnEnchantWinMustAlsoClearTheDPSFloor(t *testing.T) {
 
 	if got := search.EnchantPass(racer, best, allowed, nil); got["head"] != 1001 {
 		t.Fatalf("head enchant = %d, want the default 1001", got["head"])
+	}
+}
+
+func TestAnEnchantUpstreamCannotModelIsNeverWornOrRaced(t *testing.T) {
+	// 1001 comes first in Prepped's order, so it would seed the head, but upstream can't model it: it would race as
+	// no enchant. The head takes 1002 instead, and no race wears 1001, the pass's or a row's refit.
+	best := search.Set{"head": 101}
+	allowed := []search.Enchant{{ID: 1001, Slot: "head"}, {ID: 1002, Slot: "head"}}
+	var calls []enchantCall
+	racer := recordingRacer{calls: &calls, enchantRacer: enchantRacer{
+		fakeRacer: fakeRacer{value: map[int]float64{101: 50, 102: 40}, pairedErr: 1},
+		enchant:   map[int]float64{1001: 0, 1002: 3},
+		fit:       map[int][]int{1001: {101, 102}, 1002: {101, 102}}, unsimmed: map[int]bool{1001: true}}}
+
+	if got := search.EnchantPass(racer, best, allowed, nil); got["head"] != 1002 || len(got) != 1 {
+		t.Fatalf("enchants = %v, want head 1002", got)
+	}
+	for _, c := range calls {
+		for _, e := range append([]search.Enchants{c.baseline}, c.challengers...) {
+			if e["head"] == 1001 {
+				t.Fatalf("race wears the unmodelled 1001: %v", e)
+			}
+		}
 	}
 }

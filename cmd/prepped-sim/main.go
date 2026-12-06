@@ -266,7 +266,8 @@ func main() {
 		}
 	}
 
-	// The Enchants tab's values (owner 2026-12-06): every simmed enchant that fits, filtered or not, against none.
+	// The Enchants tab's values (owner 2026-12-06): every simmed enchant that fits, filtered or not, against none;
+	// one upstream can't model is listed, unraced, for the report.
 	// They need the final best set, so a sharded run makes them in its last stage, through the memo like every race.
 	var enchValues map[string][]search.EnchantValue
 	if len(known) > 0 {
@@ -275,6 +276,10 @@ func main() {
 		fmt.Printf("enchant values (best set, each against no enchant in its slot; %s):\n", time.Since(start).Round(time.Second))
 		for _, slot := range slices.Sorted(maps.Keys(enchValues)) {
 			for _, v := range enchValues[slot] {
+				if v.NotSimmed {
+					fmt.Printf("  %-10s %6d %-36s not simmed (upstream can't model it)\n", slot, v.ID, enchName[fmt.Sprint(slot, v.ID)])
+					continue
+				}
 				tie := ""
 				if v.Tie {
 					tie = " ≈"
@@ -322,6 +327,19 @@ func main() {
 	for slot, rs := range out.Rows {
 		for _, r := range rs {
 			next.Rows[slot] = append(next.Rows[slot], report.Row{ID: r.ID, Delta: r.Delta, PairedErr: r.PairedErr, Tie: r.Tie})
+		}
+	}
+	if len(enchValues) > 0 {
+		next.Enchants, next.NotSimmed, next.EnchantNames = map[string][]report.Row{}, map[string][]int{}, map[int]string{}
+	}
+	for slot, vs := range enchValues {
+		for _, v := range vs {
+			next.EnchantNames[v.ID] = enchName[fmt.Sprint(slot, v.ID)]
+			if v.NotSimmed {
+				next.NotSimmed[slot] = append(next.NotSimmed[slot], v.ID)
+				continue
+			}
+			next.Enchants[slot] = append(next.Enchants[slot], report.Row{ID: v.ID, Delta: v.Gain, PairedErr: v.PairedErr, Tie: v.Tie})
 		}
 	}
 	var old []report.Run

@@ -202,6 +202,10 @@ For each spec, tier and encounter:
 - which picks moved, and by how much DPS/TMI/HPS
 - the cause of each move: upstream tag, Prepped item data, reference profile, override, or ledger change
 - missing-upstream items that were marked estimated, and (from milestone 2) MythicSim "investigate" flags
+- enchant value changes per slot: a new top enchant (not when the two tops' gains are within the tie rule of each
+  other in both runs; marked "≈" when they are in the new run), enchants new to or gone from the slot, and gains that
+  moved past the tie rule (max(3 x the larger paired SE, 0.05 DPS)); and the enchants not simmed (§10). These are for
+  the report only, not the player changelog. A previous run without enchant values has nothing to compare.
 - the pinned upstream tag, seed, Go version, runner image, ledger version and run ID
 
 The report also produces a **plain-language player changelog entry** for the release notes, for example
@@ -219,9 +223,20 @@ The report also produces a **plain-language player changelog entry** for the rel
   `enchant`), as `tools/sim_export.lua … enchants` gives it, not the scroll's item or the recipe's spell. The gain is the
   DPS the best set gains from it against no enchant in that slot, with the rest of the best set and its enchants
   equipped, at 0.1 precision; `true` marks "≈" (within 3 paired SE or 0.05 DPS of no gain). Nexus Crystal enchants are
-  listed; Prepped's option only hides them. An enchant without a row (upstream lacks it, or it doesn't fit the best
-  set's item, e.g. a two-hand enchant on a one-hander) falls back to weights in Prepped, marked estimated. The table is
-  always present, empty when the run had no enchant export.
+  listed; Prepped's option only hides them. An enchant without a row (upstream lacks it, can't model it, or it doesn't
+  fit the best set's item, e.g. a two-hand enchant on a one-hander) falls back to weights in Prepped, marked estimated.
+  A slot with nothing simmed has no list, so its weights decide. The table is always present, empty when the run had no
+  enchant export.
+- **Not simmed enchants** (owner 2026-12-06): an enchant upstream has in its database but can't model would race as
+  no enchant, a confident "≈ 0" for an effect never applied. The rule is mechanical, no hand list: upstream has the
+  effect ID (`core.GetEnchantByEffectID` non-nil) but no effect code for it (`core.HasEnchantEffect` false) and it
+  carries no stats, weapon damage or pseudo-stats the database applies on its own (`engine.Racer.Simmed`). Such an
+  enchant is never worn or raced (the enchant pass, the rows' refit and the enchant values skip it), gets no row in
+  `enchants` (so Prepped estimates it from weights, as above), and is listed per slot in `report.md` as not simmed.
+  On cat (Prepped's export, 2026-12-06) the rule marks Demonslaying 912, Unholy Weapon 1899, the PTR Grand Crusader 7940 and
+  Grand Inquisitor 7943, Cloak - Stealth 910, Boots - Speed 8737, Gloves - Lotus Claw 8695, Riding Skill 930, and the
+  gathering and fishing gloves (844, 845, 846, 865, 906, 909, 8210). Haste-only enchants (Arcanum of Rapidity 2543,
+  Gloves - Minor Haste 931) carry a pseudo-stat, so they are simmed.
 
 **Display**
 - Store the difference, but **show it as % of the best set's DPS**, which matches the existing "% of BiS" wording. The tooltip adds the raw figure.

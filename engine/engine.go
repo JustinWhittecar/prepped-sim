@@ -125,3 +125,27 @@ func (r *Racer) race(baseline search.Set, baseEnchants search.Enchants, challeng
 	}
 	return out
 }
+
+// Simmed: whether upstream can model the enchant (spec §10): it is in upstream's database and has effect code, or
+// stats, weapon damage or pseudo-stats the database applies on its own. One with none of these (Demonslaying, a
+// profession skill) would race as no enchant at all.
+func (r *Racer) Simmed(enchant int) bool {
+	e := core.GetEnchantByEffectID(int32(enchant))
+	if e == nil {
+		return false
+	}
+	if core.HasEnchantEffect(int32(enchant)) || e.WeaponDamage != 0 {
+		return true
+	}
+	for _, v := range e.Stats {
+		if v != 0 {
+			return true
+		}
+	}
+	for _, v := range e.PseudoStats {
+		if v != 0 {
+			return true
+		}
+	}
+	return false
+}

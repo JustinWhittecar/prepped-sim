@@ -63,3 +63,17 @@ func TestRefusesEnchantValuesItCannotWrite(t *testing.T) {
 		}
 	}
 }
+
+func TestAnEnchantUpstreamCannotModelIsLeftForTheWeights(t *testing.T) {
+	// Not simmed (spec §10): no row, so Prepped's reader estimates it from weights, as for an enchant upstream lacks;
+	// a slot with nothing simmed has no list, and its weights decide as without sim data.
+	r := cat()
+	r.EnchantValues = map[string][]search.EnchantValue{
+		"main hand": {{ID: 1900, Gain: 20, PairedErr: 0.5}, {ID: 912, NotSimmed: true}, {ID: 1899, NotSimmed: true}},
+		"hands":     {{ID: 909, NotSimmed: true}},
+	}
+	check(t, lua(t, r), "FERAL_CAT.preraid.single", `
+eq(#R.enchants[16], 1, "main hand enchants") eq(R.enchants[16][1][1], 1900, "main hand simmed")
+eq(R.enchants[10], nil, "hands: nothing simmed, no list")
+`)
+}

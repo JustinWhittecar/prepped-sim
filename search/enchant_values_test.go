@@ -158,3 +158,38 @@ func TestEnchantValuesLeaveTheWornEnchantsAlone(t *testing.T) {
 		t.Fatalf("worn = %v, want %v unchanged", worn, keep)
 	}
 }
+
+func TestEnchantValuesMarkWhatUpstreamCannotModelWithoutRacingIt(t *testing.T) {
+	// Upstream has 2003 and 2004 but nothing to model them with: racing them would show a confident "≈ 0". They're
+	// listed after the valued ones as not simmed, unraced, in Prepped's order; 2005 (unmodelled, doesn't fit) isn't listed at all.
+	best := search.Set{"hands": 201}
+	allowed := []search.Enchant{{ID: 2004, Slot: "hands"}, {ID: 2001, Slot: "hands"}, {ID: 2003, Slot: "hands"},
+		{ID: 2002, Slot: "hands"}, {ID: 2005, Slot: "hands"}}
+	var calls []enchantCall
+	racer := recordingRacer{calls: &calls, enchantRacer: enchantRacer{
+		fakeRacer: fakeRacer{value: map[int]float64{201: 30}, pairedErr: 0.5},
+		enchant:   map[int]float64{2001: 4, 2002: 6},
+		fit:       map[int][]int{2001: {201}, 2002: {201}, 2003: {201}, 2004: {201}, 2005: {999}},
+		unsimmed:  map[int]bool{2003: true, 2004: true, 2005: true}}}
+
+	got := search.EnchantValues(racer, best, search.Enchants{"hands": 2002}, allowed)
+
+	valuesEqual(t, "hands", got["hands"], []search.EnchantValue{
+		{ID: 2002, Gain: 6, PairedErr: 0.5}, {ID: 2001, Gain: 4, PairedErr: 0.5},
+		{ID: 2004, NotSimmed: true}, {ID: 2003, NotSimmed: true}})
+	for _, c := range calls {
+		for _, ch := range c.challengers {
+			if ch["hands"] == 2003 || ch["hands"] == 2004 {
+				t.Fatalf("raced the unmodelled %v", ch)
+			}
+		}
+	}
+
+	// A slot whose fitting enchants are all unmodelled races nothing and lists them all as not simmed.
+	calls = nil
+	got = search.EnchantValues(racer, best, nil, allowed[2:3])
+	valuesEqual(t, "hands", got["hands"], []search.EnchantValue{{ID: 2003, NotSimmed: true}})
+	if len(calls) != 0 {
+		t.Fatalf("%d races for a slot with nothing to sim", len(calls))
+	}
+}

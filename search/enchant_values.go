@@ -12,13 +12,15 @@ type EnchantValue struct {
 	Gain      float64
 	PairedErr float64
 	Tie       bool // |Gain| <= max(TieSE x PairedErr, MinWin): gear's rule, so "≈" no measurable gain
+	NotSimmed bool // upstream can't model it (EnchantRacer.Simmed): not raced, no Gain; Prepped estimates it
 }
 
 // EnchantValues (Prepped's Enchants tab, owner 2026-12-06): for each export slot, every allowed enchant that fits the
 // best set's item there, raced against no enchant there in one race at common seeds, best gain first. Every enchant
 // is valued, whatever filters hide it (Nexus Crystal, profession, reputation): Prepped hides them by the player's own
 // filters. A ring or trinket slot is valued on its first position, keyed by the export slot ("finger"); a slot the
-// best set leaves empty, or whose item no enchant fits, has no entry.
+// best set leaves empty, or whose item no enchant fits, has no entry. An enchant that fits but upstream can't model
+// isn't raced: it is listed after the valued ones, NotSimmed, in Prepped's order.
 func EnchantValues(r EnchantRacer, best Set, worn Enchants, allowed []Enchant) map[string][]EnchantValue {
 	bySlot := allowedBySlot(allowed, nil)
 	slots := make([]string, 0, len(bySlot))
@@ -35,14 +37,23 @@ func EnchantValues(r EnchantRacer, best Set, worn Enchants, allowed []Enchant) m
 			continue
 		}
 		var ids []int
+		var notSimmed []EnchantValue
 		seen := map[int]bool{}
 		for _, id := range bySlot[slot] {
-			if !seen[id] && r.Fits(id, item) {
-				seen[id] = true
+			if seen[id] || !r.Fits(id, item) {
+				continue
+			}
+			seen[id] = true
+			if r.Simmed(id) {
 				ids = append(ids, id)
+			} else {
+				notSimmed = append(notSimmed, EnchantValue{ID: id, NotSimmed: true})
 			}
 		}
 		if len(ids) == 0 {
+			if len(notSimmed) > 0 {
+				out[slot] = notSimmed
+			}
 			continue
 		}
 		bare := copyEnchants(worn)
@@ -63,7 +74,7 @@ func EnchantValues(r EnchantRacer, best Set, worn Enchants, allowed []Enchant) m
 			}
 			return values[i].ID < values[j].ID
 		})
-		out[slot] = values
+		out[slot] = append(values, notSimmed...)
 	}
 	return out
 }

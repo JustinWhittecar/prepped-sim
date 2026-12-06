@@ -100,3 +100,22 @@ func TestMemoReplaysWithoutRacing(t *testing.T) {
 		t.Fatal("a memo at seed 7 answered a race at seed 8")
 	}
 }
+
+// Simmed: whether upstream models an enchant, read off its database and effect registry (spec §10), no hand list.
+func TestSimmedIsWhatUpstreamCanModel(t *testing.T) {
+	r := &engine.Racer{}
+	for id, want := range map[int]bool{
+		247:    true,  // Cloak - Minor Agility: stats
+		1897:   true,  // Weapon - Superior Striking: weapon damage
+		2543:   true,  // Arcanum of Rapidity: haste, a pseudo-stat only
+		1900:   true,  // Weapon - Crusader: effect code
+		912:    false, // Weapon - Demonslaying: in the database, no effect code, nothing to apply
+		1899:   false, // Weapon - Unholy Weapon: likewise
+		909:    false, // Gloves - Advanced Herbalism: a profession skill, nothing a sim applies
+		999999: false, // not in the database at all
+	} {
+		if got := r.Simmed(id); got != want {
+			t.Errorf("Simmed(%d) = %v, want %v", id, got, want)
+		}
+	}
+}
