@@ -52,3 +52,19 @@ func TestAFlipBetweenTwoItemsThatTieInBothRunsIsNotAChange(t *testing.T) {
 		t.Errorf("report shows a move inside the noise:\n%s", md)
 	}
 }
+
+func TestAMoveTheNewRunCallsATieIsReportedButNotToPlayers(t *testing.T) {
+	// Old: 102 was 5 DPS behind, outside 3 x 0.5. New: 102 is worn and 101 is 1 DPS behind, inside: players see
+	// both as "≈ BiS", so the changelog says nothing, but the BiS pick did change.
+	old := run(101, []report.Row{{ID: 101, Tie: true}, {ID: 102, Delta: -5, PairedErr: 0.5}})
+	next := run(102, []report.Row{{ID: 102, Tie: true}, {ID: 101, Delta: -1, PairedErr: 0.5, Tie: true}})
+
+	md, changelog := report.Diff([]report.Run{old}, []report.Run{next})
+
+	if changelog != "" {
+		t.Errorf("changelog = %q, want none", changelog)
+	}
+	if !strings.Contains(md, "Helm B replaces Helm A: +1.0 DPS (+0.2%), ≈ within the noise") {
+		t.Errorf("report lacks the tied move:\n%s", md)
+	}
+}

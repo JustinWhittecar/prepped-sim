@@ -51,7 +51,12 @@ func Diff(old, new []Run) (markdown, changelog string) {
 		fmt.Fprintf(&md, "## %s, %s, %s\n\n", n.Spec, n.Tier, n.Encounter)
 		var lines []string
 		for _, m := range moves(o, n) {
-			fmt.Fprintf(&md, "- %s replaces %s: +%.1f DPS (+%.1f%%)\n", n.name(m.to), o.name(m.from), m.gain, m.percent)
+			fmt.Fprintf(&md, "- %s replaces %s: +%.1f DPS (+%.1f%%)", n.name(m.to), o.name(m.from), m.gain, m.percent)
+			if m.tie {
+				md.WriteString(", ≈ within the noise\n")
+				continue // players see both as "≈ BiS"
+			}
+			md.WriteString("\n")
 			lines = append(lines, fmt.Sprintf("%s replaces %s (+%.1f%%)", n.name(m.to), o.name(m.from), m.percent))
 		}
 		if len(lines) > 0 {
@@ -75,6 +80,7 @@ func find(runs []Run, r Run) (Run, bool) {
 type move struct {
 	from, to      int
 	gain, percent float64
+	tie           bool // the new run ties the old pick with the new one
 }
 
 // moves: each set position whose item changed, in position order.
@@ -95,7 +101,7 @@ func moves(o, n Run) []move {
 		if was.Tie && now.Tie {
 			continue // within the noise both times: the two items tie, whichever is worn
 		}
-		m.gain = -now.Delta
+		m.gain, m.tie = -now.Delta, now.Tie
 		m.percent = 100 * m.gain / n.BestDPS
 		out = append(out, m)
 	}
