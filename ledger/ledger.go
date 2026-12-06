@@ -13,6 +13,7 @@ import (
 	"github.com/JustinWhittecar/prepped-sim/search"
 	"github.com/wowsims/forever/sim/core"
 	"github.com/wowsims/forever/sim/core/proto"
+	"github.com/wowsims/forever/sim/core/simsignals"
 	"github.com/wowsims/forever/sim/core/stats"
 )
 
@@ -53,8 +54,9 @@ var EngineFacts = []Fact{
 	ratingFact("expertise-rating", "10 expertise rating = 1% expertise", stats.ExpertiseRating, proto.PseudoStat_PseudoStatExpertisePercent, 10),
 	{ID: "hit-cap", Statement: "melee hit caps at 8% against a level-63 boss", Source: "spec §8", Date: "2026-12-04", Want: 8,
 		measure: hitCap},
-	{ID: "weapon-dps", Statement: "1 weapon DPS is worth 15 cat attack power", Source: "logs, EV-0259 (wowsims/forever#1399)", Date: "2026-12-04", Want: 15,
-		measure: weaponDPS},
+	{ID: "weapon-dps", Statement: "1 weapon DPS adds 1 damage to a cat white swing through the paw, and no attack power",
+		Source: "logs 2026-12-06: Rake and Swipe show the logged AP's weapon term isn't real (wowsims/forever#1399, closed)",
+		Date:   "2026-12-06", Want: 1, measure: weaponDPS},
 	{ID: "bear-enchant-armor", Statement: "Dire Bear Form multiplies armor from enchants by 4.6", Source: "in game, spec §8",
 		Date: "2026-12-02", Want: 4.6, measure: bearEnchantArmor},
 }
@@ -84,27 +86,29 @@ func bearEnchantArmor(float64) (float64, string) {
 
 var testItemID atomic.Int32
 
-// weaponDPS: Cat Form attack power with a plain 110 DPS two-hand mace against the same mace at 100 DPS, per point of DPS.
-// Measured on the sheet (ComputeStats), not in a race: white hits keep the measured paw endpoints (EV-0041), so a race of
-// weapon DPS against attack power differs by the paw's share and can't test the rate.
+// weaponDPS: how much a cat's mean white swing gains, before attack power, per point of main-hand DPS: the Cat Form
+// paw with a plain 110 DPS two-hand mace against the same mace at 100 DPS. Attack power the weapon adds would show here
+// as a paw short of 1, since the paw would leave out what that attack power adds (the closed upstream PR's model).
 func weaponDPS(float64) (float64, string) {
 	const step = 10.0
 	base := int32(990000) + testItemID.Add(2)
 	core.AddToDatabase(&proto.SimDatabase{Items: []*proto.SimItem{testMace(base, 100, 0), testMace(base+1, 100+step, 0)}})
-	ap := func(id int32) float64 {
+	paw := func(id int32) (float64, float64) {
 		req, err := profile.Build(cat(), search.Set{"main hand": int(id)}, 1)
 		if err != nil {
 			panic(err)
 		}
-		res := core.ComputeStats(&proto.ComputeStatsRequest{Raid: req.Raid, Encounter: req.Encounter, SkipRotation: true})
-		if res.ErrorResult != "" {
-			panic(res.ErrorResult)
-		}
-		return res.RaidStats.Parties[0].Players[0].FinalStats.Stats[stats.AttackPower]
+		sim := core.NewSim(req, simsignals.CreateSignals())
+		sim.Reset()
+		c := sim.Raid.Parties[0].Players[0].GetCharacter()
+		mh := c.AutoAttacks.MH()
+		return (mh.BaseDamageMin + mh.BaseDamageMax) / 2, c.GetStat(stats.AttackPower)
 	}
-	lo, hi := ap(base), ap(base+1)
+	lo, apLo := paw(base)
+	hi, apHi := paw(base + 1)
 	per := (hi - lo) / step
-	return per, fmt.Sprintf("Cat Form attack power %.1f with a 100 DPS mace, %.1f at %.0f DPS: %.2f a point", lo, hi, 100+step, per)
+	return per, fmt.Sprintf("cat paw mean %.2f with a 100 DPS mace, %.2f at %.0f DPS: %.3f a point; attack power %.1f -> %.1f",
+		lo, hi, 100+step, per, apLo, apHi)
 }
 
 // testMace: a two-hand mace with nothing but its damage (speed 3.0) and `ap` attack power, the engine's own record shape.

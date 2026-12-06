@@ -132,11 +132,12 @@ Inferring the tier from attunements and progress is an open item (§12).
   - **Engine facts**, each with a test against the engine:
     - 10 rating per 1% hit, expertise and haste; 14 per 1% crit. Tested with `ComputeStats` final stats.
     - Hit cap 8% against a level-63 boss. Tested with a stat sweep that flattens at 8%.
-    - Weapon DPS gives 15 cat AP per point of table DPS (logs re-read 2026-12-04, upstream EV-0259; the earlier "about 14"
-      used rounded DPS). Tested with `ComputeStats`: Cat Form AP with a 110 against a 100
-      DPS test mace. A paired race can't test it: white hits keep upstream's measured paw endpoints, so a race of weapon DPS
-      against AP differs by the paw's share (14.4 AP per DPS on the fix branch), and a 1-DPS step mostly measures endpoint
-      rounding. Fails on v1.0.25 (0 AP; a fight values a weapon DPS at 8.7 AP there); passes on wowsims/forever#1399.
+    - Weapon DPS adds 1 damage per point to a cat white swing through the paw, and no attack power (upstream's model).
+      Tested by building a cat sim with a 110 against a 100 DPS test mace and reading the paw. The combat log's attack
+      power rises about 15 per weapon DPS, but that weapon term isn't real: Rake ticks didn't move across a main-hand
+      swap that raised the logged AP by 41, and bear Swipe follows the logged AP minus a weapon term over 259 fights
+      (logs 2026-12-06). White hits can't tell the two apart, because the paw adds about what 15 AP would (15/14).
+      wowsims/forever#1399, which added the 15 AP, was closed after a reviewer pointed out the log's AP is off.
     - Dire Bear Form multiplies enchant armor ×4.6 (in game, 2026-12-02). Tested with `ComputeStats` in Dire Bear Form.
   - **Data facts**, tested against Prepped's candidate export and the reference profile:
     - Manual Crowd Pummeler doesn't work on Forever.
