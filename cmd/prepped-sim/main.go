@@ -19,6 +19,7 @@ import (
 
 	"github.com/JustinWhittecar/prepped-sim/crosscheck"
 	"github.com/JustinWhittecar/prepped-sim/engine"
+	"github.com/JustinWhittecar/prepped-sim/ledger"
 	"github.com/JustinWhittecar/prepped-sim/profile"
 	"github.com/JustinWhittecar/prepped-sim/search"
 )
@@ -35,6 +36,7 @@ func main() {
 	flag.Parse()
 
 	log.SetOutput(io.Discard) // upstream logs every race
+	gate()
 	var all []search.Candidate
 	b, err := os.ReadFile(*candPath)
 	must(err)
@@ -114,6 +116,23 @@ func main() {
 			fmt.Printf("  %6d %-36s %+7.2f ± %.2f%s\n", r.ID, name[r.ID], r.Delta, r.PairedErr, tie)
 		}
 	}
+}
+
+// gate: the ledger's engine facts (spec §8), checked before any search; one failing fact stops the run.
+func gate() {
+	failed := 0
+	for _, f := range ledger.EngineFacts {
+		r := ledger.Check(f)
+		if !r.Pass {
+			failed++
+			fmt.Fprintf(os.Stderr, "ledger fact %s fails (want %v: %s; %s, %s): %s\n", f.ID, f.Want, f.Statement, f.Source, f.Date, r.Measured)
+		}
+	}
+	if failed > 0 {
+		fmt.Fprintf(os.Stderr, "%d of %d ledger facts fail on the engine: not running the search\n", failed, len(ledger.EngineFacts))
+		os.Exit(1)
+	}
+	fmt.Printf("ledger: %d engine facts hold\n", len(ledger.EngineFacts))
 }
 
 func must(err error) {
