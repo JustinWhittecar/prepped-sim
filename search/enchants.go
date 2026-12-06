@@ -103,7 +103,7 @@ func refit(r EnchantRacer, worn Enchants, set Set, bySlot map[string][]int) Ench
 func enchantWinner(results []Result) (int, bool) {
 	top := -1
 	for i, res := range results {
-		if res.Delta > TieSE*res.PairedErr && (top < 0 || res.Delta > results[top].Delta) {
+		if wins(res.Delta, res.PairedErr) && (top < 0 || res.Delta > results[top].Delta) {
 			top = i
 		}
 	}

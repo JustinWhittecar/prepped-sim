@@ -401,3 +401,20 @@ func TestASlotGroupWithNoCandidates(t *testing.T) {
 	}
 	rowsEqual(t, "main hand", out.Rows["main hand"], []search.Row{{ID: 402, Tie: true}, {ID: 403, Delta: -15, PairedErr: 1}})
 }
+
+func TestAWinMustAlsoClearTheDPSFloor(t *testing.T) {
+	// Items differing only in flat stats follow identical random paths: paired error 0. A 0.0007 DPS edge is a tie
+	// (the seed stays, its row "≈"); a 0.06 edge clears the 0.05 floor and wins.
+	cands := []search.Candidate{{ID: 101, Slot: "head", WeightRank: 1}, {ID: 102, Slot: "head", WeightRank: 2}}
+	tiny := fakeRacer{value: map[int]float64{101: 50, 102: 50.0007}, pairedErr: 0}
+
+	out := search.Run(tiny, cands, search.Options{K: 5, Rows: 15})
+
+	if out.Best["head"] != 101 || len(out.Rows["head"]) != 2 || !out.Rows["head"][1].Tie {
+		t.Fatalf("best = %v, rows %+v; want the seed 101 kept and 102 a tie", out.Best, out.Rows["head"])
+	}
+	clear := fakeRacer{value: map[int]float64{101: 50, 102: 50.06}, pairedErr: 0}
+	if best := search.Run(clear, cands, search.Options{K: 5}).Best; best["head"] != 102 {
+		t.Fatalf("head = %d, want 102 (+0.06 clears the floor)", best["head"])
+	}
+}

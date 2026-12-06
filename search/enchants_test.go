@@ -139,3 +139,15 @@ func TestRunRacesRowsOnTheEnchantedBestSet(t *testing.T) {
 	rowsEqual(t, "head", out.Rows["head"], []search.Row{
 		{ID: 102, Tie: true}, {ID: 103, Delta: -8, PairedErr: 1}, {ID: 101, Delta: -10, PairedErr: 1}})
 }
+
+func TestAnEnchantWinMustAlsoClearTheDPSFloor(t *testing.T) {
+	// Paired error 0: 1002 is only 0.0007 better than the seed 1001, a tie, so Prepped's default stays.
+	best := search.Set{"head": 101}
+	allowed := []search.Enchant{{ID: 1001, Slot: "head"}, {ID: 1002, Slot: "head"}}
+	racer := enchantRacer{fakeRacer: fakeRacer{value: map[int]float64{101: 50}, pairedErr: 0},
+		enchant: map[int]float64{1001: 5, 1002: 5.0007}, fit: map[int][]int{1001: {101}, 1002: {101}}}
+
+	if got := search.EnchantPass(racer, best, allowed, nil); got["head"] != 1001 {
+		t.Fatalf("head enchant = %d, want the default 1001", got["head"])
+	}
+}

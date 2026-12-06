@@ -42,7 +42,7 @@ type Row struct {
 	ID        int
 	Delta     float64 // DPS against the best set, the rest of it equipped
 	PairedErr float64
-	Tie       bool // |Delta| <= TieSE x PairedErr (upstream's tie rule): shown "≈ BiS", sorts as a tie, never an upgrade arrow
+	Tie       bool // |Delta| <= max(TieSE x PairedErr, MinWin): shown "≈ BiS", sorts as a tie, never an upgrade arrow
 	OffHand   int  // a main hand row: the off hand its weapon setup wields (0 for a two-hander or none)
 }
 
@@ -71,6 +71,13 @@ type Options struct {
 // TieSE: a challenger replaces the baseline only when it wins by more than this many paired standard errors
 // (upstream ranking.go's tie group).
 const TieSE = 3
+
+// MinWin: a challenger must also win by more than this many DPS (owner, 2026-12-06). Items that differ only in flat
+// stats follow identical random paths, so their paired error is about 0 and a rounding-sized edge would count.
+const MinWin = 0.05
+
+// wins: whether a paired difference wins outside the tie group: past TieSE paired standard errors and MinWin.
+func wins(delta, pairedErr float64) bool { return delta > max(TieSE*pairedErr, MinWin) }
 
 // positions: the set slots an export slot fills. Rings and trinkets fill two, with different items.
 func positions(slot string) []string {
@@ -213,7 +220,7 @@ func rank(race func(Set, []Set) []Result, best Set, list []Candidate, worn []str
 	for i, res := range race(best, challengers) {
 		if row := &rs[owner[i]]; res.Delta > row.Delta {
 			row.Delta, row.PairedErr = res.Delta, res.PairedErr
-			row.Tie = math.Abs(res.Delta) <= TieSE*res.PairedErr
+			row.Tie = !wins(math.Abs(res.Delta), res.PairedErr)
 			if mainHand {
 				row.OffHand = challengers[i]["off hand"]
 			}
@@ -390,7 +397,7 @@ func pairName(p string) string { return strings.TrimSuffix(strings.TrimSuffix(p,
 func winner(results []Result) (Set, bool) {
 	var top *Result
 	for i := range results {
-		if res := &results[i]; res.Delta > TieSE*res.PairedErr && (top == nil || res.Delta > top.Delta) {
+		if res := &results[i]; wins(res.Delta, res.PairedErr) && (top == nil || res.Delta > top.Delta) {
 			top = res
 		}
 	}
