@@ -146,9 +146,39 @@ func TestAllowingCasesLiftEachChoiceOfTheReferenceExclusions(t *testing.T) {
 			t.Fatalf("case %d = %+v, want allowed %v, ticked %v, head %d", i, c, w.allowed, w.ticked, w.head)
 		}
 	}
-	if rows := cases[1].Outcome.Rows["head"]; len(rows) != 2 || rows[0].ID != 103 || rows[1].ID != 101 {
-		t.Fatalf("pvp case head rows = %+v, want 103 then 101 (102 still needs a profession)", rows)
+}
+
+func TestAllowingCasesRaceNoRows(t *testing.T) {
+	// emit keeps only a case's best set, so step 5 is skipped: no rows, and no row races. Step 2 races twice:
+	// 103 against the seed 101 (wins), then 101 against 103 (a pass that changes nothing). A row race would be a third.
+	cands := []search.Candidate{
+		{ID: 103, Slot: "head", WeightRank: 1, Filters: []string{"pvp"}},
+		{ID: 101, Slot: "head", WeightRank: 2},
 	}
+	racer := &baselineRacer{fakeRacer: fakeRacer{value: map[int]float64{101: 60, 103: 90}, pairedErr: 1}}
+	opts := search.Options{K: 5, Rows: 15, Exclude: map[string]bool{"pvp": true}}
+
+	cases := search.Allowing(racer, cands, search.Set{"head": 101}, opts)
+
+	if len(cases) != 1 || cases[0].Outcome.Best["head"] != 103 || len(cases[0].Outcome.Rows) != 0 {
+		t.Fatalf("cases = %+v, want one wearing head 103 with no rows", cases)
+	}
+	if len(racer.baselines) != 2 {
+		t.Fatalf("races against %v, want step 2's two (101, then 103)", racer.baselines)
+	}
+}
+
+// baselineRacer: a fakeRacer that records every non-empty race's baseline.
+type baselineRacer struct {
+	fakeRacer
+	baselines []search.Set
+}
+
+func (c *baselineRacer) Race(baseline search.Set, challengers []search.Set) []search.Result {
+	if len(challengers) > 0 {
+		c.baselines = append(c.baselines, baseline)
+	}
+	return c.fakeRacer.Race(baseline, challengers)
 }
 
 func TestAnAllowingCaseStartsFromTheReferenceBestSet(t *testing.T) {
