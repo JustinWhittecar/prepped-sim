@@ -60,3 +60,33 @@ func TestAFightsGearHitsAndAuras(t *testing.T) {
 		t.Errorf("Kings %+v, want up at the pull and down 3s", a)
 	}
 }
+
+// A made-up fight with two Ferocious Bites: a 4-point Bite cast at 62 energy (cost 35: 27 extra) and a
+// Clearcasting Bite (cost 0) cast at 20 energy, which turns all 20 into damage. The log's power on
+// SPELL_CAST_SUCCESS is the caster's before the cast's cost.
+var bites = strings.Join([]string{
+	`12/4/2026 23:29:07.430-8  ENCOUNTER_START,3063,"Boss",1,5,229`,
+	`12/4/2026 23:29:07.430-8  COMBATANT_INFO,Player-1-0000000A,1,278,291,367,166,133,12,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1200,1484,` +
+		`[(113563,141188,1)],(0,0,0,0),[` + strings.Repeat(`(1,60,(),(),()),`, 18) + `(1,60,(),(),())],[],1,0,0,0`,
+	`12/4/2026 23:29:12.000-8  SPELL_CAST_SUCCESS,Player-1-0000000A,"Cat-Realm",0x511,0x80000000,Creature-0-1-229-1-10429-0000000001,"Boss",0x10a48,0x80000000,22829,"Ferocious Bite",0x1,Player-1-0000000A,0000000000000000,5673,5673,2132,23,2223,0,0,0,3|4,62|4,100|5,35|4,-544.19,-157.22,1459,1.8667,61`,
+	`12/4/2026 23:29:12.000-8  SPELL_DAMAGE,Player-1-0000000A,"Cat-Realm",0x511,0x80000000,Creature-0-1-229-1-10429-0000000001,"Boss",0x10a48,0x80000000,22829,"Ferocious Bite",0x1,Creature-0-1-229-1-10429-0000000001,0000000000000000,90000,100000,0,0,3731,0,0,0,1,0,0,0,-544.19,-157.22,1459,1.8667,62,900,1200,-1,1,0,0,0,nil,nil,nil`,
+	`12/4/2026 23:29:20.000-8  SPELL_CAST_SUCCESS,Player-1-0000000A,"Cat-Realm",0x511,0x80000000,Creature-0-1-229-1-10429-0000000001,"Boss",0x10a48,0x80000000,22829,"Ferocious Bite",0x1,Player-1-0000000A,0000000000000000,5673,5673,2132,23,2223,0,0,0,3|4,20|5,100|5,0|5,-544.19,-157.22,1459,1.8667,61`,
+	`12/4/2026 23:29:20.000-8  SPELL_DAMAGE,Player-1-0000000A,"Cat-Realm",0x511,0x80000000,Creature-0-1-229-1-10429-0000000001,"Boss",0x10a48,0x80000000,22829,"Ferocious Bite",0x1,Creature-0-1-229-1-10429-0000000001,0000000000000000,90000,100000,0,0,3731,0,0,0,1,0,0,0,-544.19,-157.22,1459,1.8667,62,1100,1100,-1,1,0,0,0,1,nil,nil`,
+	`12/4/2026 23:29:54.623-8  ENCOUNTER_END,3063,"Boss",1,5,1,47193`,
+}, "\n")
+
+func TestFerociousBiteCarriesItsComboPointsAndExtraEnergy(t *testing.T) {
+	fights, err := combatlog.Parse(strings.NewReader(bites), "test", "Player-1-0000000A")
+	if err != nil || len(fights) != 1 {
+		t.Fatalf("%d fights, err %v; want 1", len(fights), err)
+	}
+	boss := "Creature-0-1-229-1-10429-0000000001"
+	want := []combatlog.Hit{
+		{Ability: combatlog.Bite, Target: boss, Base: 1200, CP: 4, Extra: 27},
+		{Ability: combatlog.Bite, Target: boss, Base: 1100, Crit: true, CP: 5, Extra: 20},
+	}
+	got := fights[0].Hits
+	if len(got) != len(want) || got[0] != want[0] || got[1] != want[1] {
+		t.Errorf("hits %+v, want %+v", got, want)
+	}
+}

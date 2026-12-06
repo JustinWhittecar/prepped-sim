@@ -16,8 +16,14 @@
 //     multiplier and the glancing penalty, which matches the sim's AfterAttackerMods (its debug log). Crit rate is
 //     compared on its own. The crit and glancing multipliers are not checked.
 //   - Rip ticks and Ferocious Bite depend on combo points, so both sides are split by the finisher's combo points
-//     and the sim's are weighted to the log's mix. Ferocious Bite's extra energy is not matched (the log's energy
-//     field doesn't say whether it is before or after the cost).
+//     and the sim's are weighted to the log's mix.
+//   - Ferocious Bite also turns the energy left after its cost into damage (upstream: 3.1 per point at rank 5,
+//     scaled by Rend and Tear and the attacker mods like the rest of it). Each logged Bite counts the sim's mean for
+//     its combo points moved to the logged Bite's own extra energy (the cast's logged energy, which is before the
+//     cost, less its cost: combatlog.Hit). Every sim Bite is taken apart by upstream's formula and must leave a
+//     roll inside the rank's range, or the run stops: that checks the sim side's extra energy and bleed reading.
+//     The spec map assumes a bleed is always up, so the sim's Rend and Tear always applies; whether the target
+//     bled at each logged Bite or Shred is not matched.
 //   - Never the logged attack power (spec §8, weapon DPS fact). As a check that gear and buffs were read right, each
 //     fight prints the sim's Strength and Agility beside COMBATANT_INFO's at the pull.
 package main
@@ -156,6 +162,7 @@ func main() {
 
 	logHits := map[string][]combatlog.Hit{}
 	var biteExtra [2]float64 // the sim's Ferocious Bites and the extra energy they converted
+	rt := rendAndTear(player.TalentsString)
 	simSum := map[string]*acc{}
 	for _, a := range compared {
 		simSum[a] = &acc{}
@@ -177,7 +184,8 @@ func main() {
 			hits := groups[lvl]
 			req, err := request(player, f, apply, lvl)
 			must(err)
-			samples := simulate(req)
+			samples := simulate(req, rt)
+			must(checkBiteRolls(samples[combatlog.Bite]))
 			fmt.Printf("fight %s %-26s level %d, %3.0fs: %s; sim: %s\n", f.Key, f.Boss, lvl, float64(f.DurationMs)/1000,
 				counts(hits), sheet(req, f))
 			for _, a := range compared {
@@ -201,7 +209,13 @@ func main() {
 	fmt.Println()
 	report(logHits, simSum)
 	if biteExtra[0] > 0 {
-		fmt.Printf("\nsim Ferocious Bite: mean extra energy %.1f over %.0f bites (not matched to the logs: see the method)\n", biteExtra[1]/biteExtra[0], biteExtra[0])
+		var n, sum float64
+		for _, h := range logHits[combatlog.Bite] {
+			n++
+			sum += float64(h.Extra)
+		}
+		fmt.Printf("\nFerocious Bite extra energy: log mean %.1f over all %.0f logged bites; sim mean %.1f over %.0f bites, each moved to the logged bite's (see the method); every sim bite's roll in range\n",
+			sum/max(n, 1), n, biteExtra[1]/biteExtra[0], biteExtra[0])
 	}
 }
 
@@ -432,9 +446,11 @@ type acc struct {
 }
 
 // weigh adds one group: each log hit counts the sim's mean (and crit rate) for its stratum (combo points, for
-// finishers) in the same fight and target level.
+// finishers) in the same fight and target level, each sim hit moved to the log hit's extra energy (simHit.at; only
+// Ferocious Bite's damage depends on it).
 func weigh(a *acc, ability string, hits []combatlog.Hit, sim []simHit) {
-	strata := map[int][2]float64{} // cp -> mean damage, crit rate
+	strata := map[int][2]float64{} // cp -> mean damage at 0 extra energy, crit rate
+	perEnergy := map[int]float64{} // cp -> mean damage per extra energy
 	for _, h := range hits {
 		cp := 0
 		if byCP[ability] {
@@ -442,11 +458,12 @@ func weigh(a *acc, ability string, hits []combatlog.Hit, sim []simHit) {
 		}
 		m, ok := strata[cp]
 		if !ok {
-			var n, d, c float64
+			var n, d, c, pe float64
 			for _, s := range sim {
 				if !byCP[ability] || s.cp == cp {
 					n++
-					d += s.damage
+					d += s.at(0)
+					pe += s.perEnergy
 					if s.crit {
 						c++
 					}
@@ -459,12 +476,13 @@ func weigh(a *acc, ability string, hits []combatlog.Hit, sim []simHit) {
 			}
 			m = [2]float64{d / n, c / n}
 			strata[cp] = m
+			perEnergy[cp] = pe / n
 		}
 		if math.IsNaN(m[0]) {
 			continue
 		}
 		a.n++
-		a.dmg += m[0]
+		a.dmg += m[0] + perEnergy[cp]*float64(h.Extra)
 		a.crit += m[1]
 	}
 }
