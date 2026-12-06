@@ -34,6 +34,22 @@ func (f fakeRacer) Race(baseline search.Set, challengers []search.Set) []search.
 	return out
 }
 
+// DPS: the set's absolute DPS, enchants ignored (fakeRacer's items carry none).
+func (f fakeRacer) DPS(s search.Set, _ search.Enchants) float64 { return f.dps(s) }
+
+func TestOutcomeCarriesTheBestSetsDPS(t *testing.T) {
+	// Best: head 102 (60) + hands 201 (30) = 90, the number emit and the report both read.
+	cands := []search.Candidate{
+		{ID: 101, Slot: "head", WeightRank: 1}, {ID: 102, Slot: "head", WeightRank: 2},
+		{ID: 201, Slot: "hands", WeightRank: 1},
+	}
+	racer := fakeRacer{value: map[int]float64{101: 50, 102: 60, 201: 30}, pairedErr: 1}
+
+	if out := search.Run(racer, cands, search.Options{K: 5}); out.BestDPS != 90 {
+		t.Fatalf("best DPS = %v, want 90", out.BestDPS)
+	}
+}
+
 func TestSimBeatsWeightsWhenItWinsOutsideTheTieGroup(t *testing.T) {
 	// Weights rank 101 first; the sim says 102 is 10 DPS better, far outside 3 paired SE (3).
 	cands := []search.Candidate{

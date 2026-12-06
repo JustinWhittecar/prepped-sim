@@ -193,6 +193,8 @@ func must(err error) {
 // noRace: a Racer that never moves the seed (every challenger loses).
 type noRace struct{}
 
+func (noRace) DPS(search.Set, search.Enchants) float64 { return 0 }
+
 func (noRace) Race(_ search.Set, cs []search.Set) []search.Result {
 	out := make([]search.Result, len(cs))
 	for i, c := range cs {

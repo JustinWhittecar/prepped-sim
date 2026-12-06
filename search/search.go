@@ -19,9 +19,11 @@ type Result struct {
 	PairedErr float64 // standard error of that paired difference
 }
 
-// Racer compares sets at common seeds: upstream's sim/core/bulk in production.
+// Racer compares sets at common seeds: upstream's sim/core/bulk in production. DPS measures one set wearing
+// enchants, at the same seed and precision.
 type Racer interface {
 	Race(baseline Set, challengers []Set) []Result
+	DPS(set Set, enchants Enchants) float64
 }
 
 // Candidate is one item from Prepped's export, as the search needs it.
@@ -45,8 +47,9 @@ type Row struct {
 
 // Outcome: the best set, and each slot's ranking.
 type Outcome struct {
-	Best Set
-	Rows map[string][]Row
+	Best    Set
+	BestDPS float64 // the best set's DPS, wearing Enchants, as the racer measured it
+	Rows    map[string][]Row
 
 	Check *Result // step 3's best combination raced against step 2's set, kept or not; nil in quick mode
 }
@@ -91,25 +94,12 @@ func Run(r Racer, cands []Candidate, opts Options) Outcome {
 			best = apply(best, g.moves[0])
 		}
 	}
-	for changed := true; changed; {
-		changed = false
-		for _, g := range groups {
-			var challengers []Set
-			for _, m := range g.moves {
-				if next := apply(best, m); !same(next, best) {
-					challengers = append(challengers, next)
-				}
-			}
-			if win, ok := winner(r.Race(best, challengers)); ok {
-				best, changed = win, true
-			}
-		}
-	}
+	best = improve(r, best, groups)
 	var check *Result
 	if opts.Exhaustive {
 		best, check = exhaustive(r, best, groups)
 	}
-	return Outcome{Best: best, Rows: rows(r, best, ranked(cands), opts.Rows), Check: check}
+	return Outcome{Best: best, BestDPS: r.DPS(best, nil), Rows: rows(r, best, ranked(cands), opts.Rows), Check: check}
 }
 
 // ranked: each export slot's candidates, best by weights first.
