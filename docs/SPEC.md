@@ -244,6 +244,9 @@ dependency, for healers and the estimated fallback. Credit wowsims/forever (MIT)
 
 1. The sim's cat best set beats the weights-ranked set by more than its tie group, in the sim.
 2. The combat-log check on the maintainer's cat logs lands within a tolerance set before the check is run.
+   Status 2026-12-06 (12 fights, commit 01e166f): white hits, Shred, Rake and Rip pass. Ferocious Bite fails damage at +3.1%
+   on 15 hits (log SE 6.4%; the sim doesn't match Bite's extra energy). The owner kept the rule: criterion 2 stays open on Bite
+   until raid logs (from 2026-12-09) give enough Bites, with Bite's extra energy modelled before the rerun.
 3. Re-running the same inputs and seed gives identical picks.
 4. A full cat run finishes on GitHub Actions in under a day.
 5. The first release with sim data gets no new cat "wrong BiS" reports for two weeks.
