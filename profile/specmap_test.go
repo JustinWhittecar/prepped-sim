@@ -1,6 +1,7 @@
 package profile_test
 
 import (
+	"encoding/json"
 	"path/filepath"
 	"testing"
 
@@ -44,6 +45,21 @@ func TestCatSpecMapRowIsTheReferenceCat(t *testing.T) {
 // A Prepped spec the map doesn't hold is an error, not a default player.
 func TestUnknownSpecIsAnError(t *testing.T) {
 	if _, err := profile.SpecPlayer("Druid FERAL_KITTEN", upstream); err == nil {
+		t.Fatal("no error for a spec the map doesn't hold")
+	}
+}
+
+// A run fingerprints the spec map row it used: the row's own JSON, as pinned.
+func TestSpecRowIsTheRowsPinnedJSON(t *testing.T) {
+	b, err := profile.SpecRow("Druid FERAL_CAT")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var row struct{ Prepped, APL string }
+	if err := json.Unmarshal(b, &row); err != nil || row.Prepped != "Druid FERAL_CAT" || row.APL != "ui/specs/druid/feralcat/apls/adaptive.apl.siml" {
+		t.Fatalf("row = %s (%v), want the cat row with its adaptive APL", b, err)
+	}
+	if _, err := profile.SpecRow("Druid FERAL_KITTEN"); err == nil {
 		t.Fatal("no error for a spec the map doesn't hold")
 	}
 }

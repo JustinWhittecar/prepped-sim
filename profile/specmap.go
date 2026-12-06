@@ -63,3 +63,21 @@ func SpecPlayer(key, upstream string) (*proto.Player, error) {
 	p.Rotation = f.Rotation()
 	return p, nil
 }
+
+// SpecRow: the spec map's row for key, its JSON as pinned (a run fingerprints it).
+func SpecRow(key string) ([]byte, error) {
+	var m struct{ Specs []json.RawMessage }
+	if err := json.Unmarshal(specMapJSON, &m); err != nil {
+		return nil, err
+	}
+	for _, raw := range m.Specs {
+		var r specRow
+		if err := json.Unmarshal(raw, &r); err != nil {
+			return nil, err
+		}
+		if r.Prepped == key {
+			return raw, nil
+		}
+	}
+	return nil, fmt.Errorf("spec map has no %q", key)
+}
