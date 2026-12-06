@@ -200,8 +200,8 @@ func rows(race func(Set, []Set) []Result, best Set, bySlot map[string][]Candidat
 	return out
 }
 
-// rank: a row per candidate, best first. One the best set wears in `worn` positions is 0 and a tie; any other
-// takes the best of its moves against the best set.
+// rank: a row per candidate, best first, ties together after any outright win. One the best set wears in `worn`
+// positions is 0 and a tie, first among the ties; any other takes the best of its moves against the best set.
 func rank(race func(Set, []Set) []Result, best Set, list []Candidate, worn []string, movesFor func(Candidate) []move) []Row {
 	wearing := map[int]bool{}
 	for _, p := range worn {
@@ -234,7 +234,23 @@ func rank(race func(Set, []Set) []Result, best Set, list []Candidate, worn []str
 			}
 		}
 	}
-	sort.SliceStable(rs, func(i, j int) bool { return rs[i].Delta > rs[j].Delta })
+	// Ties sort together, as 0, with what the best set wears first: a "≈ BiS" row never ranks above it.
+	at := func(r Row) float64 {
+		if r.Tie {
+			return 0
+		}
+		return r.Delta
+	}
+	sort.SliceStable(rs, func(i, j int) bool {
+		a, b := rs[i], rs[j]
+		if at(a) != at(b) {
+			return at(a) > at(b)
+		}
+		if wa, wb := wearing[a.ID], wearing[b.ID]; wa != wb {
+			return wa
+		}
+		return a.Delta > b.Delta
+	})
 	return rs
 }
 

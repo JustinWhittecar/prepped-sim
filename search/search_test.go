@@ -418,3 +418,24 @@ func TestAWinMustAlsoClearTheDPSFloor(t *testing.T) {
 		t.Fatalf("head = %d, want 102 (+0.06 clears the floor)", best["head"])
 	}
 }
+
+func TestTiesSortTogetherWornFirst(t *testing.T) {
+	// K 1: the set wears head 101 (50). Rows against it: 105 (60) +10 wins outright, so it leads; 102 (52) +2 and
+	// 104 (51) +1 are inside 3 SE, ties, so they sort after the worn 101 (0), never above it; 103 (40) -10 is last.
+	cands := []search.Candidate{
+		{ID: 101, Slot: "head", WeightRank: 1}, {ID: 102, Slot: "head", WeightRank: 2},
+		{ID: 103, Slot: "head", WeightRank: 3}, {ID: 104, Slot: "head", WeightRank: 4},
+		{ID: 105, Slot: "head", WeightRank: 5},
+	}
+	racer := fakeRacer{value: map[int]float64{101: 50, 102: 52, 103: 40, 104: 51, 105: 60}, pairedErr: 1}
+
+	out := search.Run(racer, cands, search.Options{K: 1, Rows: 15})
+
+	rowsEqual(t, "head", out.Rows["head"], []search.Row{
+		{ID: 105, Delta: 10, PairedErr: 1},
+		{ID: 101, Tie: true},
+		{ID: 102, Delta: 2, PairedErr: 1, Tie: true},
+		{ID: 104, Delta: 1, PairedErr: 1, Tie: true},
+		{ID: 103, Delta: -10, PairedErr: 1},
+	})
+}
