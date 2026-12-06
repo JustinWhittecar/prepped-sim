@@ -68,3 +68,21 @@ func TestAMoveTheNewRunCallsATieIsReportedButNotToPlayers(t *testing.T) {
 		t.Errorf("report lacks the tied move:\n%s", md)
 	}
 }
+
+func TestRingsMoveAsAPairWhicheverPositionTheyFill(t *testing.T) {
+	// Old wears rings 301 + 302; new wears 302 + 303, in swapped positions. Only 301 left: 303 replaces it, and 301
+	// now races 3 DPS behind (0.6% of 500).
+	old := run(101, nil)
+	old.Best["finger 1"], old.Best["finger 2"] = 301, 302
+	next := run(101, nil)
+	next.Best["finger 1"], next.Best["finger 2"] = 302, 303
+	next.Rows["finger"] = []report.Row{{ID: 303, Tie: true}, {ID: 302, Tie: true}, {ID: 301, Delta: -3, PairedErr: 0.5}}
+	next.Names[301], next.Names[302], next.Names[303] = "Ring A", "Ring B", "Blackstone Ring"
+	old.Names = next.Names
+
+	md, changelog := report.Diff([]report.Run{old}, []report.Run{next})
+
+	if want := "Cat: Blackstone Ring replaces Ring A (+0.6%)"; changelog != want {
+		t.Errorf("changelog = %q, want %q\n%s", changelog, want, md)
+	}
+}

@@ -4,6 +4,7 @@ package report
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -83,27 +84,53 @@ type move struct {
 	tie           bool // the new run ties the old pick with the new one
 }
 
-// moves: each set position whose item changed, in position order.
+// moves: in each export slot, each item the new set wears that the old didn't, against one the old set wore that
+// the new doesn't, in slot order. A ring or trinket pair compares as a pair, whichever positions its items fill.
 func moves(o, n Run) []move {
-	var pos []string
-	for p := range n.Best {
-		pos = append(pos, p)
+	was, now := bySlot(o.Best), bySlot(n.Best)
+	var slots []string
+	for s := range now {
+		slots = append(slots, s)
 	}
-	sort.Strings(pos)
+	sort.Strings(slots)
 	var out []move
-	for _, p := range pos {
-		if o.Best[p] == n.Best[p] {
-			continue
+	for _, s := range slots {
+		left, came := without(was[s], now[s]), without(now[s], was[s])
+		for i := range min(len(left), len(came)) {
+			m := move{from: left[i], to: came[i]}
+			before, _ := row(o.Rows[s], m.to)
+			after, _ := row(n.Rows[s], m.from)
+			if before.Tie && after.Tie {
+				continue // within the noise both times: the two items tie, whichever is worn
+			}
+			m.gain, m.tie = -after.Delta, after.Tie
+			m.percent = 100 * m.gain / n.BestDPS
+			out = append(out, m)
 		}
-		m := move{from: o.Best[p], to: n.Best[p]}
-		was, _ := row(o.Rows[p], m.to)
-		now, _ := row(n.Rows[p], m.from)
-		if was.Tie && now.Tie {
-			continue // within the noise both times: the two items tie, whichever is worn
+	}
+	return out
+}
+
+// bySlot: the set's items by export slot ("finger 1" and "finger 2" are "finger"), lowest ID first.
+func bySlot(set map[string]int) map[string][]int {
+	out := map[string][]int{}
+	for p, id := range set {
+		s := strings.TrimSuffix(strings.TrimSuffix(p, " 1"), " 2")
+		out[s] = append(out[s], id)
+	}
+	for _, ids := range out {
+		sort.Ints(ids)
+	}
+	return out
+}
+
+// without: the items of a not in b.
+func without(a, b []int) []int {
+	var out []int
+	for _, id := range a {
+		if !slices.Contains(b, id) {
+			out = append(out, id)
 		}
-		m.gain, m.tie = -now.Delta, now.Tie
-		m.percent = 100 * m.gain / n.BestDPS
-		out = append(out, m)
 	}
 	return out
 }
