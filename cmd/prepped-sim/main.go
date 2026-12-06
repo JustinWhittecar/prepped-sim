@@ -15,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/JustinWhittecar/prepped-sim/crosscheck"
@@ -22,11 +23,13 @@ import (
 	"github.com/JustinWhittecar/prepped-sim/ledger"
 	"github.com/JustinWhittecar/prepped-sim/profile"
 	"github.com/JustinWhittecar/prepped-sim/search"
+	"github.com/wowsims/forever/sim/core"
 )
 
 func main() {
 	candPath := flag.String("candidates", "", "Prepped's candidate export (tools/sim_export.lua)")
 	consPath := flag.String("consumables", "", "Prepped's consumable plan (tools/sim_export.lua <Class> <SPEC> consumables)")
+	enchPath := flag.String("enchants", "", "Prepped's allowed enchants per slot (§5 step 4); none: no enchant pass")
 	upstream := flag.String("upstream", "../src/forever", "the upstream checkout at the pinned tag")
 	spec := flag.String("spec", "Druid FERAL_CAT", "the Prepped spec, a key of the spec map (profile/specmap.json)")
 	k := flag.Int("k", 2, "candidates tried per slot")
@@ -114,6 +117,51 @@ func main() {
 				tie = " ≈"
 			}
 			fmt.Printf("  %6d %-36s %+7.2f ± %.2f%s\n", r.ID, name[r.ID], r.Delta, r.PairedErr, tie)
+		}
+	}
+
+	enchants := search.Enchants{}
+	if *enchPath != "" {
+		var allowed []search.Enchant
+		b, err := os.ReadFile(*enchPath)
+		must(err)
+		must(json.Unmarshal(b, &allowed))
+		enchName := map[string]string{} // by slot and ID: one effect ID can be several slots' enchants
+		var known []search.Enchant
+		for _, e := range allowed {
+			if core.GetEnchantByEffectID(int32(e.ID)) == nil {
+				fmt.Printf("enchant not simmed (upstream lacks it): %d %s (%s)\n", e.ID, e.Name, e.Slot)
+				continue
+			}
+			known = append(known, e)
+			enchName[fmt.Sprint(e.Slot, e.ID)] = e.Name
+		}
+		start := time.Now()
+		enchants = search.EnchantPass(racer, out.Best, known, exclude)
+		fmt.Printf("enchant pass (%s, %d allowed): %s\n", *enchPath, len(known), time.Since(start).Round(time.Second))
+		var ep []string
+		for p := range enchants {
+			ep = append(ep, p)
+		}
+		sort.Strings(ep)
+		for _, p := range ep {
+			slot := strings.TrimSuffix(strings.TrimSuffix(p, " 1"), " 2")
+			fmt.Printf("  %-10s %5d %s\n", p, enchants[p], enchName[fmt.Sprint(slot, enchants[p])])
+		}
+		vs := racer.RaceEnchants(out.Best, nil, []search.Enchants{enchants})[0]
+		fmt.Printf("enchanted best set vs unenchanted: %+.2f DPS ± %.2f paired SE\n", vs.Delta, vs.PairedErr)
+	}
+
+	if len(cons) > 0 {
+		var plan []int
+		for _, c := range cons {
+			plan = append(plan, c.ID)
+		}
+		start := time.Now()
+		values := search.ConsumableValues(racer, out.Best, enchants, plan)
+		fmt.Printf("consumable values (best set, full plan %.1f DPS; each a paired race without it, %s):\n", racer.BaselineDPS, time.Since(start).Round(time.Second))
+		for i, v := range values {
+			fmt.Printf("  %6d %-28s %-7s %+7.2f ± %.2f\n", v.ID, cons[i].Name, cons[i].Family, v.Value, v.PairedErr)
 		}
 	}
 }

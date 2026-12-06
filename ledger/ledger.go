@@ -69,7 +69,7 @@ func bearEnchantArmor(float64) (float64, string) {
 		p := &proto.Player{Name: "Bear", Class: proto.Class_ClassDruid, Race: proto.Race_RaceTauren,
 			TalentsString: "050021-53200032123012125001-055", Consumables: &proto.ConsumesSpec{},
 			Spec: &proto.Player_FeralBearDruid{FeralBearDruid: &proto.FeralBearDruid{Options: &proto.FeralBearDruid_Options{}}}}
-		req, err := profile.Build(p, search.Set{"back": 13340}, 1)
+		req, err := profile.Build(p, search.Set{"back": 13340}, nil, 1)
 		if err != nil {
 			panic(err)
 		}
@@ -94,7 +94,7 @@ func weaponDPS(float64) (float64, string) {
 	base := int32(990000) + testItemID.Add(2)
 	core.AddToDatabase(&proto.SimDatabase{Items: []*proto.SimItem{testMace(base, 100, 0), testMace(base+1, 100+step, 0)}})
 	paw := func(id int32) (float64, float64) {
-		req, err := profile.Build(cat(), search.Set{"main hand": int(id)}, 1)
+		req, err := profile.Build(cat(), search.Set{"main hand": int(id)}, nil, 1)
 		if err != nil {
 			panic(err)
 		}
@@ -181,7 +181,7 @@ func computeCat(rating stats.Stat, amount float64, skipRotation bool) *proto.Com
 	var bonus stats.Stats
 	bonus[rating] = amount
 	player.BonusStats = &proto.UnitStats{Stats: bonus.ToProtoArray()}
-	req, err := profile.Build(player, nil, 1)
+	req, err := profile.Build(player, nil, nil, 1)
 	if err != nil {
 		panic(err)
 	}

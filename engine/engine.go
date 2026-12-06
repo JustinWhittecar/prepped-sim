@@ -9,6 +9,7 @@ import (
 	"github.com/JustinWhittecar/prepped-sim/profile"
 	"github.com/JustinWhittecar/prepped-sim/search"
 	"github.com/wowsims/forever/sim"
+	"github.com/wowsims/forever/sim/core"
 	"github.com/wowsims/forever/sim/core/bulk"
 	"github.com/wowsims/forever/sim/core/proto"
 )
@@ -29,10 +30,30 @@ type Racer struct {
 var requests atomic.Int64
 
 func (r *Racer) Race(baseline search.Set, challengers []search.Set) []search.Result {
+	return r.race(baseline, nil, challengers, make([]search.Enchants, len(challengers)))
+}
+
+// RaceEnchants: set with each challenger's enchants against it with baseline's (spec §5 step 4).
+func (r *Racer) RaceEnchants(set search.Set, baseline search.Enchants, challengers []search.Enchants) []search.Result {
+	sets := make([]search.Set, len(challengers))
+	for i := range sets {
+		sets[i] = set
+	}
+	return r.race(set, baseline, sets, challengers)
+}
+
+// Fits: whether the enchant goes on the item, by upstream's rule (an enchant that doesn't fit would be worn anyway).
+func (r *Racer) Fits(enchant, item int) bool {
+	it := core.GetItemByID(int32(item))
+	return it != nil && core.EnchantAppliesToItem(int32(enchant), *it)
+}
+
+// race: challenger i is challengers[i] wearing enchants[i], against baseline wearing baseEnchants.
+func (r *Racer) race(baseline search.Set, baseEnchants search.Enchants, challengers []search.Set, enchants []search.Enchants) []search.Result {
 	if len(challengers) == 0 {
 		return nil
 	}
-	base, err := profile.Build(r.Player, baseline, r.Seed)
+	base, err := profile.Build(r.Player, baseline, baseEnchants, r.Seed)
 	if err != nil {
 		panic(err)
 	}
@@ -41,7 +62,7 @@ func (r *Racer) Race(baseline search.Set, challengers []search.Set) []search.Res
 	base.Raid.Parties[0].Players[0].Consumables, _ = profile.Consumes(r.Consumables, int32(baseline["main hand"]))
 	req := &proto.BulkSimRequest{BaseRequest: base, AllResults: true}
 	for i, c := range challengers {
-		cr, err := profile.Build(r.Player, c, r.Seed)
+		cr, err := profile.Build(r.Player, c, enchants[i], r.Seed)
 		if err != nil {
 			panic(err)
 		}

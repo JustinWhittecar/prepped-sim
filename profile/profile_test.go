@@ -14,7 +14,7 @@ func cat() *proto.Player {
 }
 
 func TestSingleTargetIsOneLevel63BossForFiveMinutesPlusOrMinus20Percent(t *testing.T) {
-	req, err := profile.Build(cat(), search.Set{}, 7)
+	req, err := profile.Build(cat(), search.Set{}, nil, 7)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -32,7 +32,7 @@ func TestSingleTargetIsOneLevel63BossForFiveMinutesPlusOrMinus20Percent(t *testi
 
 func TestTheSetIsWornInUpstreamsSlotOrder(t *testing.T) {
 	set := search.Set{"head": 226792, "finger 2": 13098, "main hand": 18420, "trinket 1": 11815}
-	req, err := profile.Build(cat(), set, 7)
+	req, err := profile.Build(cat(), set, nil, 7)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -55,14 +55,14 @@ func TestBloodElfIsNeverTheReferenceRace(t *testing.T) {
 	// Forever has no Blood Elves; upstream's Race enum still has one.
 	elf := cat()
 	elf.Race = proto.Race_RaceBloodElf
-	if _, err := profile.Build(elf, search.Set{}, 7); err == nil {
+	if _, err := profile.Build(elf, search.Set{}, nil, 7); err == nil {
 		t.Fatal("a Blood Elf reference race must be refused")
 	}
 }
 
 func TestTheRaidHasBlessingsAndTotems(t *testing.T) {
 	// Paladins and shamans are on both factions in Forever: one raid gets both.
-	req, err := profile.Build(cat(), search.Set{}, 7)
+	req, err := profile.Build(cat(), search.Set{}, nil, 7)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -79,12 +79,34 @@ func TestTheRaidHasBlessingsAndTotems(t *testing.T) {
 
 func TestNoRaidLootBuffsInThePreRaidProfile(t *testing.T) {
 	// Atiesh is Naxxramas loot: no Pre-raid raid has one.
-	req, err := profile.Build(cat(), search.Set{}, 7)
+	req, err := profile.Build(cat(), search.Set{}, nil, 7)
 	if err != nil {
 		t.Fatal(err)
 	}
 	pb := req.GetRaid().GetParties()[0].GetBuffs()
 	if pb.GetAtieshDruid()+pb.GetAtieshMage()+pb.GetAtieshPriest()+pb.GetAtieshWarlock() != 0 {
 		t.Fatalf("party buffs = %v, want no Atiesh", pb)
+	}
+}
+
+func TestEnchantsAreWornOnTheirItems(t *testing.T) {
+	// Crusader (effect 1900) on the main hand, +3 Agility (849) on the back; the head has none.
+	set := search.Set{"head": 226792, "back": 13340, "main hand": 18420}
+	req, err := profile.Build(cat(), set, search.Enchants{"main hand": 1900, "back": 849}, 7)
+	if err != nil {
+		t.Fatal(err)
+	}
+	items := req.GetRaid().GetParties()[0].GetPlayers()[0].GetEquipment().GetItems()
+	if items[proto.ItemSlot_ItemSlotMainHand].GetEnchant() != 1900 || items[proto.ItemSlot_ItemSlotBack].GetEnchant() != 849 ||
+		items[proto.ItemSlot_ItemSlotHead].GetEnchant() != 0 {
+		t.Fatalf("enchants: main hand %d, back %d, head %d; want 1900, 849, 0", items[proto.ItemSlot_ItemSlotMainHand].GetEnchant(),
+			items[proto.ItemSlot_ItemSlotBack].GetEnchant(), items[proto.ItemSlot_ItemSlotHead].GetEnchant())
+	}
+}
+
+func TestAnEnchantWithoutAnItemIsRefused(t *testing.T) {
+	// An enchant on an empty position would be dropped silently by upstream: refuse it.
+	if _, err := profile.Build(cat(), search.Set{"head": 226792}, search.Enchants{"back": 849}, 7); err == nil {
+		t.Fatal("an enchant on an empty back must be refused")
 	}
 }
