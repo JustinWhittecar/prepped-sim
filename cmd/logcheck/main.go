@@ -50,10 +50,12 @@ import (
 func init() { sim.RegisterAll() }
 
 // The owner's tolerance (spec §8, set 2026-12-06 before this check existed): mean damage within ±3% of the logs,
-// crit rate within ±1 percentage point.
+// crit rate within ±1 percentage point or (revised by the owner after the first run) within 2 standard errors of the
+// logged rate.
 const (
 	damageTolerancePct = 3.0
 	critTolerancePP    = 1.0
+	critToleranceSE    = 2.0
 )
 
 var compared = []string{combatlog.White, combatlog.Shred, combatlog.Rake, combatlog.Rip, combatlog.Bite}
@@ -69,6 +71,7 @@ var inert = map[int]string{
 	16870: "Clearcasting (talent proc, cost only)", 24932: "Leader of the Pack (talent, in the sim)",
 	1328827: "Poised (talent, in the sim)", 768: "Cat Form", 9634: "Dire Bear Form", 9913: "Prowl", 9821: "Dash",
 	22812: "Barkskin", 17402: "Hurricane", 29166: "Innervate (mana)", 27784: "Nature's Bounty (energy)",
+	1262307: "The Quick and the Dead (legacy points; out of combat only, owner 2026-12-06)",
 	1270842: "Energized (Skyborne racial, mana)", 1302707: "Wild Heart (movement speed)", 18141: "Blessed Sunfruit Juice (spirit)",
 	3223: "Troll's Blood Elixir (health regen)", 1250920: "Elixir of the Phalanx (health, armor)",
 	17548: "Shadow Protection", 27683: "Prayer of Shadow Protection", 10958: "Shadow Protection",
@@ -144,8 +147,8 @@ func main() {
 	}
 	fmt.Printf("combat-log check: %d encounters with %s's COMBATANT_INFO; reference talents: the newest list (%s), simmed as %q\n",
 		len(fights), *guid, fights[len(fights)-1].Key, player.TalentsString)
-	fmt.Printf("player: spec map Druid FERAL_CAT, race %v; targets level %d+; %d iterations, seed %d; tolerance ±%.0f%% damage, ±%.0f pp crit\n",
-		player.Race, *minLevel, *iterations, *seed, damageTolerancePct, critTolerancePP)
+	fmt.Printf("player: spec map Druid FERAL_CAT, race %v; targets level %d+; %d iterations, seed %d; tolerance ±%.0f%% damage, ±%.0f pp or %.0f SE crit\n",
+		player.Race, *minLevel, *iterations, *seed, damageTolerancePct, critTolerancePP, critToleranceSE)
 	if *assume != "" {
 		fmt.Printf("WHAT-IF, not the check: auras %s treated as inert\n", *assume)
 	}
@@ -496,7 +499,7 @@ func report(logHits map[string][]combatlog.Hit, simSum map[string]*acc) {
 		dDiff := (simMean - mean) / mean * 100
 		cDiff := simCrit - logCrit
 		critSE := math.Sqrt(logCrit * (100 - logCrit) / n)
-		dOK, cOK := math.Abs(dDiff) <= damageTolerancePct, math.Abs(cDiff) <= critTolerancePP
+		dOK, cOK := math.Abs(dDiff) <= damageTolerancePct, math.Abs(cDiff) <= max(critTolerancePP, critToleranceSE*critSE)
 		fmt.Printf("%-16s %5d %9.1f %5.1f%% %9.1f %+6.1f%% %5s | %7.1f%% %6.1f %7.1f%% %+7.1f %5s | %s\n", a, used, mean, se, simMean, dDiff, verdict(dOK),
 			logCrit, critSE, simCrit, cDiff, verdict(cOK), verdict(dOK && cOK))
 		if byCP[a] {
