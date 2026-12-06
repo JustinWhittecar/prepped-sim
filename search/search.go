@@ -58,7 +58,7 @@ type Outcome struct {
 
 type Options struct {
 	Exclude map[string]bool // candidates hidden by these filters are left out (the reference profile's filters)
-	Rows    int             // items ranked per slot, best by weights first
+	Rows    int             // items ranked per slot, best by weights first; 0 skips step 5 (no rows, no row races)
 	K       int             // candidates tried per slot: the top K of those given (already filtered), best by weights first
 
 	Start Set // step 1's seed when given (an allowing case starts from the reference best set); nil: weights' picks
@@ -135,8 +135,11 @@ func Run(r Racer, cands []Candidate, opts Options) Outcome {
 			return er.RaceEnchanted(base, enchants, challengers, worn)
 		}
 	}
-	return Outcome{Best: best, Enchants: enchants, BestDPS: r.DPS(best, enchants),
-		Rows: rows(race, best, ranked(cands), opts.Rows), Check: check}
+	out := Outcome{Best: best, Enchants: enchants, BestDPS: r.DPS(best, enchants), Check: check}
+	if opts.Rows > 0 {
+		out.Rows = rows(race, best, ranked(cands), opts.Rows)
+	}
+	return out
 }
 
 // ranked: each export slot's candidates, best by weights first.
@@ -197,8 +200,8 @@ func rows(race func(Set, []Set) []Result, best Set, bySlot map[string][]Candidat
 	return out
 }
 
-// rank: a row per candidate, best first. One the best set wears in `worn` positions is 0 and a tie; any other
-// takes the best of its moves against the best set.
+// rank: a row per candidate, best first, ties together after any outright win. One the best set wears in `worn`
+// positions is 0 and a tie, first among the ties; any other takes the best of its moves against the best set.
 func rank(race func(Set, []Set) []Result, best Set, list []Candidate, worn []string, movesFor func(Candidate) []move) []Row {
 	wearing := map[int]bool{}
 	for _, p := range worn {
@@ -231,7 +234,23 @@ func rank(race func(Set, []Set) []Result, best Set, list []Candidate, worn []str
 			}
 		}
 	}
-	sort.SliceStable(rs, func(i, j int) bool { return rs[i].Delta > rs[j].Delta })
+	// Ties sort together, as 0, with what the best set wears first: a "≈ BiS" row never ranks above it.
+	at := func(r Row) float64 {
+		if r.Tie {
+			return 0
+		}
+		return r.Delta
+	}
+	sort.SliceStable(rs, func(i, j int) bool {
+		a, b := rs[i], rs[j]
+		if at(a) != at(b) {
+			return at(a) > at(b)
+		}
+		if wa, wb := wearing[a.ID], wearing[b.ID]; wa != wb {
+			return wa
+		}
+		return a.Delta > b.Delta
+	})
 	return rs
 }
 

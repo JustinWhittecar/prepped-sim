@@ -18,7 +18,7 @@ on:
             k:
                 description: Candidates tried per slot
                 type: number
-                default: 2
+                default: 5
             prepped_ref:
                 description: Branch, tag or commit of JustinWhittecar/prepped to export from
                 type: string
@@ -139,11 +139,15 @@ jobs:
                   status=0
                   "$RUNNER_TEMP/prepped-sim" "${args[@]}" 2>&1 | tee "$RUN/stdout.txt" || status=$?
                   wall=$(( $(date +%s) - start ))
-                  # The command prints "<n> bulk runs in <duration>" after the gear search.
-                  runs="$(sed -nE 's/^([0-9]+) bulk runs in .*/\1/p' "$RUN/stdout.txt" | tail -1)"
+                  # The command's last line is "total: <n> sims in <duration>": every bulk and lane run of the whole
+                  # run (gear search, enchant pass, filter cases, consumable values).
+                  last="$(tail -n 1 "$RUN/stdout.txt")"
+                  sims="$(sed -nE 's/^total: ([0-9]+) sims in (.+)$/\1/p' <<< "$last")"
+                  simwall="$(sed -nE 's/^total: ([0-9]+) sims in (.+)$/\2/p' <<< "$last")"
                   {
                       echo "wall: ${wall}s"
-                      echo "bulk runs: ${runs:-none printed}"
+                      echo "sims: ${sims:-none printed}"
+                      echo "sim wall: ${simwall:-none printed}"
                       echo "exit: $status"
                   } | tee -a "$RUN/runner.txt"
                   {
@@ -154,8 +158,8 @@ jobs:
                       sed -E 's/^([^:]+): (.*)$/| \1 | \2 |/' "$RUN/runner.txt"
                   } >> "$GITHUB_STEP_SUMMARY"
                   [ "$status" -eq 0 ] || exit "$status"
-                  if [ -z "$runs" ]; then
-                      echo "::error::no '<n> bulk runs' line in the output: throughput not measured"
+                  if [ -z "$sims" ]; then
+                      echo "::error::the last line is not 'total: <n> sims in <duration>': throughput not measured"
                       exit 1
                   fi
 

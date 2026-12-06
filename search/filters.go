@@ -202,7 +202,8 @@ type AllowCase struct {
 }
 
 // Allowing: for each non-empty choice of the reference's exclusions (fewest first, then by name), a full search
-// (steps 1-5, and 3 if asked) with them lifted, seeded from the reference best set ref. Hiding filters (reputation,
+// (steps 1, 2 and 4, and 3 if asked) with them lifted, seeded from the reference best set ref. No rows: emit keeps
+// only a case's best set. Hiding filters (reputation,
 // darkmoon) combined with an allowing choice are not cases yet.
 func Allowing(r Racer, cands []Candidate, ref Set, opts Options) []AllowCase {
 	var excluded []string
@@ -225,7 +226,7 @@ func Allowing(r Racer, cands []Candidate, ref Set, opts Options) []AllowCase {
 	var out []AllowCase
 	for _, allowed := range choices {
 		o := opts
-		o.Start, o.Exclude = ref, map[string]bool{}
+		o.Start, o.Exclude, o.Rows = ref, map[string]bool{}, 0
 		var ticked []string
 		for _, f := range excluded {
 			if !slices.Contains(allowed, f) {
