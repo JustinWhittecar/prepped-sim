@@ -148,6 +148,10 @@ Inferring the tier from attunements and progress is an open item (§12).
     - Druids can use polearms (user, 2026-12-04), unlike Classic 1.12; upstream and Prepped both allow them.
 - **Combat-log checks:** a script compares the maintainer's logs (swing damage, crit rate, procs, armor) with sim
   predictions for the same gear. Each confirmed discrepancy becomes a ledger fact. This is the only real ground truth, so it is part of milestone 1.
+  **Tolerance, set by the owner 2026-12-06 before the check was built or run:** each ability's mean damage (white hits, Shred,
+  Rake ticks, Rip ticks, Ferocious Bite) within **±3%** of the logs, and each crit rate within **±1 percentage point**. It
+  compares damage and crit rate only, never the logged attack power: the log's AP carries a weapon term that isn't real (§8,
+  weapon DPS fact).
 - **MythicSim cross-check (advisory):** for each spec, the best set and top alternatives in each slot are also run through
   [mythicsim-forever-engine](https://github.com/sage3648/mythicsim-forever-engine) (MIT). Rank flips or gaps over 2%
   are listed in the change report as "investigate". They never block a run. The two engines share lineage, so agreement between them is weak
