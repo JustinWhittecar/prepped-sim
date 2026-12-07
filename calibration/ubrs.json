@@ -1,0 +1,1537 @@
+{
+  "source": {
+    "logs": "the maintainer's Forever combat logs",
+    "files": 8,
+    "kills": 46,
+    "from": "2026-11-24",
+    "to": "2026-12-06",
+    "tool": "cmd/calibrate"
+  },
+  "threat": {
+    "rule": "each kill's floor is the most threat per second any other player made on the boss (1 threat per damage) over their pull margin (110% melee, 130% ranged); floor_tps is the 90th percentile of the kills' floors",
+    "melee_margin": 1.1,
+    "ranged_margin": 1.3,
+    "per_kill": {
+      "n": 46,
+      "mean": 468.71,
+      "stdev": 81.23,
+      "p10": 385.45,
+      "p50": 458.15,
+      "p90": 589.02,
+      "min": 301.3,
+      "max": 651.08
+    },
+    "floor_tps": 589
+  },
+  "bosses": [
+    {
+      "encounter": 3062,
+      "name": "Pyroguard Emberseer",
+      "level": 60,
+      "kills": 11,
+      "kill_seconds": {
+        "n": 11,
+        "mean": 19.13,
+        "stdev": 3.67,
+        "p10": 14.57,
+        "p50": 19.08,
+        "p90": 23.07,
+        "min": 14.17,
+        "max": 25.2
+      },
+      "tank_classes": {
+        "bear": 5,
+        "warrior": 6
+      },
+      "tank_share": {
+        "n": 11,
+        "mean": 0.92,
+        "stdev": 0.09,
+        "p10": 0.8,
+        "p50": 0.92,
+        "p90": 1,
+        "min": 0.73,
+        "max": 1
+      },
+      "melee": {
+        "attempts": 96,
+        "attempts_per_second": 0.4561,
+        "swing_seconds": 2.193,
+        "gap_p50_seconds": 2.009,
+        "school": 4,
+        "outcomes": {
+          "crit": 0.0104,
+          "dodge": 0.2188,
+          "hit": 0.6458,
+          "miss": 0.0625,
+          "parry": 0.0625
+        },
+        "base": {
+          "n": 63,
+          "mean": 1371.9,
+          "stdev": 170.68,
+          "p10": 1134.4,
+          "p50": 1390,
+          "p90": 1582.6,
+          "min": 959,
+          "max": 1632
+        },
+        "boss_ap": {
+          "n": 63,
+          "mean": 460.38,
+          "stdev": 72.23,
+          "p10": 298,
+          "p50": 502,
+          "p90": 502,
+          "min": 253,
+          "max": 502
+        },
+        "taken_per_second": 359.2,
+        "base_per_second": 410.6
+      },
+      "spells": [
+        {
+          "id": 16079,
+          "name": "Fire Nova",
+          "school": 4,
+          "attempts": 6,
+          "hits": 6,
+          "base": {
+            "n": 6,
+            "mean": 2160.67,
+            "stdev": 97.62,
+            "p10": 2091,
+            "p50": 2143.5,
+            "p90": 2247.5,
+            "min": 2056,
+            "max": 2347
+          },
+          "taken_per_second": 48.3,
+          "base_per_second": 61.6
+        },
+        {
+          "id": 13376,
+          "name": "Fire Shield",
+          "school": 4,
+          "attempts": 66,
+          "hits": 58,
+          "base": {
+            "n": 58,
+            "mean": 73,
+            "stdev": 0,
+            "p10": 73,
+            "p50": 73,
+            "p90": 73,
+            "min": 73,
+            "max": 73
+          },
+          "taken_per_second": 29.2,
+          "base_per_second": 20.1
+        },
+        {
+          "id": 16536,
+          "name": "Flame Buffet",
+          "school": 4,
+          "attempts": 20,
+          "hits": 17,
+          "base": {
+            "n": 17,
+            "mean": 119.71,
+            "stdev": 0.99,
+            "p10": 118.6,
+            "p50": 120,
+            "p90": 121,
+            "min": 118,
+            "max": 121
+          },
+          "taken_per_second": 11.5,
+          "base_per_second": 9.7
+        }
+      ],
+      "tank": {
+        "kills": 11,
+        "armor": {
+          "n": 11,
+          "mean": 9804.73,
+          "stdev": 2731.96,
+          "p10": 6912,
+          "p50": 8619,
+          "p90": 12302,
+          "min": 6704,
+          "max": 15571
+        },
+        "taken_per_second": {
+          "n": 11,
+          "mean": 447.4,
+          "stdev": 159.56,
+          "p10": 277.9,
+          "p50": 431.49,
+          "p90": 630.66,
+          "min": 226.16,
+          "max": 674.09
+        },
+        "healed_per_second": {
+          "n": 11,
+          "mean": 357.91,
+          "stdev": 121.18,
+          "p10": 202.55,
+          "p50": 399.66,
+          "p90": 483.58,
+          "min": 198.96,
+          "max": 566.23
+        }
+      },
+      "tank_by_class": {
+        "bear": {
+          "kills": 5,
+          "armor": {
+            "n": 5,
+            "mean": 12162,
+            "stdev": 2250.15,
+            "p10": 10128.4,
+            "p50": 12302,
+            "p90": 14263.4,
+            "min": 9372,
+            "max": 15571
+          },
+          "taken_per_second": {
+            "n": 5,
+            "mean": 577.85,
+            "stdev": 96.66,
+            "p10": 471.84,
+            "p50": 620.63,
+            "p90": 656.72,
+            "min": 431.49,
+            "max": 674.09
+          },
+          "healed_per_second": {
+            "n": 5,
+            "mean": 462.46,
+            "stdev": 64.07,
+            "p10": 419.88,
+            "p50": 422.04,
+            "p90": 533.17,
+            "min": 418.47,
+            "max": 566.23
+          }
+        },
+        "warrior": {
+          "kills": 6,
+          "armor": {
+            "n": 6,
+            "mean": 7840.33,
+            "stdev": 830.25,
+            "p10": 6808,
+            "p50": 8141.5,
+            "p90": 8571.5,
+            "min": 6704,
+            "max": 8619
+          },
+          "taken_per_second": {
+            "n": 6,
+            "mean": 338.7,
+            "stdev": 110.69,
+            "p10": 252.03,
+            "p50": 312.18,
+            "p90": 451.89,
+            "min": 226.16,
+            "max": 546.17
+          },
+          "healed_per_second": {
+            "n": 6,
+            "mean": 270.79,
+            "stdev": 77.75,
+            "p10": 200.75,
+            "p50": 259.37,
+            "p90": 352.25,
+            "min": 198.96,
+            "max": 399.66
+          }
+        }
+      },
+      "top_dps": {
+        "n": 11,
+        "mean": 502.38,
+        "stdev": 107.08,
+        "p10": 390.26,
+        "p50": 472.79,
+        "p90": 664.85,
+        "min": 363.6,
+        "max": 679.64
+      },
+      "top_dps_melee": 0.455,
+      "floor_per_kill": {
+        "n": 11,
+        "mean": 442.98,
+        "stdev": 100.64,
+        "p10": 329.11,
+        "p50": 429.8,
+        "p90": 604.41,
+        "min": 308.17,
+        "max": 617.86
+      }
+    },
+    {
+      "encounter": 3063,
+      "name": "Warchief Rend Blackhand",
+      "level": 62,
+      "kills": 11,
+      "kill_seconds": {
+        "n": 11,
+        "mean": 45.88,
+        "stdev": 5.85,
+        "p10": 37.6,
+        "p50": 45.47,
+        "p90": 53.17,
+        "min": 35.26,
+        "max": 55.22
+      },
+      "tank_classes": {
+        "bear": 6,
+        "warrior": 5
+      },
+      "tank_share": {
+        "n": 11,
+        "mean": 0.78,
+        "stdev": 0.14,
+        "p10": 0.62,
+        "p50": 0.74,
+        "p90": 0.95,
+        "min": 0.58,
+        "max": 0.95
+      },
+      "melee": {
+        "attempts": 172,
+        "attempts_per_second": 0.3408,
+        "swing_seconds": 2.934,
+        "gap_p50_seconds": 2.39,
+        "school": 1,
+        "outcomes": {
+          "crit": 0.0233,
+          "dodge": 0.1512,
+          "hit": 0.6686,
+          "miss": 0.0581,
+          "other": 0.0523,
+          "parry": 0.0465
+        },
+        "base": {
+          "n": 119,
+          "mean": 1415.39,
+          "stdev": 364.05,
+          "p10": 1056.6,
+          "p50": 1269,
+          "p90": 1947.2,
+          "min": 872,
+          "max": 2163
+        },
+        "boss_ap": {
+          "n": 119,
+          "mean": 456.41,
+          "stdev": 85.25,
+          "p10": 317,
+          "p50": 474,
+          "p90": 521,
+          "min": 270,
+          "max": 521
+        },
+        "taken_per_second": 116.6,
+        "base_per_second": 333.7
+      },
+      "spells": [
+        {
+          "id": 16390,
+          "name": "Flame Breath",
+          "school": 4,
+          "attempts": 9,
+          "hits": 9,
+          "base": {
+            "n": 9,
+            "mean": 1260,
+            "stdev": 0,
+            "p10": 1260,
+            "p50": 1260,
+            "p90": 1260,
+            "min": 1260,
+            "max": 1260
+          },
+          "taken_per_second": 19.3,
+          "base_per_second": 22.5
+        },
+        {
+          "id": 16359,
+          "name": "Corrosive Acid Breath",
+          "school": 8,
+          "attempts": 44,
+          "hits": 39,
+          "base": {
+            "n": 39,
+            "mean": 242.85,
+            "stdev": 299.64,
+            "p10": 91,
+            "p50": 91,
+            "p90": 872,
+            "min": 91,
+            "max": 872
+          },
+          "taken_per_second": 18.5,
+          "base_per_second": 18.8
+        },
+        {
+          "id": 15589,
+          "name": "Whirlwind",
+          "school": 1,
+          "attempts": 14,
+          "hits": 10,
+          "base": {
+            "n": 10,
+            "mean": 2440,
+            "stdev": 97.42,
+            "p10": 2300.2,
+            "p50": 2435.5,
+            "p90": 2561.3,
+            "min": 2284,
+            "max": 2564
+          },
+          "taken_per_second": 16,
+          "base_per_second": 48.3
+        },
+        {
+          "id": 16350,
+          "name": "Freeze",
+          "school": 16,
+          "attempts": 16,
+          "hits": 14,
+          "base": {
+            "n": 14,
+            "mean": 426.43,
+            "stdev": 330.91,
+            "p10": 143.9,
+            "p50": 160.5,
+            "p90": 807.5,
+            "min": 139,
+            "max": 853
+          },
+          "taken_per_second": 11.7,
+          "base_per_second": 11.8
+        },
+        {
+          "id": 15754,
+          "name": "Cleave",
+          "school": 1,
+          "attempts": 8,
+          "hits": 5,
+          "base": {
+            "n": 5,
+            "mean": 2200.4,
+            "stdev": 163.7,
+            "p10": 2028,
+            "p50": 2228,
+            "p90": 2339.4,
+            "min": 1942,
+            "max": 2347
+          },
+          "taken_per_second": 7.8,
+          "base_per_second": 21.8
+        },
+        {
+          "id": 15708,
+          "name": "Mortal Strike",
+          "school": 1,
+          "attempts": 6,
+          "hits": 2,
+          "base": {
+            "n": 2,
+            "mean": 5015.5,
+            "stdev": 358.5,
+            "p10": 4812.7,
+            "p50": 5015.5,
+            "p90": 5218.3,
+            "min": 4762,
+            "max": 5269
+          },
+          "taken_per_second": 7.3,
+          "base_per_second": 19.9
+        },
+        {
+          "id": 10101,
+          "name": "Knock Away",
+          "school": 1,
+          "attempts": 8,
+          "hits": 6,
+          "base": {
+            "n": 6,
+            "mean": 1120.83,
+            "stdev": 95.01,
+            "p10": 1021,
+            "p50": 1134.5,
+            "p90": 1207,
+            "min": 955,
+            "max": 1220
+          },
+          "taken_per_second": 4.3,
+          "base_per_second": 13.3
+        }
+      ],
+      "tank": {
+        "kills": 11,
+        "armor": {
+          "n": 11,
+          "mean": 9268.45,
+          "stdev": 2499.51,
+          "p10": 6896,
+          "p50": 7873,
+          "p90": 12573,
+          "min": 6704,
+          "max": 13047
+        },
+        "taken_per_second": {
+          "n": 11,
+          "mean": 200.43,
+          "stdev": 44.51,
+          "p10": 145.32,
+          "p50": 205.28,
+          "p90": 237.49,
+          "min": 131.87,
+          "max": 279.26
+        },
+        "healed_per_second": {
+          "n": 11,
+          "mean": 186.74,
+          "stdev": 51.98,
+          "p10": 119.59,
+          "p50": 205.28,
+          "p90": 225.92,
+          "min": 103.28,
+          "max": 279.26
+        },
+        "armor_check": {
+          "hits": 77,
+          "logged_reduction": 0.6584,
+          "formula_reduction": 0.6406
+        }
+      },
+      "tank_by_class": {
+        "bear": {
+          "kills": 6,
+          "armor": {
+            "n": 6,
+            "mean": 11100.5,
+            "stdev": 1882.51,
+            "p10": 8990,
+            "p50": 11501.5,
+            "p90": 12810,
+            "min": 7873,
+            "max": 13047
+          },
+          "taken_per_second": {
+            "n": 6,
+            "mean": 221.53,
+            "stdev": 33.26,
+            "p10": 192.56,
+            "p50": 213.66,
+            "p90": 258.37,
+            "min": 192.07,
+            "max": 279.26
+          },
+          "healed_per_second": {
+            "n": 6,
+            "mean": 202.06,
+            "stdev": 58.9,
+            "p10": 139.94,
+            "p50": 213.66,
+            "p90": 252.59,
+            "min": 103.28,
+            "max": 279.26
+          },
+          "armor_check": {
+            "hits": 64,
+            "logged_reduction": 0.6685,
+            "formula_reduction": 0.6577
+          }
+        },
+        "warrior": {
+          "kills": 5,
+          "armor": {
+            "n": 5,
+            "mean": 7070,
+            "stdev": 336.15,
+            "p10": 6780.8,
+            "p50": 6896,
+            "p90": 7434.2,
+            "min": 6704,
+            "max": 7463
+          },
+          "taken_per_second": {
+            "n": 5,
+            "mean": 175.1,
+            "stdev": 45.83,
+            "p10": 137.25,
+            "p50": 148.67,
+            "p90": 224.97,
+            "min": 131.87,
+            "max": 225.54
+          },
+          "healed_per_second": {
+            "n": 5,
+            "mean": 168.36,
+            "stdev": 40.55,
+            "p10": 130.66,
+            "p50": 154.06,
+            "p90": 210.81,
+            "min": 119.59,
+            "max": 212.24
+          },
+          "armor_check": {
+            "hits": 13,
+            "logged_reduction": 0.6089,
+            "formula_reduction": 0.5565
+          }
+        }
+      },
+      "top_dps": {
+        "n": 11,
+        "mean": 581.12,
+        "stdev": 59.26,
+        "p10": 525.04,
+        "p50": 585.08,
+        "p90": 624.49,
+        "min": 500.8,
+        "max": 716.19
+      },
+      "top_dps_melee": 0.545,
+      "floor_per_kill": {
+        "n": 11,
+        "mean": 492.26,
+        "stdev": 68.64,
+        "p10": 420.96,
+        "p50": 480.37,
+        "p90": 554.65,
+        "min": 403.87,
+        "max": 651.08
+      }
+    },
+    {
+      "encounter": 3068,
+      "name": "The Beast",
+      "level": 62,
+      "kills": 11,
+      "kill_seconds": {
+        "n": 11,
+        "mean": 63.09,
+        "stdev": 14.19,
+        "p10": 53.15,
+        "p50": 57.95,
+        "p90": 72.41,
+        "min": 52.85,
+        "max": 100.32
+      },
+      "tank_classes": {
+        "bear": 5,
+        "warrior": 6
+      },
+      "tank_share": {
+        "n": 11,
+        "mean": 0.98,
+        "stdev": 0.04,
+        "p10": 0.95,
+        "p50": 1,
+        "p90": 1,
+        "min": 0.89,
+        "max": 1
+      },
+      "melee": {
+        "attempts": 250,
+        "attempts_per_second": 0.3603,
+        "swing_seconds": 2.776,
+        "gap_p50_seconds": 2.4,
+        "school": 1,
+        "outcomes": {
+          "crit": 0.012,
+          "dodge": 0.176,
+          "hit": 0.628,
+          "miss": 0.072,
+          "other": 0.036,
+          "parry": 0.076
+        },
+        "base": {
+          "n": 160,
+          "mean": 2298.76,
+          "stdev": 255.67,
+          "p10": 1977.7,
+          "p50": 2279.5,
+          "p90": 2680.3,
+          "min": 1663,
+          "max": 2826
+        },
+        "boss_ap": {
+          "n": 160,
+          "mean": 441.78,
+          "stdev": 97.95,
+          "p10": 270,
+          "p50": 474,
+          "p90": 521,
+          "min": 270,
+          "max": 521
+        },
+        "taken_per_second": 184.2,
+        "base_per_second": 530
+      },
+      "spells": [
+        {
+          "id": 16144,
+          "name": "Fire Blast",
+          "school": 4,
+          "attempts": 53,
+          "hits": 53,
+          "base": {
+            "n": 53,
+            "mean": 2538.98,
+            "stdev": 111.68,
+            "p10": 2378,
+            "p50": 2615,
+            "p90": 2615,
+            "min": 2378,
+            "max": 2615
+          },
+          "taken_per_second": 163.4,
+          "base_per_second": 193.9
+        },
+        {
+          "id": 15570,
+          "name": "Immolate",
+          "school": 4,
+          "attempts": 107,
+          "hits": 103,
+          "base": {
+            "n": 103,
+            "mean": 539.92,
+            "stdev": 378.86,
+            "p10": 231,
+            "p50": 255,
+            "p90": 1046,
+            "min": 231,
+            "max": 1046
+          },
+          "taken_per_second": 74.1,
+          "base_per_second": 80.1
+        },
+        {
+          "id": 16788,
+          "name": "Fireball",
+          "school": 4,
+          "attempts": 20,
+          "hits": 19,
+          "base": {
+            "n": 19,
+            "mean": 1571.05,
+            "stdev": 180.43,
+            "p10": 1313.4,
+            "p50": 1621,
+            "p90": 1776,
+            "min": 1276,
+            "max": 1855
+          },
+          "taken_per_second": 36.2,
+          "base_per_second": 43
+        },
+        {
+          "id": 16785,
+          "name": "Flamebreak",
+          "school": 4,
+          "attempts": 11,
+          "hits": 9,
+          "base": {
+            "n": 9,
+            "mean": 1743.56,
+            "stdev": 109.15,
+            "p10": 1610.2,
+            "p50": 1764,
+            "p90": 1839.6,
+            "min": 1559,
+            "max": 1926
+          },
+          "taken_per_second": 21.9,
+          "base_per_second": 22.6
+        },
+        {
+          "id": 16636,
+          "name": "Berserker Charge",
+          "school": 1,
+          "attempts": 7,
+          "hits": 7,
+          "base": {
+            "n": 7,
+            "mean": 457.71,
+            "stdev": 18.55,
+            "p10": 435.6,
+            "p50": 467,
+            "p90": 474.4,
+            "min": 432,
+            "max": 478
+          },
+          "taken_per_second": 1.7,
+          "base_per_second": 4.6
+        },
+        {
+          "id": 14100,
+          "name": "Terrifying Roar",
+          "school": 1,
+          "attempts": 1,
+          "hits": 0,
+          "base": {
+            "n": 0,
+            "mean": 0,
+            "stdev": 0,
+            "p10": 0,
+            "p50": 0,
+            "p90": 0,
+            "min": 0,
+            "max": 0
+          },
+          "taken_per_second": 0,
+          "base_per_second": 0
+        }
+      ],
+      "tank": {
+        "kills": 11,
+        "armor": {
+          "n": 11,
+          "mean": 8974.91,
+          "stdev": 2362.81,
+          "p10": 6728,
+          "p50": 7931,
+          "p90": 12302,
+          "min": 6704,
+          "max": 12743
+        },
+        "taken_per_second": {
+          "n": 11,
+          "mean": 478.55,
+          "stdev": 67.23,
+          "p10": 391.03,
+          "p50": 478.96,
+          "p90": 548.78,
+          "min": 387.24,
+          "max": 575.83
+        },
+        "healed_per_second": {
+          "n": 11,
+          "mean": 471.21,
+          "stdev": 94.19,
+          "p10": 366.72,
+          "p50": 457.69,
+          "p90": 534.53,
+          "min": 354.02,
+          "max": 682.6
+        },
+        "armor_check": {
+          "hits": 90,
+          "logged_reduction": 0.6737,
+          "formula_reduction": 0.6463
+        }
+      },
+      "tank_by_class": {
+        "bear": {
+          "kills": 5,
+          "armor": {
+            "n": 5,
+            "mean": 11056.4,
+            "stdev": 1884.62,
+            "p10": 9175.8,
+            "p50": 11263,
+            "p90": 12566.6,
+            "min": 7931,
+            "max": 12743
+          },
+          "taken_per_second": {
+            "n": 5,
+            "mean": 530.27,
+            "stdev": 46.32,
+            "p10": 486.27,
+            "p50": 537.23,
+            "p90": 565.01,
+            "min": 452.37,
+            "max": 575.83
+          },
+          "healed_per_second": {
+            "n": 5,
+            "mean": 544.03,
+            "stdev": 83.4,
+            "p10": 480.05,
+            "p50": 531.76,
+            "p90": 623.37,
+            "min": 457.69,
+            "max": 682.6
+          },
+          "armor_check": {
+            "hits": 79,
+            "logged_reduction": 0.6798,
+            "formula_reduction": 0.6574
+          }
+        },
+        "warrior": {
+          "kills": 6,
+          "armor": {
+            "n": 6,
+            "mean": 7240.33,
+            "stdev": 617.43,
+            "p10": 6716,
+            "p50": 7110,
+            "p90": 7895,
+            "min": 6704,
+            "max": 8327
+          },
+          "taken_per_second": {
+            "n": 6,
+            "mean": 435.45,
+            "stdev": 49.2,
+            "p10": 389.13,
+            "p50": 427.48,
+            "p90": 489.74,
+            "min": 387.24,
+            "max": 500.52
+          },
+          "healed_per_second": {
+            "n": 6,
+            "mean": 410.52,
+            "stdev": 49.57,
+            "p10": 360.37,
+            "p50": 405.18,
+            "p90": 466.03,
+            "min": 354.02,
+            "max": 483.54
+          },
+          "armor_check": {
+            "hits": 11,
+            "logged_reduction": 0.6299,
+            "formula_reduction": 0.5661
+          }
+        }
+      },
+      "top_dps": {
+        "n": 11,
+        "mean": 544,
+        "stdev": 112.17,
+        "p10": 433.19,
+        "p50": 536.81,
+        "p90": 663.02,
+        "min": 331.43,
+        "max": 684.94
+      },
+      "top_dps_melee": 0.364,
+      "floor_per_kill": {
+        "n": 11,
+        "mean": 455.45,
+        "stdev": 82.5,
+        "p10": 393.81,
+        "p50": 463.91,
+        "p90": 510.02,
+        "min": 301.3,
+        "max": 622.67
+      }
+    },
+    {
+      "encounter": 3069,
+      "name": "General Drakkisath",
+      "level": 62,
+      "kills": 11,
+      "kill_seconds": {
+        "n": 11,
+        "mean": 61.16,
+        "stdev": 8.67,
+        "p10": 51.2,
+        "p50": 61.42,
+        "p90": 69.59,
+        "min": 48.69,
+        "max": 76.22
+      },
+      "tank_classes": {
+        "bear": 5,
+        "paladin": 1,
+        "warrior": 5
+      },
+      "tank_share": {
+        "n": 11,
+        "mean": 0.62,
+        "stdev": 0.13,
+        "p10": 0.5,
+        "p50": 0.58,
+        "p90": 0.68,
+        "min": 0.48,
+        "max": 0.96
+      },
+      "melee": {
+        "attempts": 151,
+        "attempts_per_second": 0.2244,
+        "swing_seconds": 4.456,
+        "gap_p50_seconds": 2.019,
+        "school": 1,
+        "outcomes": {
+          "crit": 0.0199,
+          "dodge": 0.1722,
+          "hit": 0.6821,
+          "miss": 0.0596,
+          "other": 0.0132,
+          "parry": 0.053
+        },
+        "base": {
+          "n": 106,
+          "mean": 2372.56,
+          "stdev": 318.03,
+          "p10": 1990.5,
+          "p50": 2418.5,
+          "p90": 2752,
+          "min": 1668,
+          "max": 3000
+        },
+        "boss_ap": {
+          "n": 106,
+          "mean": 390.9,
+          "stdev": 105.93,
+          "p10": 270,
+          "p50": 317,
+          "p90": 521,
+          "min": 270,
+          "max": 521
+        },
+        "taken_per_second": 164.5,
+        "base_per_second": 373.8
+      },
+      "spells": [
+        {
+          "id": 16419,
+          "name": "Flamestrike",
+          "school": 4,
+          "attempts": 66,
+          "hits": 65,
+          "base": {
+            "n": 65,
+            "mean": 940.02,
+            "stdev": 866.31,
+            "p10": 476,
+            "p50": 523,
+            "p90": 2657,
+            "min": 476,
+            "max": 2877
+          },
+          "taken_per_second": 74.3,
+          "base_per_second": 90.8
+        },
+        {
+          "id": 15588,
+          "name": "Thunderclap",
+          "school": 8,
+          "attempts": 29,
+          "hits": 25,
+          "base": {
+            "n": 25,
+            "mean": 1752.72,
+            "stdev": 764.98,
+            "p10": 261.6,
+            "p50": 2126,
+            "p90": 2204.6,
+            "min": 257,
+            "max": 2261
+          },
+          "taken_per_second": 56.5,
+          "base_per_second": 65.1
+        },
+        {
+          "id": 16805,
+          "name": "Conflagration",
+          "school": 4,
+          "attempts": 85,
+          "hits": 84,
+          "base": {
+            "n": 84,
+            "mean": 300,
+            "stdev": 0,
+            "p10": 300,
+            "p50": 300,
+            "p90": 300,
+            "min": 300,
+            "max": 300
+          },
+          "taken_per_second": 35.8,
+          "base_per_second": 37.5
+        },
+        {
+          "id": 15754,
+          "name": "Cleave",
+          "school": 1,
+          "attempts": 27,
+          "hits": 20,
+          "base": {
+            "n": 20,
+            "mean": 2520.7,
+            "stdev": 329.94,
+            "p10": 2068.5,
+            "p50": 2554,
+            "p90": 2924,
+            "min": 1980,
+            "max": 3173
+          },
+          "taken_per_second": 32.6,
+          "base_per_second": 74.9
+        },
+        {
+          "id": 12097,
+          "name": "Pierce Armor",
+          "school": 1,
+          "attempts": 2,
+          "hits": 0,
+          "base": {
+            "n": 0,
+            "mean": 0,
+            "stdev": 0,
+            "p10": 0,
+            "p50": 0,
+            "p90": 0,
+            "min": 0,
+            "max": 0
+          },
+          "taken_per_second": 0,
+          "base_per_second": 0
+        }
+      ],
+      "tank": {
+        "kills": 11,
+        "armor": {
+          "n": 11,
+          "mean": 7284.82,
+          "stdev": 2500.06,
+          "p10": 4109,
+          "p50": 6896,
+          "p90": 9817,
+          "min": 3365,
+          "max": 12573
+        },
+        "taken_per_second": {
+          "n": 11,
+          "mean": 364.97,
+          "stdev": 112.27,
+          "p10": 238.7,
+          "p50": 363.38,
+          "p90": 510.86,
+          "min": 131.72,
+          "max": 511.06
+        },
+        "healed_per_second": {
+          "n": 11,
+          "mean": 364.9,
+          "stdev": 110.61,
+          "p10": 256.9,
+          "p50": 392.5,
+          "p90": 455.63,
+          "min": 141.27,
+          "max": 551
+        },
+        "armor_check": {
+          "hits": 69,
+          "logged_reduction": 0.5359,
+          "formula_reduction": 0.5134
+        }
+      },
+      "tank_by_class": {
+        "bear": {
+          "kills": 5,
+          "armor": {
+            "n": 5,
+            "mean": 7305,
+            "stdev": 3879.91,
+            "p10": 3662.6,
+            "p50": 6661,
+            "p90": 11470.6,
+            "min": 3365,
+            "max": 12573
+          },
+          "taken_per_second": {
+            "n": 5,
+            "mean": 449.17,
+            "stdev": 67.47,
+            "p10": 377.32,
+            "p50": 468.39,
+            "p90": 510.98,
+            "min": 375.47,
+            "max": 511.06
+          },
+          "healed_per_second": {
+            "n": 5,
+            "mean": 450.83,
+            "stdev": 63,
+            "p10": 396.2,
+            "p50": 453.26,
+            "p90": 512.85,
+            "min": 392.5,
+            "max": 551
+          },
+          "armor_check": {
+            "hits": 62,
+            "logged_reduction": 0.5285,
+            "formula_reduction": 0.5086
+          }
+        },
+        "paladin": {
+          "kills": 1,
+          "armor": {
+            "n": 1,
+            "mean": 6521,
+            "stdev": 0,
+            "p10": 6521,
+            "p50": 6521,
+            "p90": 6521,
+            "min": 6521,
+            "max": 6521
+          },
+          "taken_per_second": {
+            "n": 1,
+            "mean": 321.48,
+            "stdev": 0,
+            "p10": 321.48,
+            "p50": 321.48,
+            "p90": 321.48,
+            "min": 321.48,
+            "max": 321.48
+          },
+          "healed_per_second": {
+            "n": 1,
+            "mean": 294.71,
+            "stdev": 0,
+            "p10": 294.71,
+            "p50": 294.71,
+            "p90": 294.71,
+            "min": 294.71,
+            "max": 294.71
+          },
+          "armor_check": {
+            "hits": 3,
+            "logged_reduction": 0.6085,
+            "formula_reduction": 0.5349
+          }
+        },
+        "warrior": {
+          "kills": 5,
+          "armor": {
+            "n": 5,
+            "mean": 7417.4,
+            "stdev": 635.45,
+            "p10": 6795.2,
+            "p50": 7324,
+            "p90": 8082.8,
+            "min": 6728,
+            "max": 8136
+          },
+          "taken_per_second": {
+            "n": 5,
+            "mean": 289.47,
+            "stdev": 102.45,
+            "p10": 174.51,
+            "p50": 356.53,
+            "p90": 360.83,
+            "min": 131.72,
+            "max": 363.38
+          },
+          "healed_per_second": {
+            "n": 5,
+            "mean": 293.02,
+            "stdev": 98.49,
+            "p10": 187.52,
+            "p50": 319.41,
+            "p90": 377.59,
+            "min": 141.27,
+            "max": 392.88
+          },
+          "armor_check": {
+            "hits": 4,
+            "logged_reduction": 0.5964,
+            "formula_reduction": 0.5708
+          }
+        }
+      },
+      "top_dps": {
+        "n": 11,
+        "mean": 582.2,
+        "stdev": 74.53,
+        "p10": 499.17,
+        "p50": 581.11,
+        "p90": 651.43,
+        "min": 475.18,
+        "max": 716.72
+      },
+      "top_dps_melee": 0.455,
+      "floor_per_kill": {
+        "n": 11,
+        "mean": 488.12,
+        "stdev": 73.83,
+        "p10": 412.72,
+        "p50": 453.79,
+        "p90": 582.16,
+        "min": 390.36,
+        "max": 595.88
+      }
+    },
+    {
+      "encounter": 3070,
+      "name": "Lord Valthalak",
+      "level": 63,
+      "kills": 2,
+      "kill_seconds": {
+        "n": 2,
+        "mean": 112.13,
+        "stdev": 19.13,
+        "p10": 101.31,
+        "p50": 112.13,
+        "p90": 122.94,
+        "min": 98.6,
+        "max": 125.65
+      },
+      "tank_classes": {
+        "bear": 1,
+        "warrior": 1
+      },
+      "tank_share": {
+        "n": 2,
+        "mean": 0.99,
+        "stdev": 0.02,
+        "p10": 0.98,
+        "p50": 0.99,
+        "p90": 1,
+        "min": 0.98,
+        "max": 1
+      },
+      "melee": {
+        "attempts": 90,
+        "attempts_per_second": 0.4013,
+        "swing_seconds": 2.492,
+        "gap_p50_seconds": 2.012,
+        "school": 1,
+        "outcomes": {
+          "crit": 0.0222,
+          "crushing": 0.1,
+          "dodge": 0.1,
+          "hit": 0.6667,
+          "miss": 0.0667,
+          "parry": 0.0444
+        },
+        "base": {
+          "n": 71,
+          "mean": 2590.46,
+          "stdev": 287.63,
+          "p10": 2249,
+          "p50": 2541,
+          "p90": 2943,
+          "min": 2010,
+          "max": 3466
+        },
+        "boss_ap": {
+          "n": 71,
+          "mean": 312.15,
+          "stdev": 91.85,
+          "p10": 244,
+          "p50": 289,
+          "p90": 493,
+          "min": 244,
+          "max": 493
+        },
+        "taken_per_second": 297.3,
+        "base_per_second": 820.2
+      },
+      "spells": [
+        {
+          "id": 27338,
+          "name": "Shadow Staff",
+          "school": 32,
+          "attempts": 25,
+          "hits": 21,
+          "base": {
+            "n": 21,
+            "mean": 1516.19,
+            "stdev": 107.64,
+            "p10": 1395,
+            "p50": 1507,
+            "p90": 1663,
+            "min": 1320,
+            "max": 1679
+          },
+          "taken_per_second": 88.9,
+          "base_per_second": 142
+        },
+        {
+          "id": 27383,
+          "name": "Shadow Bolt Volley",
+          "school": 32,
+          "attempts": 11,
+          "hits": 11,
+          "base": {
+            "n": 11,
+            "mean": 1025.55,
+            "stdev": 95.6,
+            "p10": 934,
+            "p50": 986,
+            "p90": 1096,
+            "min": 896,
+            "max": 1227
+          },
+          "taken_per_second": 34.6,
+          "base_per_second": 50.3
+        },
+        {
+          "id": 27286,
+          "name": "Shadow Wrath",
+          "school": 32,
+          "attempts": 14,
+          "hits": 12,
+          "base": {
+            "n": 12,
+            "mean": 499.5,
+            "stdev": 0.52,
+            "p10": 499,
+            "p50": 499.5,
+            "p90": 500,
+            "min": 499,
+            "max": 500
+          },
+          "taken_per_second": 16.4,
+          "base_per_second": 26.7
+        }
+      ],
+      "tank": {
+        "kills": 2,
+        "armor": {
+          "n": 2,
+          "mean": 8969.5,
+          "stdev": 2932.37,
+          "p10": 7310.7,
+          "p50": 8969.5,
+          "p90": 10628.3,
+          "min": 6896,
+          "max": 11043
+        },
+        "taken_per_second": {
+          "n": 2,
+          "mean": 449.31,
+          "stdev": 141.62,
+          "p10": 369.2,
+          "p50": 449.31,
+          "p90": 529.43,
+          "min": 349.17,
+          "max": 549.46
+        },
+        "healed_per_second": {
+          "n": 2,
+          "mean": 427.09,
+          "stdev": 127.69,
+          "p10": 354.86,
+          "p50": 427.09,
+          "p90": 499.32,
+          "min": 336.8,
+          "max": 517.38
+        },
+        "armor_check": {
+          "hits": 34,
+          "logged_reduction": 0.663,
+          "formula_reduction": 0.6343
+        }
+      },
+      "tank_by_class": {
+        "bear": {
+          "kills": 1,
+          "armor": {
+            "n": 1,
+            "mean": 11043,
+            "stdev": 0,
+            "p10": 11043,
+            "p50": 11043,
+            "p90": 11043,
+            "min": 11043,
+            "max": 11043
+          },
+          "taken_per_second": {
+            "n": 1,
+            "mean": 549.46,
+            "stdev": 0,
+            "p10": 549.46,
+            "p50": 549.46,
+            "p90": 549.46,
+            "min": 549.46,
+            "max": 549.46
+          },
+          "healed_per_second": {
+            "n": 1,
+            "mean": 517.38,
+            "stdev": 0,
+            "p10": 517.38,
+            "p50": 517.38,
+            "p90": 517.38,
+            "min": 517.38,
+            "max": 517.38
+          },
+          "armor_check": {
+            "hits": 27,
+            "logged_reduction": 0.6781,
+            "formula_reduction": 0.6574
+          }
+        },
+        "warrior": {
+          "kills": 1,
+          "armor": {
+            "n": 1,
+            "mean": 6896,
+            "stdev": 0,
+            "p10": 6896,
+            "p50": 6896,
+            "p90": 6896,
+            "min": 6896,
+            "max": 6896
+          },
+          "taken_per_second": {
+            "n": 1,
+            "mean": 349.17,
+            "stdev": 0,
+            "p10": 349.17,
+            "p50": 349.17,
+            "p90": 349.17,
+            "min": 349.17,
+            "max": 349.17
+          },
+          "healed_per_second": {
+            "n": 1,
+            "mean": 336.8,
+            "stdev": 0,
+            "p10": 336.8,
+            "p50": 336.8,
+            "p90": 336.8,
+            "min": 336.8,
+            "max": 336.8
+          },
+          "armor_check": {
+            "hits": 7,
+            "logged_reduction": 0.6048,
+            "formula_reduction": 0.5451
+          }
+        }
+      },
+      "top_dps": {
+        "n": 2,
+        "mean": 531.05,
+        "stdev": 26.39,
+        "p10": 516.12,
+        "p50": 531.05,
+        "p90": 545.98,
+        "min": 512.39,
+        "max": 549.71
+      },
+      "top_dps_melee": 0.5,
+      "floor_per_kill": {
+        "n": 2,
+        "mean": 446.94,
+        "stdev": 74.67,
+        "p10": 404.7,
+        "p50": 446.94,
+        "p90": 489.18,
+        "min": 394.14,
+        "max": 499.74
+      }
+    }
+  ]
+}
