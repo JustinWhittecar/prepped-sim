@@ -312,3 +312,26 @@ func TestAHidingCaseAdoptsAWinningAlternative(t *testing.T) {
 		t.Fatalf("near %+v, misses %+v: want none", cases[0].Near, cases[0].Misses)
 	}
 }
+
+// Tank mode's window (spec §6 "Tanks"): the 4pc that loses 6 is no near tie within NearDPS, but is within
+// NearTMI, the window on TMI's scale.
+func TestTheNearWindowFollowsTheRole(t *testing.T) {
+	cands := []search.Candidate{
+		{ID: 101, Slot: "head", WeightRank: 1, SetID: 7},
+		{ID: 301, Slot: "shoulder", WeightRank: 1}, {ID: 302, Slot: "shoulder", WeightRank: 2, SetID: 7},
+		{ID: 801, Slot: "feet", WeightRank: 1}, {ID: 802, Slot: "feet", WeightRank: 2, SetID: 7},
+		{ID: 901, Slot: "wrist", WeightRank: 1}, {ID: 902, Slot: "wrist", WeightRank: 2, SetID: 7},
+	}
+	racer := fakeRacer{value: map[int]float64{101: 50, 301: 30, 302: 26, 801: 30, 802: 26, 901: 30, 902: 26},
+		pairedErr: 0.1, bonus: setBonus([]int{101, 302, 802, 902}, 4, 6)}
+
+	if out := search.Run(racer, cands, search.Options{K: 1, Near: true}); len(out.Near) != 0 {
+		t.Fatalf("DPS window: near = %+v, want none (the 4pc loses 6)", out.Near)
+	}
+	search.NearWindow = search.NearTMI
+	defer func() { search.NearWindow = search.NearDPS }()
+	out := search.Run(racer, cands, search.Options{K: 1, Near: true})
+	if len(out.Near) == 0 || out.Near[0].Delta != -6 || out.Near[0].Pieces != 4 {
+		t.Fatalf("TMI window: near = %+v, want the 4pc at -6 first (the 3pcs at -8 too)", out.Near)
+	}
+}

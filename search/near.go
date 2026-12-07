@@ -9,6 +9,14 @@ import (
 // user, 2026-12-06: treat a near tie like a tie, within 2 DPS). Prepped's tie rule then lets a worn one win.
 const NearDPS = 2.0
 
+// NearTMI: tank mode's near-tie window, in TMI (spec §6 "Tanks": provisional, pending the owner). See the SPEC for
+// how it was derived from the bear run's TMI noise and spread.
+const NearTMI = 25.0
+
+// NearWindow: how far behind the best set a near alternative may be, in the run's metric: NearDPS for DPS, NearTMI
+// in tank mode. A run sets it once, before the search (one spec, one role, per process).
+var NearWindow = NearDPS
+
 // MaxNear: the near alternatives kept per filter case, best first (coordinator, 2026-12-06: 8).
 const MaxNear = 8
 
@@ -24,10 +32,10 @@ const SlotOptions = 3
 // player sees ranked).
 const NearDepth = 15
 
-// Near is one multi-slot alternative to the best set that loses by NearDPS or less (step 5b).
+// Near is one multi-slot alternative to the best set that loses by NearWindow or less (step 5b).
 type Near struct {
 	Set       Set     // the whole alternative set: the best set with some slots swapped
-	Delta     float64 // its DPS against the best set (>= -NearDPS)
+	Delta     float64 // its DPS (tank: score) against the best set (>= -NearWindow)
 	PairedErr float64
 	SetID     int // the item set it completes; 0 for one of step 3's combinations
 	Pieces    int // how many of SetID's pieces it wears
@@ -37,7 +45,7 @@ type Near struct {
 // (step 3's finalists), each once, and only those that swap in two or more items (one swapped item is a row). A
 // set completion is a subset of two or more of an item set's unworn pieces, one per slot, from cands' top NearDepth
 // per slot, with the pieces best already wears kept (see completions). An alternative that wins outside the tie
-// group is a miss of the search, returned apart; the rest with Delta >= -NearDPS are near, best first, at most
+// group is a miss of the search, returned apart; the rest with Delta >= -NearWindow are near, best first, at most
 // MaxNear. Misses are best first.
 func near(race func(Set, []Set) []Result, cands []Candidate, best Set, others []Set) (nears, misses []Near) {
 	type alt struct {
@@ -69,7 +77,7 @@ func near(race func(Set, []Set) []Result, cands []Candidate, best Set, others []
 		switch {
 		case wins(res.Delta, res.PairedErr):
 			misses = append(misses, n)
-		case res.Delta >= -NearDPS:
+		case res.Delta >= -NearWindow:
 			nears = append(nears, n)
 		}
 	}

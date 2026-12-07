@@ -75,3 +75,20 @@ func TestAnExclusiveGroupsMembersAreEachValuedAgainstTheGroupEmpty(t *testing.T)
 		t.Fatalf("values = %+v, want %+v", got, want)
 	}
 }
+
+// Upstream drinks an exclusive group's first member, so the search's plan puts the one worth most first, in the
+// group's first place; the other rows keep their order.
+func TestBestFirstPutsAGroupsMostValuableMemberFirst(t *testing.T) {
+	plan := []int{7001, 5001, 7002, 7003}
+	racer := consumableRacer{pairedErr: 0.5, plan: plan, worth: map[int]float64{5001: 20, 7001: 6, 7002: 80, 7003: 0},
+		exclusive: [][]int{{7001, 7002, 7003}}}
+
+	got := search.BestFirst(racer, search.Set{"head": 101}, nil, plan, racer.exclusive)
+
+	if want := []int{7002, 5001, 7001, 7003}; !slices.Equal(got, want) {
+		t.Fatalf("plan = %v, want %v", got, want)
+	}
+	if got := search.BestFirst(racer, search.Set{"head": 101}, nil, plan, nil); !slices.Equal(got, plan) {
+		t.Fatalf("no groups: plan = %v, want it unchanged", got)
+	}
+}

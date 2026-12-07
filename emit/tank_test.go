@@ -21,7 +21,7 @@ func TestATankRunsRoleTMIAndFloor(t *testing.T) {
 	}}
 	b := lua(t, r)
 	check(t, b, "FERAL_BEAR.preraid.single", `
-eq(R.role, "tank", "role"); eq(R.tmi, 1234.6, "tmi"); eq(R.tps, 812.4, "tps"); eq(R.floor, 589, "floor")
+eq(R.role, "tank", "role"); eq(R.metric, "tmi", "metric"); eq(R.tmi, 1234.6, "tmi"); eq(R.tps, 812.4, "tps"); eq(R.floor, 589, "floor")
 eq(R.boss, "UBRS pooled", "boss"); eq(R.dps, nil, "dps")
 eq(#R.slots[1], 2, "head rows"); eq(R.slots[1][2][2], -12.3, "row 102")
 eq(R.belowFloor[103], true, "103 below the floor"); eq(R.belowFloor[102], nil, "102 ranked")

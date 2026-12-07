@@ -38,3 +38,42 @@ func ConsumableValues(r ConsumableRacer, best Set, enchants Enchants, plan []int
 	}
 	return out
 }
+
+// BestFirst: plan with each exclusive group's members reordered by ConsumableValues on set, most valuable first, in
+// the places the group's members held (upstream uses a group's first member). Other rows keep their places.
+func BestFirst(r ConsumableRacer, set Set, enchants Enchants, plan []int, exclusive [][]int) []int {
+	out := slices.Clone(plan)
+	if len(exclusive) == 0 {
+		return out
+	}
+	var members []int
+	for _, g := range exclusive {
+		members = append(members, g...)
+	}
+	value := map[int]float64{}
+	for _, v := range ConsumableValues(r, set, enchants, members, exclusive) {
+		value[v.ID] = v.Value
+	}
+	for _, g := range exclusive {
+		var places []int
+		for i, id := range out {
+			if slices.Contains(g, id) {
+				places = append(places, i)
+			}
+		}
+		sorted := slices.Clone(g)
+		slices.SortStableFunc(sorted, func(a, b int) int {
+			switch {
+			case value[a] > value[b]:
+				return -1
+			case value[a] < value[b]:
+				return 1
+			}
+			return 0
+		})
+		for i, p := range places {
+			out[p] = sorted[i]
+		}
+	}
+	return out
+}

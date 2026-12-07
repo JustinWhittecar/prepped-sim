@@ -72,6 +72,7 @@ func main() {
 	slotsCap := flag.Int("exhaustive-slots", 0, "TEST ONLY: give only the first n slots a runner-up in step 3 (2^n - 1 combinations); 0: all")
 	tankCal := flag.String("tank", "", "tank mode (spec §6): rank by TMI among sets at or above the threat floor, against the boss in this calibration (calibration/ubrs.json); -spec is a tank spec map key (tank/specs.json)")
 	tankFloor := flag.Float64("tank-floor", 0, "tank mode: the threat floor in TPS; 0: the calibration's")
+	nearWindow := flag.Float64("near-window", 0, "step 5b's near-tie window in the run's metric; 0: the role's (2 DPS, tank mode search.NearTMI)")
 	flag.Parse()
 
 	begin := time.Now()
@@ -121,9 +122,13 @@ func main() {
 	var tankProfile *tank.Profile
 	if *tankCal != "" {
 		player, tankProfile = tankMode(*spec, *upstream, *tankCal, *tankFloor, *seed)
+		search.NearWindow = search.NearTMI
 	} else {
 		player, err = profile.SpecPlayer(*spec, *upstream)
 		must(err)
+	}
+	if *nearWindow > 0 {
+		search.NearWindow = *nearWindow
 	}
 	var cons []profile.Consumable
 	consHash := "none"
@@ -158,6 +163,10 @@ func main() {
 		}
 	}
 	racer = &engine.Racer{Player: player, Consumables: cons, Seed: *seed, Precision: *precision, Tank: tankProfile}
+	if tankProfile != nil {
+		cons = tankPlan(racer, cands, cons)
+		racer.Consumables = cons
+	}
 	if *planIn != "" {
 		runShard(racer, *planIn, *shard, *shards, *partialOut, begin)
 		return
@@ -196,8 +205,7 @@ func main() {
 	}
 
 	start := time.Now()
-	// The reference filters (spec §4, owner 2026-12-04): no PvP and no profession-locked items.
-	exclude := map[string]bool{"pvp": true, "profession": true}
+	exclude := referenceFilters()
 	opts := search.Options{K: *k, Rows: *rows, Exclude: exclude, Exhaustive: *exhaustive, Enchants: known,
 		Near: true, Checks: store, ExhaustiveChunk: *chunk, ExhaustiveSlots: *slotsCap}
 	out := search.Run(memo, cands, opts)
@@ -570,6 +578,9 @@ func must(err error) {
 }
 
 // noRace: a Racer that never moves the seed (every challenger loses).
+// referenceFilters (spec §4, owner 2026-12-04): no PvP and no profession-locked items.
+func referenceFilters() map[string]bool { return map[string]bool{"pvp": true, "profession": true} }
+
 type noRace struct{}
 
 func (noRace) DPS(search.Set, search.Enchants) float64 { return 0 }
