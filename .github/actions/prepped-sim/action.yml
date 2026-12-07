@@ -91,6 +91,12 @@ runs:
                           echo "::error::$SPEC is a tank: quick mode only (spec §6 \"Tanks\"), dispatch with exhaustive off"
                           exit 1
                       fi
+                      # Feralheart's pieces rank up to 5th by weights per slot; K 8 found the same set as K 5 for
+                      # 4% more time (spec §6 "Tanks"), and leaves room for the weights to move.
+                      if [ "$K" -lt 8 ]; then
+                          echo "::error::$SPEC is a tank: dispatch with k 8 or more (spec §6 \"Tanks\"), not $K"
+                          exit 1
+                      fi
                       args+=(-tank calibration/ubrs.json) ;;
               esac
               if [ "$EXHAUSTIVE" = true ]; then args+=(-exhaustive); fi

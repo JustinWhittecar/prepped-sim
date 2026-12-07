@@ -423,11 +423,53 @@ and the memo (its key holds the tank profile).
   compared by paired TPS (threat first) until one clears it.
 - Tank rankings never come from upstream's bulk ranking.
 
-**Outputs:** a tank run's `SimRankings.lua` entry carries `role = "tank"`, `tmi` (the best set's), `tps`, `floor` and `boss` in
-place of `dps`. Its `slots`, `near` and `consumables` figures are TMI differences against the best set (negative: more damage
+**Outputs:** a tank run's `data/sim/<SPEC>.lua` entry carries `role = "tank"`, `metric = "tmi"`, `tmi` (the best set's), `tps`,
+`floor` and `boss` in place of `dps`. Its `slots`, `near` and `consumables` figures are TMI differences against the best set (negative: more damage
 taken). Items whose set falls under the floor go to `belowFloor = { [itemID] = true }` and are never ranked. Run it with
 `prepped-sim -spec "Druid FERAL_BEAR" -tank calibration/ubrs.json ...`; the tank spec map is `tank/specs.json` (§4's map holds
 DPS specs).
+
+**Shipping: Feral bear only** (owner 2026-12-07, #12). Warrior and Paladin PROTECTION stay on SimGear weights in Prepped
+(#13). `tank/specs.json` marks the bear `ship`; the Run workflow's action runs a shipping tank spec with `-tank
+calibration/ubrs.json` through the same staged workflow and handoff as any spec (`data/sim/FERAL_BEAR.lua`), and refuses the
+others, an exhaustive tank run and K below 8.
+
+**Tank run settings** (#12, 2026-12-07):
+- **Quick mode, K 8.** At K 2 quick mode missed Feralheart: its best piece per slot ranks up to 5th by weights (chest 1st,
+  hands, head and wrist 2nd, feet and waist 4th, legs and shoulder 5th), and step 2's set groups only try pieces in each slot's
+  top K. CI runs on the same inputs: **K 5**, 40.6 min (98 sims), and **K 8**, 42.1 min (103 sims), found the same best set,
+  with no `MISS` line; K 8 costs 4% more and leaves room for the weights to move. Exhaustive is refused for tanks: tank races
+  cull nothing, so step 3 would race its whole field (2^n combinations, n about 16).
+- **Precision 1%** unless `-precision` is given (`tankPrecision`): TMI varies far more per iteration than DPS, and at the DPS
+  default of 0.2% most lanes would run to the 40000 cap. At 1% the paired SE of a row or near alternative is about 6-7 TMI.
+- **Near-tie window `search.NearTMI` = 20 TMI** (provisional, pending the owner), in place of the DPS bound of 2
+  (`search.NearWindow`, `-near-window` overrides it). Derivation: the first CI bear run's near alternatives were raced to a
+  paired SE of 5.8-7.0 TMI, so the tie rule's 3 paired SE is about 20: an alternative within it is one the sim can't tell from
+  the best set, which is what a near tie means for DPS. 20 is 1.4% of the best set's 1405 TMI; one slot's 15 rows spread
+  over 60-180 TMI (head 0 to -139), so the window admits set completions, not plainly worse sets. 2 TMI would admit only
+  alternatives already inside the noise. Prepped reads the same value (`Sim.METRICS.tmi.near`).
+- **Potions** (cause of the first run's Major Healing Potion at -272 TMI and Greater Stoneshield at exactly 0): not an
+  upstream bug, and no bear-form drop. Both are upstream **defensive** potions, which fill one `ConsumesSpec` slot, so only the
+  plan's first is drunk (Prepped's plan lists Major Healing Potion first). Valuing a consumable as "the plan without it" then
+  measured Stoneshield taking the slot when Major Healing Potion was removed (so Major Healing Potion read as a loss) and
+  nothing at all when Stoneshield was removed (0). Each alone takes damage off the bear (a test bear: Major Healing Potion
+  +610, Stoneshield +8680 TMI). **Fix** (`profile.Exclusive`, `search.ConsumableValues`): rows of which upstream uses only
+  the first (one single slot, or one upstream group key) are an exclusive group; in tank mode every potion is one group (the
+  bear APL drinks an offensive potion only without a defensive one, and potions share a cooldown). Each member is raced with
+  the group's other members out against the whole group out. The search's own plan puts the group's most valuable member
+  first (`search.BestFirst` on the weights' set, so every job of a staged run agrees): for the bear, Greater Stoneshield.
+  Cat's plan has no exclusive group, so DPS values race as before.
+
+**First bear run on CI** (2026-12-07, run 47941793950, handoff off, prepped-sim `d341234`, Prepped main `1d52a7d`, upstream
+v1.0.30, seed 20261204, K 5, quick, precision 1%, 4-core runner): best set **1405 TMI** (1409 measured alone), **1800 TPS**,
+floor 589, so nothing fell below it. Wall time 40.6 min (search 24 min, filter cases 12 min, enchant values 4 min). Best set:
+Feralheart Faceguard, Armor, Grips, Waistguard and Wristguards (5 pieces), Sentinel's Leather Pants, Highlander's Leather
+Shoulders and Boots, Stalwart Cloak, Artifact Seeker's Pendant, Ring of Protection, Ouroboros Ring, Stormpike and Frostwolf
+Insignia Rank 6, Unyielding Maul, Idol of Brutality. +272 ± 17 TMI better than the weights' own set. Near ties: Feralheart
+7 pieces (Treads and Legguards, +12.7 ± 6.8, inside the tie group, so 0), 8 pieces (-0.8), Highlander's Lizardhide 2 pieces
+(-9.4). Consumables: Flask of the Titans +270, Greater Stoneshield +174, Elixir of the Phalanx +122, Rumsey Rum +61; Major
+Healing Potion -1.6 ± 11 and Mighty Rage -17 ± 11 (both inside the noise: drunk on cooldown at full health, or rage);
+damage-only consumables (stones, Firewater) are exactly 0, since TMI doesn't depend on damage dealt.
 
 **Tank specs** (Prepped's tank specs; no shaman tank spec in Prepped):
 Local quick check, 2026-12-07. Each run used Prepped's candidate and consumables export, K 2, precision 1%, 5 rows per slot, on
@@ -445,19 +487,13 @@ No best set came near the 589 TPS floor, so nothing fell below it in these runs.
 - Drakkisath's **Pierce Armor** (−75% armor) and **Rage**: the Custom Boss has no armor debuff, so his check fails. The ranking
   boss pools his swings before armor, so the debuff is left out there too.
 - Spikes from physical specials (folded into the melee). One magic spell per boss stands in for all of its spells.
-- `RaceTop` in tank mode races every row: no early culling. Exhaustive tank runs cost the full field; quick mode is the default
-  for tanks.
-- Near ties use the DPS bound (`search.NearDPS` = 2) in TMI units: about 0.1% of TMI, so only very close alternatives qualify.
-  A per-role bound is a follow-up (`search` is shared with the step-5b sharding work).
+- `RaceTop` in tank mode races every row: no early culling. Exhaustive tank runs cost the full field; tanks run quick mode.
+- ~~Near ties use the DPS bound~~: **done** (#12), `NearTMI` 20, provisional.
 - The change report (`report`) still labels figures DPS. Chance of death is not used.
 - The healing model's HPS is a fixed logged average, so TMI measures spikes net of steady healing.
-- Potions in tank mode look wrong. The first bear run (2026-12-07) valued Major Healing Potion at **−272 TMI**, so carrying it
-  made the bear worse. A likely cause is that upstream drops bear form to drink it, but this is unconfirmed. Greater Stoneshield
-  Potion valued exactly 0 for bear and warrior, so it probably never gets used. Check both before the consumables figures for
-  tanks are trusted.
-- Quick mode at K = 2 misses tier-set combinations for tanks. The first bear and warrior runs each printed `MISS` lines:
-  Feralheart and Battlegear of Heroism sets the reference check found better than the best set by 3 paired SE or more. Tanks
-  need a larger K, or exhaustive mode on CI.
+- ~~Potions in tank mode look wrong~~: **fixed** (#12, "Tank run settings" above): exclusive potions.
+- ~~Quick mode at K = 2 misses tier-set combinations~~: **fixed for the bear** (#12): K 8. Warrior and paladin (Battlegear
+  of Heroism, Soulforge) need their own K check when they ship (#13).
 
 ## 7. Tiers
 
@@ -624,6 +660,8 @@ dependency, for healers and the estimated fallback. Credit wowsims/forever (MIT)
 4. Tanks (§6 "Tanks"): boss model calibrated from the maintainer's UBRS logs and checked against them, TMI ranking in `prepped-sim`
    among sets at or above the threat floor (no upstream PR, owner 2026-12-07), Feral bear first, then Protection warrior and
    paladin. Started 2026-12-07; re-check the boss model, floor and healing against the raid that opens 2026-12-09.
+   **Shipping (owner 2026-12-07): Feral bear only** (#12: potions, `NearTMI`, K 8, run.yml, Prepped's display); Warrior and
+   Paladin stay on weights (#13).
 5. Healers. Started 2026-12-07 on the maintainer's UBRS logs (owner); see §6 "Healers". Built: the demand profiles
    (tank and group, per boss), the mana-sustain check and effective-HPS model on upstream's raw healing, the healer
    racer on the existing search (quick mode), the healer spec map with a local quick check, and emit's role and
@@ -642,7 +680,10 @@ dependency, for healers and the estimated fallback. Credit wowsims/forever (MIT)
     them as "the tank needs 110%/130% of the top DPS" would put the floor about 1.4× higher;
   - reference races for Protection warrior and paladin (upstream's Orc and Human are placeholders);
   - Drakkisath's Pierce Armor;
-  - the Prepped-side display (§10: "% less damage taken").
+  - ~~the Prepped-side display~~: **done** for the bear (Prepped's tank half of #29: "% less damage taken", provenance with
+    the boss model and floor, "Below floor" flags);
+  - the near-tie window, 20 TMI (#12), is provisional pending the owner;
+  - Warrior and Paladin tanks (#13).
 - Inferring the tier from attunements and progress (for the "Auto" tier default).
 - Personal sims (Prepped export → local `prepped-sim` → import): later, not designed yet. Also the prerequisite for Prep % in DPS.
 - Healers (milestone 5, from 2026-12-07):
