@@ -49,6 +49,11 @@ func (r *Racer) lanes(set search.Set, enchants search.Enchants, drop []int) [][]
 		panic(err)
 	}
 	base.SimOptions.SaveAllValues = true
+	if r.Tank != nil {
+		if err := r.Tank.Apply(base); err != nil {
+			panic(err)
+		}
+	}
 	lane := func(i int32) *proto.RaidSimRequest {
 		req := googleProto.Clone(base).(*proto.RaidSimRequest)
 		plan := r.Consumables
@@ -58,7 +63,7 @@ func (r *Racer) lanes(set search.Set, enchants search.Enchants, drop []int) [][]
 		req.Raid.Parties[0].Players[0].Consumables, _ = profile.Consumes(plan, int32(set["main hand"]))
 		return req
 	}
-	rule := &precisionRule{values: make([][]float64, len(drop)+1), targetPct: r.Precision}
+	rule := &precisionRule{values: make([][]float64, len(drop)+1), targetPct: r.Precision, tank: r.Tank != nil}
 	if e := core.RunLanes(core.RunLanesOptions[[]float64]{
 		LaneCount: int32(len(drop) + 1), LaneRequest: lane, MaxIterations: maxIterations,
 		Workers: core.SimWorkers(base.SimOptions), Rule: rule, Signals: simsignals.CreateSignals(),
@@ -90,9 +95,18 @@ func without(plan []profile.Consumable, id int) []profile.Consumable {
 type precisionRule struct {
 	values    [][]float64
 	targetPct float64
+	tank      bool // read the tank's score, -TMI on TMIScale (tank.go), instead of DPS
 }
 
 func (p *precisionRule) Extract(_ int32, result *proto.RaidSimResult) []float64 {
+	if p.tank {
+		tmi := result.RaidMetrics.Parties[0].Players[0].Tmi.AllValues
+		score := make([]float64, len(tmi))
+		for i, v := range tmi {
+			score[i] = -v * TMIScale
+		}
+		return score
+	}
 	return result.RaidMetrics.Dps.AllValues
 }
 
@@ -104,7 +118,7 @@ func (p *precisionRule) Decide(_ int32, live []int32, blocks [][]float64) rounds
 		for _, v := range p.values[lane] {
 			s.Add(v)
 		}
-		if s.N < rounds.FloorIterations || s.HalfWidth(rounds.Z95) > p.targetPct/100*s.Mean() {
+		if s.N < rounds.FloorIterations || s.HalfWidth(rounds.Z95) > p.targetPct/100*math.Abs(s.Mean()) {
 			done = false
 		}
 	}
