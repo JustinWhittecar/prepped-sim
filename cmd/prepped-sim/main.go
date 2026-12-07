@@ -123,6 +123,11 @@ func main() {
 	if *tankCal != "" {
 		player, tankProfile = tankMode(*spec, *upstream, *tankCal, *tankFloor, *seed)
 		search.NearWindow = search.NearTMI
+		set := false
+		flag.Visit(func(f *flag.Flag) { set = set || f.Name == "precision" })
+		if !set {
+			*precision = tankPrecision
+		}
 	} else {
 		player, err = profile.SpecPlayer(*spec, *upstream)
 		must(err)

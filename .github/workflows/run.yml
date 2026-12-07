@@ -8,7 +8,7 @@ on:
                 type: string
                 default: ''
             spec:
-                description: Prepped spec, a key of profile/specmap.json or heal/specmap.json (a healer, quick mode only; both demand profiles in one run)
+                description: Prepped spec, a key of profile/specmap.json, heal/specmap.json (a healer, quick mode only; both demand profiles in one run) or tank/specs.json (Druid FERAL_BEAR only, quick mode, K 8)
                 type: string
                 default: Druid FERAL_CAT
             exhaustive:

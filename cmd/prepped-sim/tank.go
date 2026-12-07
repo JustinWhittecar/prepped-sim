@@ -13,6 +13,10 @@ import (
 	"github.com/wowsims/forever/sim/core/proto"
 )
 
+// tankPrecision: tank mode's -precision unless one is given, percent of the baseline's TMI (spec §6 "Tanks"). TMI
+// varies far more per iteration than DPS: at the DPS default (0.2%) most lanes would run to the 40000 cap.
+const tankPrecision = 1.0
+
 // tankMode: tank mode's player (the tank spec map's) and profile (spec §6): the ranking boss from the calibration
 // at calPath, its healing and its threat floor (floor > 0 overrides the calibration's).
 func tankMode(spec, upstream, calPath string, floor float64, seed int64) (*proto.Player, *tank.Profile) {
