@@ -20,7 +20,8 @@ func init() { sim.RegisterAll() }
 
 // Racer is a search.Racer for healer sets: each set is one upstream sim of Iterations fights at Seed (iteration i
 // is reseeded with Seed + i, so iteration i of two sets is paired), scored per iteration by the model against Demand
-// (Scores), and challengers are compared to the baseline by paired differences. Its Delta and PairedErr are in
+// (Scores), and challengers are compared to the baseline by paired differences (Compare under CapThenHeadroom,
+// the default). Its Delta and PairedErr are in
 // effective HPS, so search's tie rule (3 paired SE and 0.05) reads them as it reads DPS.
 //
 // Not upstream's bulk racing: bulk ranks on raid DPS only (ranking.go), which a healer doesn't do. So every set runs
@@ -135,16 +136,20 @@ func (r *Racer) Race(baseline search.Set, challengers []search.Set) []search.Res
 		}()
 	}
 	wg.Wait()
-	base := Scores(outs[0], r.Demand, r.Objective)
 	res := make([]search.Result, len(challengers))
 	for i, c := range challengers {
-		d, se := paired(base, Scores(outs[i+1], r.Demand, r.Objective))
+		var d, se float64
+		if r.Objective == CapThenHeadroom {
+			d, se = Compare(outs[0], outs[i+1], r.Demand)
+		} else {
+			d, se = paired(Scores(outs[0], r.Demand, r.Objective), Scores(outs[i+1], r.Demand, r.Objective))
+		}
 		res[i] = search.Result{Set: c, Delta: d, PairedErr: se}
 	}
 	return res
 }
 
-// DPS (search.Racer): the set's mean score, effective HPS here.
+// DPS (search.Racer): the set's mean score, effective HPS here (capped at the demand under CapThenHeadroom).
 func (r *Racer) DPS(set search.Set, enchants search.Enchants) float64 {
 	s := Scores(r.Run(set, enchants), r.Demand, r.Objective)
 	if len(s) == 0 {

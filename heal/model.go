@@ -66,10 +66,12 @@ func Judge(out SimOutput, d Demand) Verdict {
 type Objective int
 
 const (
-	// Effective: spec §6's rule, effective HPS capped at the demand. Two sets that both cover it tie.
-	Effective Objective = iota
-	// Headroom: effective HPS uncapped, raw × (1 − overheal): orders sets that all cover the demand by how much
-	// more they could heal. Not the spec's rule; the owner's choice (see SPEC §12).
+	// CapThenHeadroom: spec §6's rule (user 2026-12-07). Sets that last and cover the demand come first, ordered by
+	// headroom; the rest after, ordered by capped effective HPS (Compare).
+	CapThenHeadroom Objective = iota
+	// Effective: effective HPS capped at the demand alone. Two sets that both cover it tie.
+	Effective
+	// Headroom: effective HPS uncapped, raw × (1 − overheal), alone: how much more a set could heal.
 	Headroom
 )
 
@@ -80,7 +82,7 @@ func Scores(out SimOutput, d Demand, obj Objective) []float64 {
 	s := make([]float64, len(out.PerIteration))
 	for i, raw := range out.PerIteration {
 		e := raw * (1 - d.Overheal)
-		if obj == Effective {
+		if obj != Headroom {
 			e = math.Min(d.HPS, e)
 		}
 		if !v.Lasts && v.ManaNeeded > 0 {
@@ -90,6 +92,23 @@ func Scores(out SimOutput, d Demand, obj Objective) []float64 {
 		s[i] = e
 	}
 	return s
+}
+
+// Covers: whether out's set lasts the fight at d and covers its demand: its mean uncapped effective HPS reaches it.
+func Covers(out SimOutput, d Demand) bool {
+	return Judge(out, d).Lasts && out.RawHPS*(1-d.Overheal) >= d.HPS
+}
+
+// Compare (cap, then headroom; user 2026-12-07): challenger against baseline, seed by seed. When both cover the
+// demand, headroom decides; otherwise capped effective HPS does, so a set that covers it beats one that doesn't by
+// what the other falls short. The result is the deciding measure's paired difference and its standard error, which
+// the search's tie rule (3 paired SE and 0.05) reads as it reads DPS.
+func Compare(baseline, challenger SimOutput, d Demand) (delta, se float64) {
+	obj := Effective
+	if Covers(baseline, d) && Covers(challenger, d) {
+		obj = Headroom
+	}
+	return paired(Scores(baseline, d, obj), Scores(challenger, d, obj))
 }
 
 // paired: the mean of b − a, seed by seed, and its standard error.

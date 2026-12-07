@@ -3,7 +3,7 @@
 // demand_ubrs.json): raw HPS, effective HPS, whether it lasts the fight on mana, and the mana it has left.
 //
 //	healcheck -upstream ../src/forever-1030                       # every spec, upstream's pre-raid priest gear
-//	healcheck -upstream ../src/forever-1030 -spec "Priest HOLY" -candidates holy.json -k 3 -profile tank
+//	healcheck -upstream ../src/forever-1030 -spec "Priest HOLY" -candidates holy.json -k 3 -profile tank -objective cap-then-headroom
 //
 // With -candidates (Prepped's export, tools/sim_export.lua Priest HOLY) it also runs the search in quick mode
 // (spec §5 steps 1, 2 and 5) on heal.Racer against one profile and prints the best set and its rows' ties.
@@ -36,7 +36,7 @@ func main() {
 	k := flag.Int("k", 3, "search: candidates tried per slot")
 	boss := flag.String("boss", "all", "search: the boss whose demand ranks (\"all\" pools every boss)")
 	prof := flag.String("profile", "tank", "search: tank or group")
-	headroom := flag.Bool("headroom", false, "search: rank on uncapped effective HPS (heal.Headroom), not spec §6's capped rule")
+	objective := flag.String("objective", "cap-then-headroom", "search: cap-then-headroom (spec §6), capped or headroom")
 	flag.Parse()
 	log.SetOutput(io.Discard) // upstream logs every sim
 	begin := time.Now()
@@ -86,16 +86,17 @@ func main() {
 		must(json.Unmarshal(b, &cands))
 		d, err := heal.DemandFor(*boss, *prof, *pct)
 		must(err)
-		obj := heal.Effective
-		if *headroom {
-			obj = heal.Headroom
+		names := map[string]heal.Objective{"cap-then-headroom": heal.CapThenHeadroom, "capped": heal.Effective, "headroom": heal.Headroom}
+		obj, ok := names[*objective]
+		if !ok {
+			must(fmt.Errorf("no objective %q", *objective))
 		}
 		r := &heal.Racer{Player: player, Demand: d, Objective: obj, Seed: *seed, Iterations: *iters}
 		outcome := search.Run(r, cands, search.Options{K: *k, Rows: *k, Exclude: map[string]bool{"pvp": true, "profession": true}})
 		sims += r.Sims.Load()
 		_, v := r.Verdict(outcome.Best, nil)
 		fmt.Printf("\n  search (quick, K %d) vs %s %s at p%v, objective %v: best scores %.1f effective HPS, lasts %v\n",
-			*k, *boss, *prof, *pct, map[heal.Objective]string{heal.Effective: "effective (capped)", heal.Headroom: "headroom"}[obj],
+			*k, *boss, *prof, *pct, *objective,
 			outcome.BestDPS, v.Lasts)
 		for _, pos := range slices.Sorted(maps.Keys(outcome.Best)) {
 			ties := 0
@@ -104,7 +105,15 @@ func main() {
 					ties++
 				}
 			}
-			fmt.Printf("    %-10s %7d   rows %d, %d of them ≈ best\n", pos, outcome.Best[pos], len(outcome.Rows[pos]), ties)
+			fmt.Printf("    %-10s %7d   rows %d, %d of them ≈ best:", pos, outcome.Best[pos], len(outcome.Rows[pos]), ties)
+			for _, row := range outcome.Rows[pos] {
+				tie := ""
+				if row.Tie {
+					tie = " ≈"
+				}
+				fmt.Printf("  %d %+.1f±%.1f%s", row.ID, row.Delta, row.PairedErr, tie)
+			}
+			fmt.Println()
 		}
 	}
 	fmt.Printf("\ntotal: %d sims in %s\n", sims, time.Since(begin).Round(time.Second))

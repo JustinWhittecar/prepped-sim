@@ -182,7 +182,7 @@ runner in milestone 1, before any release cadence is promised.
 |---|---|---|
 | DPS | DPS | Yes |
 | Tank | Lowest TMI or chance of death, among sets whose TPS is at or above a threat floor. A threat-first setting is available per setup. `UnitMetrics` already reports TMI and chance of death. | Needs two things first: an **upstream PR making `sim/core/bulk` rank on TMI or chance of death** (it ranks on raid DPS only, see the TODO at `ranking.go:155`), and the boss damage model checked against logs (bear armor ×4.6 from enchants, the 75% armor cap). Those logs come from the raid that opens 2026-12-09. |
-| Healer | Effective HPS (no overhealing) among sets that last the fight on mana, against a healing-demand profile for each role: **tank** and **group** (owner, 2026-12-07; see "Healers" below) | **No.** Milestone 5 started 2026-12-07 on dungeon logs (UBRS); Priest only, and on a model, not a healing sim (below). Healers stay on SimGear weights in Prepped until the owner accepts the model. |
+| Healer | Effective HPS (no overhealing) among sets that last the fight on mana, against a healing-demand profile for each role: **tank** and **group** (owner, 2026-12-07). **Cap, then headroom (user 2026-12-07):** sets that last and cover the demand rank first, by headroom; the rest after, by capped effective HPS (see "Healers" below) | **No.** Milestone 5 started 2026-12-07 on dungeon logs (UBRS); Priest only, and on a model, not a healing sim (below). Healers stay on SimGear weights in Prepped until the owner accepts the model. |
 
 ### Healers (milestone 5)
 
@@ -190,6 +190,9 @@ runner in milestone 1, before any release cadence is promised.
 - Start milestone 5 now, calibrated from the maintainer's existing dungeon logs, UBRS especially. Re-calibrate after the
   raid that opens 2026-12-09.
 - Rank by effective HPS (overhealing excluded), among sets that last the fight on mana (the rule above, unchanged).
+- **Cap, then headroom** (user 2026-12-07): sets that last on mana and cover the demand rank first, and among them the
+  one with more uncapped effective HPS (headroom) wins; sets that don't cover the demand or don't last come after,
+  ordered by capped effective HPS. The tie and noise rule (3 paired SE and 0.05) applies to whichever measure decides.
 - Two healing-demand profiles, measured from UBRS boss kills: **tank healer**, the damage the tank takes over time, and
   **raid/group healer**, the damage everyone else takes. Healer sets are simmed against each.
 - Aggregates from the logs may be committed to this public repo: per-boss and per-profile demand curves, percentiles,
@@ -242,7 +245,14 @@ length; the demand is applied after the sim:
 - it **lasts** when that mana pays for the demand's effective healing at the profile's observed overhealing:
   demand × seconds / (healing per mana × (1 − overheal)) ≤ mana available;
 - its **effective HPS** in each iteration is min(demand, raw HPS × (1 − overheal)), and a set that doesn't last is held
-  to what its mana pays for, so it loses to any set that lasts.
+  to what its mana pays for, so it loses to any set that lasts;
+- its **headroom** is the same uncapped, raw HPS × (1 − overheal);
+- it **covers** the demand when it lasts and its mean headroom reaches the demand.
+
+**Ranking: cap, then headroom** (`heal.Compare`, user 2026-12-07). Two sets that both cover the demand are compared on
+headroom; any other pair on capped effective HPS, so a set that covers beats one that doesn't by what that one falls
+short. Either way the deciding measure's paired per-iteration difference and its SE go to the search, whose tie rule
+reads them as it reads DPS. A covering set against a non-covering one whose shortfall is within the noise ties.
 
 The demand is one healer covering the profile's whole intake at the chosen percentile of kills (p50 by default). The
 fight puts the healer with target dummies for the members it heals (tank: 1; group: the profile's members less the
@@ -251,8 +261,8 @@ one: it doesn't downrank to the demand, so its healing per mana is the rotation'
 
 **Search** (`heal.Racer`, a `search.Racer`). Each set is one upstream sim of a fixed number of iterations (500 by
 default) at the run's seed, scored per iteration; challengers are compared to the baseline by **paired per-iteration
-differences** at common seeds. Effective HPS replaces DPS everywhere the search reads it, and the tie rule is unchanged
-in number: a win needs more than 3 paired SE and more than 0.05 HPS. K, the slot-by-slot step, rows (step 5) and near
+differences** at common seeds. The deciding measure (above) replaces DPS everywhere the search reads a race, and the
+best set's reported figure is its capped effective HPS; the tie rule is unchanged in number: a win needs more than 3 paired SE and more than 0.05 HPS. K, the slot-by-slot step, rows (step 5) and near
 alternatives (step 5b) work as they are. Not adapted: no adaptive culling (every set runs all its iterations), so the
 exhaustive check (step 3) is out of reach and healers run **quick mode only**; `engine.Memo` wraps the bulk racer only
 (the healer racer remembers sets within one process). `cmd/healcheck` is the local quick check: every healer spec's
@@ -261,9 +271,11 @@ status, upstream's pre-raid priest gear judged against every boss and profile, a
 **First result (2026-12-07, local, Holy and Disc on upstream's pre-raid gear, p50 demand).** Holy lasts on every boss
 and profile but Lord Valthalak's group profile, covering the demand in all but two (Valthalak group, Emberseer group,
 where it casts too little). Disc (`disc_testing`, raw healing per mana 2.9 to 3.4 against Holy's 5.5 to 7.0) lasts on 3 of 12. On
-the capped rule, a Holy quick search (K 3, pooled tank profile) finds **every row ≈ best**: when every candidate set covers the
-demand, they all score the demand. Ranking UBRS healers needs either the uncapped order (`heal.Headroom`: raw HPS ×
-(1 − overheal), which tells the same rows apart) or harder demand from the raid. Owner's choice, §12.
+the capped rule alone, a Holy quick search (K 3, pooled tank profile) found **every row ≈ best**: when every candidate set
+covers the demand, they all score the demand. The user chose cap, then headroom (2026-12-07). Rerun the same day (300
+iterations, seed 20261207): the rows separate. In 11 of the 12 slots with rows, each challenger loses outside the tie
+group (for example back −5.6 ± 0.2 and −6.1 ± 0.9, hands −0.5 ± 0.0 and −3.3 ± 0.4); on wrist both challengers are
++1.4 ± 0.9 and +1.1 ± 0.9, inside it, so they stay ≈.
 
 **Spec status:**
 
@@ -446,8 +458,7 @@ dependency, for healers and the estimated fallback. Credit wowsims/forever (MIT)
 - Inferring the tier from attunements and progress (for the "Auto" tier default).
 - Personal sims (Prepped export → local `prepped-sim` → import): later, not designed yet. Also the prerequisite for Prep % in DPS.
 - Healers (milestone 5, from 2026-12-07):
-  - **Ranking when every set covers the demand.** On the capped rule (§6) UBRS demand ties every Holy row. Owner to choose:
-    keep the capped rule and wait for raid demand, or break ties by headroom (`heal.Headroom`), or rank on headroom outright.
+  - ~~Ranking when every set covers the demand~~: **closed**, cap, then headroom (user 2026-12-07; §6).
   - **Demand per healer.** The model gives one healer a profile's whole intake; UBRS kills had 2 healers, each giving
     about half its healing to the tank. Whether the tank healer's demand is the tank's whole intake or a share is open.
   - **Demand percentile** (p50 now; p90 is in the file) and the fight length (each boss's median).

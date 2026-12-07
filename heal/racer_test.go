@@ -92,3 +92,26 @@ func TestUnsupportedHealers(t *testing.T) {
 		}
 	}
 }
+
+// Cap, then headroom: on Drakkisath's tank demand both sets cover it, so headroom tells a set from the same set
+// without its trinkets, where the capped rule alone would tie them.
+func TestCapThenHeadroomSeparatesCoveringSets(t *testing.T) {
+	r, set := priestRacer(t, "Priest HOLY", "tank", heal.CapThenHeadroom)
+	worse := search.Set{}
+	for k, v := range set {
+		if k != "trinket 1" && k != "trinket 2" {
+			worse[k] = v
+		}
+	}
+	if !heal.Covers(r.Run(set, nil), r.Demand) || !heal.Covers(r.Run(worse, nil), r.Demand) {
+		t.Fatal("the test needs both sets to cover the demand")
+	}
+	a := r.Race(set, []search.Set{worse})[0]
+	if a.Delta >= -3*a.PairedErr || a.Delta >= -0.05 {
+		t.Errorf("without trinkets: %+v, want a clear loss", a)
+	}
+	capped, _ := priestRacer(t, "Priest HOLY", "tank", heal.Effective)
+	if c := capped.Race(set, []search.Set{worse})[0]; c.Delta != 0 {
+		t.Errorf("capped alone: %+v, want a tie at 0", c)
+	}
+}

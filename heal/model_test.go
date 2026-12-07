@@ -78,3 +78,38 @@ func TestDemandFromFile(t *testing.T) {
 		t.Error("an unmeasured percentile gave a demand")
 	}
 }
+
+// Cap, then headroom (user 2026-12-07): two sets that both last and cover the demand are decided by headroom
+// (uncapped effective HPS); otherwise by capped effective HPS, so a set that covers beats one that doesn't.
+func TestCompareCapThenHeadroom(t *testing.T) {
+	d := Demand{HPS: 600, Seconds: 60, Overheal: 0.25}
+	set := func(raws ...float64) SimOutput {
+		mean := 0.0
+		for _, r := range raws {
+			mean += r
+		}
+		mean /= float64(len(raws))
+		return SimOutput{RawHPS: mean, ManaSpent: 6000, ManaAvailable: 8000, Seconds: 60, PerIteration: raws}
+	}
+	// Both cover (750 and 900 effective uncapped): headroom decides, +150.
+	if delta, se := Compare(set(1000, 1000), set(1200, 1200), d); delta != 150 || se != 0 {
+		t.Errorf("both cover: %v ± %v, want 150 ± 0", delta, se)
+	}
+	// Neither covers (450 and 525 effective): capped decides, +75.
+	if delta, _ := Compare(set(600, 600), set(700, 700), d); delta != 75 {
+		t.Errorf("neither covers: %v, want 75", delta)
+	}
+	// One covers (600 capped), the other doesn't (525): capped decides, the covering set ahead by 75.
+	if delta, _ := Compare(set(700, 700), set(1200, 1200), d); delta != 75 {
+		t.Errorf("one covers: %v, want 75", delta)
+	}
+	if delta, _ := Compare(set(1200, 1200), set(700, 700), d); delta != -75 {
+		t.Errorf("one covers, reversed: %v, want -75", delta)
+	}
+	// Covering the demand on raw HPS but not lasting on mana is not covering: capped decides (held to its mana).
+	dry := set(1200, 1200)
+	dry.ManaAvailable = 3000 // 600 × 60 / (12 × 0.75) = 4,000 needed
+	if delta, _ := Compare(dry, set(1000, 1000), d); delta != 150 {
+		t.Errorf("one runs dry: %v, want 150 (600 against 450)", delta)
+	}
+}
