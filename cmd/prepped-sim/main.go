@@ -303,9 +303,10 @@ func main() {
 	now := time.Now().UTC()
 	prov := report.Provenance{
 		UpstreamTag: strings.TrimSpace(string(tag)), Seed: *seed, GoVersion: runtime.Version(),
-		RunnerImage: env("RUNNER_IMAGE", "local"), LedgerVersion: ledgerVersion(),
+		RunnerImage: runnerImage(os.Getenv), LedgerVersion: ledgerVersion(),
 		RunID:    env("GITHUB_RUN_ID", "local "+now.Format(time.RFC3339)),
 		ItemData: hash(candBytes), Profile: hash(row), Overrides: "none", Consumables: consHash, Enchants: enchHash,
+		Settings: &report.Settings{K: *k, Exhaustive: *exhaustive, ExhaustiveChunk: *chunk, ExhaustiveSlots: *slotsCap},
 	}
 	specKey := (*spec)[strings.LastIndex(*spec, " ")+1:]
 	run := emit.Run{
@@ -430,6 +431,16 @@ func ledgerVersion() string {
 		fmt.Fprintf(&b, "%s\t%v\t%s\n", f.ID, f.Want, f.Source)
 	}
 	return hash([]byte(b.String()))
+}
+
+// runnerImage: the GitHub-hosted runner's image, "<ImageOS> <ImageVersion>" (the variables GitHub's images set);
+// "local" off GitHub.
+func runnerImage(getenv func(string) string) string {
+	img := strings.TrimSpace(getenv("ImageOS") + " " + getenv("ImageVersion"))
+	if img == "" {
+		return "local"
+	}
+	return img
 }
 
 func env(key, fallback string) string {

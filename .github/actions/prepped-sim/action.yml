@@ -85,6 +85,8 @@ runs:
                   if compgen -G "$RUN/parts/*.json" > /dev/null; then args+=(-partials "$RUN/parts"); fi
                   # Earlier stages' races, replayed instead of raced again.
                   if compgen -G "$RUN/memo/*.memo" > /dev/null; then args+=(-memo-in "$RUN/memo"); fi
+                  # The previous run's run.json (run.yml's "Previous run" step), for the change report's Old column.
+                  if [ -f "$RUN/previous/run.json" ]; then args+=(-previous "$RUN/previous/run.json"); fi
                   args+=(-plan-out "$RUNNER_TEMP/handoff/$NAME.plan" -memo-out "$RUNNER_TEMP/handoff/$NAME.memo" -out "$RUN/out")
               fi
               log="$RUN/stages/$NAME.txt"

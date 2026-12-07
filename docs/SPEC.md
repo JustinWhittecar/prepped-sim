@@ -206,7 +206,14 @@ For each spec, tier and encounter:
   other in both runs; marked "≈" when they are in the new run), enchants new to or gone from the slot, and gains that
   moved past the tie rule (max(3 x the larger paired SE, 0.05 DPS)); and the enchants not simmed (§10). These are for
   the report only, not the player changelog. A previous run without enchant values has nothing to compare.
-- the pinned upstream tag, seed, Go version, runner image, ledger version and run ID
+- the pinned upstream tag, seed, Go version, runner image (GitHub's `ImageOS` and `ImageVersion`; `local` off GitHub),
+  ledger version and run ID, and the search settings (K, exhaustive, chunk, exhaustive slots)
+
+The previous run is the last successful `run.yml` run of the same spec on the same branch whose artifact still holds
+`out/run.json` (`.github/scripts/previous-run.sh`, in the prepare job); the dispatch input `previous_run` names a run
+ID instead. With none, the report says "First run". A previous run with a different upstream tag or search settings is
+still compared, but the report says so at the top of the section ("Not like-for-like: ..."), as it does for a run.json
+written before the settings were recorded (2026-12-06).
 
 The report also produces a **plain-language player changelog entry** for the release notes, for example
 "Cat: Blackstone Ring replaces X (+0.8%)".

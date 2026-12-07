@@ -13,7 +13,8 @@ func run(head int, rows []report.Row) report.Run {
 		Spec: "Cat", Tier: "Pre-raid", Encounter: "single target",
 		Provenance: report.Provenance{UpstreamTag: "v1.0.25", Seed: 20261204, GoVersion: "go1.27.3",
 			RunnerImage: "ubuntu-24.04", LedgerVersion: "abc123", RunID: "100", ItemData: "p1", Profile: "r1", Overrides: "o1",
-			Consumables: "c1", Enchants: "e1"},
+			Consumables: "c1", Enchants: "e1",
+			Settings: &report.Settings{K: 5, Exhaustive: true, ExhaustiveChunk: 1024}},
 		Best:    map[string]int{"head": head, "hands": 201},
 		BestDPS: 500,
 		Rows:    map[string][]report.Row{"head": rows, "hands": {{ID: 201, Tie: true}}},
@@ -192,6 +193,10 @@ func TestTheReportStampsBothRunsProvenance(t *testing.T) {
 		"| Overrides | o1 | o1 |\n",
 		"| Consumable plan | c1 | c1 |\n",
 		"| Allowed enchants | e1 | e1 |\n",
+		"| K | 5 | 5 |\n",
+		"| Exhaustive | yes | yes |\n",
+		"| Exhaustive chunk | 1024 | 1024 |\n",
+		"| Exhaustive slots | all | all |\n",
 	} {
 		if !strings.Contains(md, want) {
 			t.Errorf("want %q in\n%s", want, md)
@@ -251,5 +256,60 @@ func TestARunWithNoMovesSaysSo(t *testing.T) {
 
 	if md, _ := report.Diff([]report.Run{r}, []report.Run{r}); !strings.Contains(md, "No picks moved.\n") {
 		t.Errorf("want a no-moves note in\n%s", md)
+	}
+}
+
+func TestALikeForLikeRunHasNoWarning(t *testing.T) {
+	// Same upstream tag and search settings; the inputs (item data here) may differ: that is what a run compares.
+	old := run(101, []report.Row{{ID: 101, Tie: true}})
+	next := old
+	next.Provenance.ItemData, next.Provenance.RunID = "p2", "101"
+
+	if md, _ := report.Diff([]report.Run{old}, []report.Run{next}); strings.Contains(md, "Not like-for-like") {
+		t.Errorf("want no like-for-like warning in\n%s", md)
+	}
+}
+
+func TestARunUnlikeThePreviousOneSaysHowAtTheTop(t *testing.T) {
+	old := run(101, []report.Row{{ID: 101, Tie: true}})
+	next := old
+	next.Provenance.UpstreamTag = "v1.0.30"
+	next.Provenance.Settings = &report.Settings{K: 1, Exhaustive: true, ExhaustiveChunk: 512, ExhaustiveSlots: 3}
+
+	md, _ := report.Diff([]report.Run{old}, []report.Run{next})
+
+	want := "## Cat, Pre-raid, single target\n\n" +
+		"> [!WARNING]\n" +
+		"> Not like-for-like: the previous run differs in upstream tag v1.0.25 → v1.0.30, K 5 → 1, " +
+		"exhaustive chunk 1024 → 512, exhaustive slots all → 3. A move below may come from these.\n\n" +
+		"| | Old | New |\n"
+	if !strings.HasPrefix(md, want) {
+		t.Errorf("want the report to start\n%s\ngot\n%s", want, md)
+	}
+	if !strings.Contains(md, "| Exhaustive slots | all | 3 |\n") {
+		t.Errorf("want the slots cap in the table:\n%s", md)
+	}
+
+	quick := old
+	quick.Provenance.Settings = &report.Settings{K: 5, ExhaustiveChunk: 1024}
+	if md, _ := report.Diff([]report.Run{old}, []report.Run{quick}); !strings.Contains(md, "differs in exhaustive yes → no.") {
+		t.Errorf("want the exhaustive switch named in\n%s", md)
+	}
+}
+
+func TestAPreviousRunThatRecordedNoSettingsIsNotAssumedLikeForLike(t *testing.T) {
+	// Runs before the settings were recorded: their run.json has no Settings.
+	old := run(101, []report.Row{{ID: 101, Tie: true}})
+	old.Provenance.Settings = nil
+	next := run(101, []report.Row{{ID: 101, Tie: true}})
+
+	md, _ := report.Diff([]report.Run{old}, []report.Run{next})
+
+	if want := "> Not like-for-like: the previous run did not record its search settings (K, exhaustive, chunk, slots). " +
+		"A move below may come from these.\n"; !strings.Contains(md, want) {
+		t.Errorf("want %q in\n%s", want, md)
+	}
+	if !strings.Contains(md, "| K | not recorded | 5 |\n") {
+		t.Errorf("want the old K as not recorded in\n%s", md)
 	}
 }

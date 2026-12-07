@@ -27,6 +27,17 @@ type Provenance struct {
 	Overrides     string
 	Consumables   string // Prepped's consumable plan
 	Enchants      string // Prepped's allowed enchants
+	// Settings: the search's settings; nil in a run.json written before they were recorded.
+	Settings *Settings `json:",omitempty"`
+}
+
+// Settings: the search settings that change results, so a run compares like-for-like only against a previous run
+// with the same ones (and the same upstream tag).
+type Settings struct {
+	K               int  // candidates tried per slot
+	Exhaustive      bool // §5 step 3 ran
+	ExhaustiveChunk int  // combinations per chunk race
+	ExhaustiveSlots int  // TEST ONLY: slots given a runner-up in step 3; 0: all
 }
 
 // Row is one item in a slot's ranking against the best set: search.Row, field for field.
@@ -86,6 +97,9 @@ func Diff(old, new []Run) (markdown, changelog string) {
 func section(md *strings.Builder, old []Run, n Run) (changelog []string) {
 	o, ok := find(old, n)
 	fmt.Fprintf(md, "## %s, %s, %s\n\n", n.Spec, n.Tier, n.Encounter)
+	if ok {
+		unlike(md, o.Provenance, n.Provenance)
+	}
 	stamp(md, o.Provenance, n.Provenance)
 	if !ok {
 		md.WriteString("First run: no previous rankings to compare.\n")
@@ -262,7 +276,63 @@ func stamp(md *strings.Builder, o, n Provenance) {
 	} {
 		fmt.Fprintf(md, "| %s | %s | %s |\n", f.name, f.was, f.now)
 	}
+	was, now := o.Settings.fields(), n.Settings.fields()
+	for i := range now {
+		fmt.Fprintf(md, "| %s | %s | %s |\n", now[i].name, was[i].value, now[i].value)
+	}
 	md.WriteString("\n")
+}
+
+type field struct{ name, value string }
+
+// fields: the settings as the report shows them, in order; "not recorded" for a run.json without them.
+func (s *Settings) fields() []field {
+	if s == nil {
+		return []field{{"K", "not recorded"}, {"Exhaustive", "not recorded"}, {"Exhaustive chunk", "not recorded"},
+			{"Exhaustive slots", "not recorded"}}
+	}
+	yes, slots := "no", "all"
+	if s.Exhaustive {
+		yes = "yes"
+	}
+	if s.ExhaustiveSlots != 0 {
+		slots = fmt.Sprint(s.ExhaustiveSlots)
+	}
+	return []field{{"K", fmt.Sprint(s.K)}, {"Exhaustive", yes}, {"Exhaustive chunk", fmt.Sprint(s.ExhaustiveChunk)},
+		{"Exhaustive slots", slots}}
+}
+
+// unlike: a warning, at the top of the section, when the previous run is not like-for-like: a different upstream tag
+// or search settings, or settings it did not record.
+func unlike(md *strings.Builder, o, n Provenance) {
+	var diffs []string
+	if o.UpstreamTag != n.UpstreamTag {
+		diffs = append(diffs, fmt.Sprintf("upstream tag %s → %s", o.UpstreamTag, n.UpstreamTag))
+	}
+	var what string
+	switch {
+	case o.Settings == nil:
+		what = "the previous run did not record its search settings (K, exhaustive, chunk, slots)"
+		if len(diffs) > 0 {
+			what += ", and differs in " + strings.Join(diffs, ", ")
+		}
+	default:
+		was, now := o.Settings.fields(), n.Settings.fields()
+		for i := range now {
+			if was[i].value != now[i].value {
+				name := now[i].name
+				if name != "K" {
+					name = strings.ToLower(name)
+				}
+				diffs = append(diffs, fmt.Sprintf("%s %s → %s", name, was[i].value, now[i].value))
+			}
+		}
+		if len(diffs) == 0 {
+			return
+		}
+		what = "the previous run differs in " + strings.Join(diffs, ", ")
+	}
+	fmt.Fprintf(md, "> [!WARNING]\n> Not like-for-like: %s. A move below may come from these.\n\n", what)
 }
 
 // cause: the inputs that differ between two runs, any of which may have moved a pick; "unknown" if none do. The

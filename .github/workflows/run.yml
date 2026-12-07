@@ -43,6 +43,10 @@ on:
                 description: Prepped branch the PR goes into (empty = prepped_ref)
                 type: string
                 default: ''
+            previous_run:
+                description: Run ID the change report compares against (empty = the last successful run of this spec on this branch)
+                type: string
+                default: ''
 permissions:
     contents: read
 concurrency:
@@ -62,6 +66,9 @@ jobs:
     prepare:
         runs-on: ubuntu-latest
         timeout-minutes: 360 # a standard runner's per-job limit
+        permissions:
+            contents: read
+            actions: read # the previous run's artifact, for the change report
         outputs:
             pending: ${{ steps.stage.outputs.pending }}
             matrix: ${{ steps.stage.outputs.matrix }}
@@ -161,6 +168,23 @@ jobs:
                       echo "shards: at most $SHARDS per round; chunk $CHUNK"
                       if [ "$SLOTS" != 0 ]; then echo "exhaustive slots: $SLOTS (TEST ONLY: not a full check)"; fi
                   } | tee "$RUN/runner.txt"
+
+            # Spec §9: the change report's "Old" column. The last successful run of this spec on this branch whose
+            # artifact holds out/run.json (or the run previous_run names), into previous/: it travels to every job in
+            # the work artifact, and the stage that finishes the run passes it as -previous.
+            - name: Previous run
+              env:
+                  GH_TOKEN: ${{ github.token }}
+                  REPO: ${{ github.repository }}
+                  BRANCH: ${{ github.ref_name }}
+                  SLUG: ${{ steps.names.outputs.slug }}
+                  CURRENT_RUN: ${{ github.run_id }}
+                  PREVIOUS_RUN: ${{ inputs.previous_run }}
+                  RUN: ${{ steps.names.outputs.run }}
+                  DEST: ${{ steps.names.outputs.run }}/previous
+              run: |
+                  set -o pipefail
+                  prepped-sim/.github/scripts/previous-run.sh | tee -a "$RUN/runner.txt"
 
             # Before the search: the other jobs run this build on these inputs, whatever happens to the branches since.
             - name: Hand the build and inputs on
