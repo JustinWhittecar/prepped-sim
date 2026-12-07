@@ -1,0 +1,94 @@
+//go:build with_db
+
+package heal_test
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/JustinWhittecar/prepped-sim/heal"
+	"github.com/JustinWhittecar/prepped-sim/search"
+)
+
+// upstream: the checkout at the pinned tag (CI's ../src/forever; PREPPED_UPSTREAM overrides it for a local run).
+func upstream() string {
+	if u := os.Getenv("PREPPED_UPSTREAM"); u != "" {
+		return u
+	}
+	return filepath.Join("..", "..", "src", "forever")
+}
+
+func priestRacer(t *testing.T, key, profile string, obj heal.Objective) (*heal.Racer, search.Set) {
+	t.Helper()
+	spec, err := heal.SpecFor(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	player, err := spec.Player(upstream())
+	if err != nil {
+		t.Fatal(err)
+	}
+	d, err := heal.DemandFor("General Drakkisath", profile, 50)
+	if err != nil {
+		t.Fatal(err)
+	}
+	set, err := heal.GearSet(filepath.Join(upstream(), "ui/specs/priest/healer/gear_sets/preraid.gear.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &heal.Racer{Player: player, Demand: d, Objective: obj, Seed: 7, Iterations: 200}, set
+}
+
+// A priest set heals, spends mana, and its own race against itself is a tie at 0 ± 0.
+func TestPriestHeals(t *testing.T) {
+	for _, key := range []string{"Priest HOLY", "Priest DISCIPLINE"} {
+		for _, profile := range []string{"tank", "group"} {
+			r, set := priestRacer(t, key, profile, heal.Effective)
+			out, v := r.Verdict(set, nil)
+			if out.RawHPS <= 0 || out.ManaSpent <= 0 || out.ManaAvailable <= out.ManaSpent/10 || v.HPM <= 0 {
+				t.Errorf("%s %s: out %+v verdict %+v", key, profile, out, v)
+			}
+			res := r.Race(set, []search.Set{set})
+			if res[0].Delta != 0 || res[0].PairedErr != 0 {
+				t.Errorf("%s %s: a set against itself = %+v", key, profile, res[0])
+			}
+		}
+	}
+}
+
+// Without its main hand and trinkets the set heals less: under Headroom it loses outside the tie group. The same
+// race twice gives the same answer (fixed seed).
+func TestPriestRaceIsPairedAndRepeatable(t *testing.T) {
+	r, set := priestRacer(t, "Priest HOLY", "group", heal.Headroom)
+	worse := search.Set{}
+	for k, v := range set {
+		if k != "main hand" && k != "trinket 1" && k != "trinket 2" {
+			worse[k] = v
+		}
+	}
+	a := r.Race(set, []search.Set{worse})[0]
+	if a.Delta >= -3*a.PairedErr || a.Delta >= -0.05 {
+		t.Errorf("a set without its main hand and trinkets: %+v, want a clear loss", a)
+	}
+	r2, _ := priestRacer(t, "Priest HOLY", "group", heal.Headroom)
+	if b := r2.Race(set, []search.Set{worse})[0]; b.Delta != a.Delta || b.PairedErr != a.PairedErr {
+		t.Errorf("repeat = %+v, first %+v", b, a)
+	}
+}
+
+// Paladin, shaman and druid healers have no healing sim upstream: no player, and a reason.
+func TestUnsupportedHealers(t *testing.T) {
+	for _, key := range []string{"Paladin HOLY", "Shaman RESTORATION", "Druid RESTORATION"} {
+		s, err := heal.SpecFor(key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if s.Simmed() || s.Reason == "" {
+			t.Errorf("%s: %+v", key, s)
+		}
+		if _, err := s.Player(upstream()); err == nil {
+			t.Errorf("%s gave a player", key)
+		}
+	}
+}

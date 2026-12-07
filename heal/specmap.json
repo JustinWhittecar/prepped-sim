@@ -1,0 +1,18 @@
+{
+  "engine": "wowsims/forever v1.0.30",
+  "comment": "Healer spec map (spec §6, milestone 5), apart from profile/specmap.json. status simmed: upstream has the spec's heals and a healing rotation, taken from the build file (its player: rotation, options, consumables, race) with the talents of presets.ts. status unsupported: upstream can't sim the spec's healing; reason says what is missing. Race: the build's own until the owner picks one per spec (spec §4).",
+  "specs": [
+    {"prepped": "Priest HOLY", "status": "simmed", "confidence": "unsure",
+     "source": "priest/healer: holy_testing.build.json ('Holy Testing', ROTATION_HOLY_DEFAULT) with HolyTalents; race Undead from the build, not an owner choice. Upstream names the build a testing build.",
+     "build": "ui/specs/priest/healer/builds/holy_testing.build.json", "talents": "00500502103-33505003030121531"},
+    {"prepped": "Priest DISCIPLINE", "status": "simmed", "confidence": "unsure",
+     "source": "priest/healer: disc_testing.build.json ('Disc Testing', ROTATION_DISC_DEFAULT) with DiscTalents; race Undead from the build, not an owner choice. Upstream names the build a testing build.",
+     "build": "ui/specs/priest/healer/builds/disc_testing.build.json", "talents": "005005031330011531-335020030301"},
+    {"prepped": "Paladin HOLY", "status": "unsupported",
+     "reason": "No healing rotation: Holy Light, Flash of Light and Holy Shock exist (sim/paladin), but presets.ts has no APL or build and sim/paladin/holy/holy_test.go calls the spec a gear planner with no healing rotation. A prepped-sim APL override (spec §4) could add one, with log evidence."},
+    {"prepped": "Shaman RESTORATION", "status": "unsupported",
+     "reason": "No heals: sim/shaman/_heals.go (Healing Wave, Lesser Healing Wave, Chain Heal) is left out of the build by its leading underscore, and presets.ts has no APL. Needs upstream work."},
+    {"prepped": "Druid RESTORATION", "status": "unsupported",
+     "reason": "No heals: sim/druid has no Healing Touch, Rejuvenation or Regrowth spell code (only a Rejuvenation field and talents), and presets.ts has no APL. Needs upstream work."}
+  ]
+}
