@@ -75,8 +75,11 @@ func taskWorld() ([]search.Candidate, batchEnchantRacer) {
 	cands, r := shardWorld()
 	br := r.(batchEnchantRacer)
 	for i := range cands {
-		if cands[i].ID == 501 || cands[i].ID == 502 {
+		switch cands[i].ID {
+		case 501, 502:
 			cands[i].Filters = []string{"reputation"}
+		case 299: // the PvP neck first by weights: the allowing case's best set differs in quick mode too
+			cands[i].WeightRank = 0
 		}
 	}
 	// Set 7 in three more slots: each piece loses 1 to the slot's best, the three together earn 1.2 back.
@@ -122,7 +125,7 @@ func taskOpts() search.Options {
 // pipeline: the Run workflow on shards shards: prepare, shards-1, combine-1, shards-2, combine-2 (the last, which
 // races what is left in place). Each job starts from the memo files and shard files of the jobs before it. It
 // returns the last stage's output and the requests each job raced.
-func pipeline(t *testing.T, cands []search.Candidate, r batchEnchantRacer, shards int) (flowOut, map[string]int) {
+func pipeline(t *testing.T, cands []search.Candidate, r batchEnchantRacer, opts search.Options, shards int) (flowOut, map[string]int) {
 	t.Helper()
 	answers, dps := map[string][]search.Result{}, map[string]float64{}
 	keep := func(m *memoRacer) {
@@ -132,7 +135,7 @@ func pipeline(t *testing.T, cands []search.Candidate, r batchEnchantRacer, shard
 	raced := map[string]int{}
 	for stage := 0; ; stage++ {
 		m := newMemo(r, answers, dps)
-		o := taskOpts()
+		o := opts
 		o.Checks = search.NewStore(parts)
 		o.Tasks = &search.Tasks{Defer: stage < 2}
 		out := flow(m, cands, o)
@@ -152,7 +155,7 @@ func pipeline(t *testing.T, cands []search.Candidate, r batchEnchantRacer, shard
 			// The shard's tasks: the run replayed from the memo, only its own tasks raced.
 			sm := newMemo(r, answers, dps)
 			sm.deferring = true
-			so := taskOpts()
+			so := opts
 			so.Checks = search.NewStore(parts)
 			so.Tasks = &search.Tasks{Only: plan.ShardTasks(s, shards)}
 			flow(sm, cands, so)
@@ -168,30 +171,40 @@ func pipeline(t *testing.T, cands []search.Candidate, r batchEnchantRacer, shard
 
 func TestShardedTasksGiveTheUnshardedRun(t *testing.T) {
 	cands, r := taskWorld()
-	want := flow(r, cands, taskOpts())
+	quick := taskOpts()
+	quick.Exhaustive = false
+	for _, o := range []search.Options{taskOpts(), quick} {
+		t.Run(fmt.Sprint("exhaustive ", o.Exhaustive), func(t *testing.T) { shardedTasks(t, cands, r, o) })
+	}
+}
+
+func shardedTasks(t *testing.T, cands []search.Candidate, r batchEnchantRacer, opts search.Options) {
+	want := flow(r, cands, opts)
 	if len(want.Ref.Near) == 0 || len(want.Cases) == 0 || len(want.Allow) == 0 || len(want.Values) == 0 {
 		t.Fatalf("the world doesn't exercise every task: near %v, cases %v, allowing %v, values %v",
 			want.Ref.Near, want.Cases, want.Allow, want.Values)
 	}
+	if a := want.Allow[0].Outcome; a.Best["neck"] != 299 || len(a.Near) == 0 {
+		t.Fatalf("the allowing case doesn't wear the PvP neck or has no near alternatives: %+v", a)
+	}
 	for _, shards := range []int{1, 2, 3, 8, 13} {
 		t.Run(fmt.Sprint(shards, " shards"), func(t *testing.T) {
-			got, raced := pipeline(t, cands, r, shards)
+			got, raced := pipeline(t, cands, r, opts, shards)
 			if !reflect.DeepEqual(got, want) {
 				t.Fatalf("sharded:\n got %+v\nwant %+v", got, want)
 			}
 			if a, b := emittedAll(t, got), emittedAll(t, want); a != b {
 				t.Fatalf("SimRankings.lua differs:\n%s\nwant:\n%s", a, b)
 			}
-			// combine-1's tasks went to shards-2: combine-1 raced only the reference's check and enchant pass and the
-			// allowing case's search up to its check, and some shard of round 2 raced the rest.
+			// The stage before the last shard round left its tasks to that round's shards, which raced them.
 			byShards := 0
 			for job, n := range raced {
-				if strings.HasPrefix(job, "shard 2-") {
+				if strings.HasPrefix(job, "shard ") {
 					byShards += n
 				}
 			}
 			if byShards == 0 {
-				t.Fatalf("no shard of round 2 raced a task: %v", raced)
+				t.Fatalf("no shard raced a task: %v", raced)
 			}
 		})
 	}

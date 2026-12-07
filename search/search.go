@@ -185,6 +185,15 @@ func Run(r Racer, cands []Candidate, opts Options) Outcome {
 		name = "reference"
 	}
 	var nears, misses []Near
+	var enchants Enchants
+	var race func(Set, []Set) []Result
+	var bestDPS float64
+	// finish: step 4's enchants on the final best set, the race the rows use, and its DPS. With step 5b it is part of
+	// 5b's task, since a case without rows may adopt a new best set there.
+	finish := func() {
+		enchants, race = racing(best)
+		bestDPS = r.DPS(best, enchants)
+	}
 	deferred := false
 	if opts.Near {
 		// A case without rows adopts a missed alternative; the reference keeps its best set (its rows are raced
@@ -192,13 +201,18 @@ func Run(r Racer, cands []Candidate, opts Options) Outcome {
 		deferred = !opts.Tasks.Do(r, "near "+name, CostNear, func() {
 			best, nears, misses = nearOrAdopt(func(b Set) func(Set, []Set) []Result { _, race := racing(b); return race },
 				cands, best, finals, opts.Rows == 0)
+			finish()
 		})
-		if deferred && opts.Rows == 0 {
-			return Outcome{Best: best, Check: check, Deferred: true}
+		if deferred {
+			if opts.Rows == 0 {
+				return Outcome{Best: best, Check: check, Deferred: true}
+			}
+			finish()
 		}
+	} else {
+		finish()
 	}
-	enchants, race := racing(best)
-	out := Outcome{Best: best, Enchants: enchants, BestDPS: r.DPS(best, enchants), Check: check, Near: nears, Misses: misses,
+	out := Outcome{Best: best, Enchants: enchants, BestDPS: bestDPS, Check: check, Near: nears, Misses: misses,
 		Deferred: deferred}
 	if opts.Rows > 0 {
 		out.Rows = map[string][]Row{}
