@@ -9,6 +9,7 @@ import (
 
 	"github.com/JustinWhittecar/prepped-sim/profile"
 	"github.com/JustinWhittecar/prepped-sim/search"
+	"github.com/JustinWhittecar/prepped-sim/tank"
 	"github.com/wowsims/forever/sim"
 	"github.com/wowsims/forever/sim/core"
 	"github.com/wowsims/forever/sim/core/bulk"
@@ -26,6 +27,11 @@ type Racer struct {
 	Precision   float64
 	Sims        atomic.Int64 // bulk runs made, for the cost report
 	BaselineDPS float64      // the last race's baseline mean DPS, so a run can show the level it measured at
+
+	// Tank: rank by TMI among sets at or above the threat floor instead of by DPS (tank.go); nil for DPS specs.
+	// BaselineDPS then holds the baseline's score, -TMI, and BaselineTPS its threat per second.
+	Tank        *tank.Profile
+	BaselineTPS float64
 }
 
 var requests atomic.Int64
@@ -65,6 +71,9 @@ func (r *Racer) Fits(enchant, item int) bool {
 func (r *Racer) race(baseline search.Set, baseEnchants search.Enchants, challengers []search.Set, enchants []search.Enchants, top int) []search.Result {
 	if len(challengers) == 0 {
 		return nil
+	}
+	if r.Tank != nil {
+		return r.raceTank(baseline, baseEnchants, challengers, enchants, top)
 	}
 	base, err := profile.Build(r.Player, baseline, baseEnchants, r.Seed)
 	if err != nil {

@@ -192,8 +192,247 @@ runner in milestone 1, before any release cadence is promised.
 | Role | Ranked by | First release |
 |---|---|---|
 | DPS | DPS | Yes |
-| Tank | Lowest TMI or chance of death, among sets whose TPS is at or above a threat floor. A threat-first setting is available per setup. `UnitMetrics` already reports TMI and chance of death. | Needs two things first: an **upstream PR making `sim/core/bulk` rank on TMI or chance of death** (it ranks on raid DPS only, see the TODO at `ranking.go:155`), and the boss damage model checked against logs (bear armor ×4.6 from enchants, the 75% armor cap). Those logs come from the raid that opens 2026-12-09. |
-| Healer | Effective HPS (no overhealing) among sets that last the fight on mana, against a healing-demand profile for each role | **No.** Healers stay on SimGear weights until the raid that opens 2026-12-09 produces logs with real demand numbers. |
+| Tank | Lowest TMI among sets whose TPS is at or above the threat floor (owner 2026-12-07; not chance of death). A threat-first setting is available per setup. | Milestone 4, started 2026-12-07 on the maintainer's dungeon logs (§6 "Tanks"); re-checked against the raid that opens 2026-12-09. TMI is computed in `prepped-sim` from single sims' metrics, with no upstream PR (owner 2026-12-07): upstream's bulk ranks on raid DPS only (`ranking.go:155`). |
+| Healer | Effective HPS (no overhealing) among sets that last the fight on mana, against a healing-demand profile for each role: **tank** and **group** (owner, 2026-12-07). **Cap, then headroom (user 2026-12-07):** sets that last and cover the demand rank first, by headroom; the rest after, by capped effective HPS (see "Healers" below) | **No.** Milestone 5 started 2026-12-07 on dungeon logs (UBRS); Priest only, and on a model, not a healing sim (below). Healers stay on SimGear weights in Prepped until the owner accepts the model. |
+
+### Healers (milestone 5)
+
+**Owner decisions, 2026-12-07:**
+- Start milestone 5 now, calibrated from the maintainer's existing dungeon logs, UBRS especially. Re-calibrate after the
+  raid that opens 2026-12-09.
+- Rank by effective HPS (overhealing excluded), among sets that last the fight on mana (the rule above, unchanged).
+- **Cap, then headroom** (user 2026-12-07): sets that last on mana and cover the demand rank first, and among them the
+  one with more uncapped effective HPS (headroom) wins; sets that don't cover the demand or don't last come after,
+  ordered by capped effective HPS. The tie and noise rule (3 paired SE and 0.05) applies to whichever measure decides.
+- Two healing-demand profiles, measured from UBRS boss kills: **tank healer**, the damage the tank takes over time, and
+  **raid/group healer**, the damage everyone else takes. Healer sets are simmed against each.
+- Aggregates from the logs may be committed to this public repo: per-boss and per-profile demand curves, percentiles,
+  kill counts and the like, plus the analysis code. **Never** commit, or print in a PR, a character name, GUID, raw
+  log line or per-player breakdown that identifies someone. The healers in the logs are other group members.
+
+**What upstream (v1.0.30) can and can't sim for healers.** Checked 2026-12-07:
+- Specs: `HealerPriest` (Holy and Discipline by talents) has heals and two rotations, the "Holy Testing" and "Disc
+  Testing" builds (`ui/specs/priest/healer/builds/`). `HolyPaladin` has Holy Light, Flash of Light and Holy Shock but
+  no rotation (`sim/paladin/holy/holy_test.go`: "a gear planner, it has no healing rotation"). `RestorationShaman`
+  has no heals in the build: `sim/shaman/_heals.go` is left out by its leading underscore. `RestorationDruid` has no
+  healing spell code at all.
+- Incoming damage: none. Healers heal target dummies (`Raid.target_dummies`), which have **no health bar**, so they
+  take no damage and every heal lands in full. The `HealingModel` message is the reverse (healing given *to* a tank in a
+  tank sim). A dummy can't be given a damage profile.
+- Metrics: `UnitMetrics.hps` is raw healing plus shielding; **overhealing can't be measured** (there is no health to
+  overfill). Mana is there: `resources` (spent and gained per action), `tto` (time to OOM) and `seconds_oom_avg`.
+  With `save_all_values`, `hps.all_values` gives each iteration's HPS, and iteration i is reseeded with seed + i, so
+  two sets' iterations pair.
+- `sim/core/bulk` ranks on raid DPS only (`ranking.go`'s TODO); a healer's DPS is 0.
+
+So upstream can't sim healing against a demand profile. That path stops there; no upstream PR without the owner.
+What is built instead, with no upstream change:
+
+**Demand profiles** (`calibration/healing.go`, `cmd/healcalib`, committed `heal/demand_ubrs.json`). From the logs
+(read-only): per UBRS boss and pooled, for both profiles, kill count, fight length, intake DTPS per kill (and per
+healer), 5 s window DTPS, biggest hit, a ten-part demand curve, members' maximum health, healing received and its
+overhealing; and the kills' healers' observed mana (start, end, low, spent per second, effective healing per mana).
+The file states its rules. UBRS in Forever is a **10-player** dungeon: 1 tank and 9 others, with 2 healers in 45 of
+46 kills. As measured 2026-12-07 (76 log files, 46 kills 2026-11-24 to 2026-12-06; 28 wipes left out; "/" is p50 / p90
+over kills):
+
+| Boss | Kills | Fight s (p50) | Tank DTPS | Group DTPS | Overheal tank / group |
+|---|---|---|---|---|---|
+| Pyroguard Emberseer | 11 | 19 | 432 / 631 | 518 / 1102 | 25% / 48% |
+| Warchief Rend Blackhand | 11 | 46 | 222 / 279 | 358 / 507 | 38% / 49% |
+| The Beast | 11 | 58 | 496 / 656 | 432 / 616 | 9% / 40% |
+| General Drakkisath | 11 | 61 | 363 / 522 | 569 / 762 | 19% / 35% |
+| Lord Valthalak | 2 | 112 | 466 / 547 | 698 / 727 | 23% / 42% |
+| All UBRS | 46 | 53 | 370 / 594 | 466 / 746 | 19% / 41% |
+
+The healers (91 healer-kills) healed 326 effective HPS at p50, spent 109 mana/s, ended at 45% mana (p50; 7 under
+10%), and gave 47.5% of their effective healing to the tank. Lord Valthalak has 2 kills (8 attempts): too few to lean on.
+The tank profile's numbers depend on who tanked and in what gear.
+
+**The model** (`heal/model.go`). Upstream sims the set casting its healing rotation for the boss's median fight
+length; the demand is applied after the sim:
+- the set's raw healing per mana is its raw healing over mana spent; the mana it has over the fight is its maximum mana
+  plus every mana gain the sim logged (regen, potions, runes, buffs);
+- it **lasts** when that mana pays for the demand's effective healing at the profile's observed overhealing:
+  demand × seconds / (healing per mana × (1 − overheal)) ≤ mana available;
+- its **effective HPS** in each iteration is min(demand, raw HPS × (1 − overheal)), and a set that doesn't last is held
+  to what its mana pays for, so it loses to any set that lasts;
+- its **headroom** is the same uncapped, raw HPS × (1 − overheal);
+- it **covers** the demand when it lasts and its mean headroom reaches the demand.
+
+**Ranking: cap, then headroom** (`heal.Compare`, user 2026-12-07). Two sets that both cover the demand are compared on
+headroom; any other pair on capped effective HPS, so a set that covers beats one that doesn't by what that one falls
+short. Either way the deciding measure's paired per-iteration difference and its SE go to the search, whose tie rule
+reads them as it reads DPS. A covering set against a non-covering one whose shortfall is within the noise ties.
+
+The demand is one healer covering the profile's whole intake at the chosen percentile of kills (p50 by default). The
+fight puts the healer with target dummies for the members it heals (tank: 1; group: the profile's members less the
+healer, so 8 in UBRS), the reference raid's buffs (§4), and a boss that hits nobody. The rotation is upstream's fixed
+one: it doesn't downrank to the demand, so its healing per mana is the rotation's, not a real healer's.
+
+**Search** (`heal.Racer`, a `search.Racer`). Each set is one upstream sim of a fixed number of iterations (500 by
+default) at the run's seed, scored per iteration; challengers are compared to the baseline by **paired per-iteration
+differences** at common seeds. The deciding measure (above) replaces DPS everywhere the search reads a race, and the
+best set's reported figure is its capped effective HPS; the tie rule is unchanged in number: a win needs more than 3 paired SE and more than 0.05 HPS. K, the slot-by-slot step, rows (step 5) and near
+alternatives (step 5b) work as they are. Not adapted: no adaptive culling (every set runs all its iterations), so the
+exhaustive check (step 3) is out of reach and healers run **quick mode only**; `engine.Memo` wraps the bulk racer only
+(the healer racer remembers sets within one process). `cmd/healcheck` is the local quick check: every healer spec's
+status, upstream's pre-raid priest gear judged against every boss and profile, and with `-candidates` the quick search.
+
+**First result (2026-12-07, local, Holy and Disc on upstream's pre-raid gear, p50 demand).** Holy lasts on every boss
+and profile but Lord Valthalak's group profile, covering the demand in all but two (Valthalak group, Emberseer group,
+where it casts too little). Disc (`disc_testing`, raw healing per mana 2.9 to 3.4 against Holy's 5.5 to 7.0) lasts on 3 of 12. On
+the capped rule alone, a Holy quick search (K 3, pooled tank profile) found **every row ≈ best**: when every candidate set
+covers the demand, they all score the demand. The user chose cap, then headroom (2026-12-07). Rerun the same day (300
+iterations, seed 20261207): the rows separate. In 11 of the 12 slots with rows, each challenger loses outside the tie
+group (for example back −5.6 ± 0.2 and −6.1 ± 0.9, hands −0.5 ± 0.0 and −3.3 ± 0.4); on wrist both challengers are
++1.4 ± 0.9 and +1.1 ± 0.9, inside it, so they stay ≈.
+
+**Spec status:**
+
+| Prepped spec | Status |
+|---|---|
+| Priest HOLY | Simmed (`holy_testing` build, HolyTalents). Confidence unsure: upstream calls the build a testing build; race Undead is the build's, not an owner choice. |
+| Priest DISCIPLINE | Simmed (`disc_testing` build, DiscTalents). Same caveats. Its shields count as raw healing, absorbing nothing. |
+| Paladin HOLY | Not simmed: no rotation upstream. A prepped-sim APL override (§4) could add one, with log evidence. |
+| Shaman RESTORATION | Not simmed: no heals in upstream's build. Needs upstream work. |
+| Druid RESTORATION | Not simmed: no healing spells upstream. Needs upstream work. |
+
+**Output** (`emit`): a healer run has `role = "healer"`, `profile` (`"tank"` or `"group"`, also its encounter key),
+`metric = "hps"`, `demand` (which measured demand it was ranked against) and `hps` in place of `dps`; every figure in
+it is effective HPS. A run without a role is DPS, written as before.
+
+### Tanks (milestone 4)
+
+**Owner decisions, 2026-12-07:**
+- Start milestone 4 now, calibrated from the maintainer's existing dungeon logs, **UBRS** especially. Re-check against the raid
+  that opens 2026-12-09.
+- **Rank by TMI** among sets whose threat per second is at or above a floor.
+- **Threat floor from the logs:** the threat needed to stay ahead of the top DPS in the UBRS logs, with the usual pull margins:
+  110% in melee range, 130% at range.
+- **TMI is computed in `prepped-sim`** from single sims' metrics (upstream's `UnitMetrics` reports TMI per iteration). No upstream
+  PR, and nothing depends on upstream's bulk ranking for tanks.
+- **Aggregates from the logs may be committed** to this public repo (per-boss averages, percentiles, kill counts and the like) with
+  the script that makes them. **Never** a character name, GUID, raw log line or per-player breakdown that identifies someone, in a
+  commit or a PR.
+
+**Calibration** (`cmd/calibrate`, package `tanklog`) writes `calibration/ubrs.json` from the logs, read only. For each kill
+(a successful `ENCOUNTER_START`..`ENCOUNTER_END`, deduplicated across the archive's copies) the **tank is whoever took most of the
+boss's melee attempts**, not assumed to be the maintainer. Its class comes from the spells it cast (Maul, Revenge, Holy Shield...).
+Per boss it records: the melee on the tank (attempts, the effective swing timer on the tank, outcomes, each landed swing's damage
+before armor, the boss's logged attack power), every boss spell on the tank, the tank's armor and the healing it took by class,
+an armor check, and the top DPS on the boss. The file holds aggregates only, with its provenance (log date range, file and kill
+counts). `cmd/calibrate` refuses to write output that contains a GUID or any player name it read.
+Kills (2026-11-24 to 2026-12-06): Pyroguard Emberseer 11, Warchief Rend Blackhand 11, The Beast 11, General Drakkisath 11,
+Lord Valthalak 2. That is 46 distinct kills; the archive holds about twice as many copies.
+
+| Boss (level) | Swing on tank | Swing base mean ± sd | Melee taken/s | Spells on tank (taken/s) | Bear kills: armor p50, DTPS |
+|---|---|---|---|---|---|
+| Pyroguard Emberseer (60) | 2.19 s | 1372 ± 171, **fire** | 359 | Fire Nova 48, Fire Shield 29, Flame Buffet 12 | 12302, 578 |
+| Warchief Rend Blackhand (62, with Gyth) | 2.93 s | 1415 ± 364 | 117 | 7 spells, 85 in all (Flame Breath, Acid Breath, Whirlwind, Freeze...) | 11502, 222 |
+| The Beast (62) | 2.78 s | 2299 ± 256 | 184 | Fire Blast 163, Immolate 74, Fireball 36, Flamebreak 22 | 11263, 530 |
+| General Drakkisath (62) | 4.46 s (Conflagration moves him off the tank) | 2373 ± 318 | 165 | Flamestrike 74, Thunderclap 57, Conflagration 36, Cleave 33 | 6661 (Pierce Armor), 449 |
+| Lord Valthalak (63) | 2.49 s | 2590 ± 288, crushes | 297 | Shadow Staff 89, Shadow Bolt Volley 35, Shadow Wrath 16 | 11043, 549 |
+
+**Armor (ledger candidate):** on the bosses' plain physical hits, the logs' reduction (1 − taken/base) matches **upstream's**
+formula, A / (A + 400 + 85 L) with the 75% cap, not Classic's level-60+ formula: bears 0.669 logged against 0.658 by upstream's
+formula on Rend, 0.680 against 0.657 on The Beast (Classic's would give about 0.60). Warriors sit 5-6 points above upstream's
+formula, about what Defensive Stance's 10% adds. No logged hit came near the 75% cap.
+
+**Boss model** (package `tank`): upstream's Custom Boss preset (ID 100000, `sim/encounters/custom_boss_ai.go`), whose inputs are
+filled from the calibration:
+- **Melee:** each swing's damage before armor is even on [min, min × (1 + spread)] with the logs' mean and standard deviation,
+  with no boss attack power (the logged swings already carry the groups' debuffs), at the logged attempt rate on the tank (time
+  the boss spent on others, casting or stunned is in it), without parry haste. Level 63 can crush.
+- **Physical specials** (Cleave, Mortal Strike, Whirlwind...) are **folded into the melee** as extra swings with the same damage
+  per second before armor. Upstream's Cleave can't stand in: every magic cast pushes the cleave past the next swing. Their spikes are lost.
+- **Spells** of other schools become one **magic spell** of the school that did most of that damage, even on [min, max] with the
+  logs' mean and spread. `Tune` sims the model once and scales the swing timer and the spell's size so the sim's attempts and
+  damage per second before mitigation match the logs (upstream reads cooldowns in whole seconds).
+- In a tank request (`tank.Profile.Apply`) the player tanks it, a healing model heals it, and the raid keeps its buffs but drops the
+  debuffs that cut boss damage or swing rate (Demoralizing Roar and Shout, Thunder Clap, Curse of Recklessness, Insect Swarm,
+  Scorpid Sting, Hex of Weakness, Demoralizing Screech, Vindication). The logs already carry those.
+- **The ranking boss** (until raid logs exist): one model **pooled** over the level 62-63 UBRS bosses with physical melee (Rend,
+  The Beast, Drakkisath, Valthalak; not Emberseer, whose melee is fire), at the reference level 63, 5 min ± 20%. Healing:
+  the logged healing per second on that class's tanks of those bosses (394 HPS for bears), with upstream's healing model preset
+  for the spec (cadence, absorb share, 6 s TMI window).
+
+**Model-vs-log check** (`cmd/tankcheck`). Each bear-tanked kill is simmed with its tank's logged gear and enchants
+(`COMBATANT_INFO`), the tank spec map's talents and rotation, no buffs, the kill's length, the boss's model at its logged level,
+and healing at the kill's logged rate. The mean damage taken per second must match the logs. **Tolerance, set 2026-12-07 before
+the first run:** within 10% of the logs, or within 2 standard errors of the logs' kill-to-kill mean, whichever is wider.
+First run, 2026-12-07 (2000 iterations per kill, seed 20261207):
+
+| Boss | Bear kills | Logs DTPS (SE) | Sim DTPS | Diff | Result |
+|---|---|---|---|---|---|
+| Pyroguard Emberseer | 5 | 577.8 (43.2) | 566.7 | −1.9% | pass |
+| Warchief Rend Blackhand | 6 | 221.5 (13.6) | 219.9 | −0.7% | pass |
+| The Beast | 5 | 530.3 (20.7) | 548.3 | +3.4% | pass |
+| General Drakkisath | 5 | 449.2 (30.2) | 372.2 | −17.1% | **fail**: Pierce Armor (below) |
+| Lord Valthalak | 1 | 549.5 | 539.9 | −1.7% | pass |
+| **UBRS pooled** (the ranking boss, all 17 kills) | 17 | 398.6 (35.5) | 409.7 | +2.8% | pass |
+
+The same check on **warrior**-tanked kills (`-class warrior`) runs high everywhere: Emberseer +37.7% (fail), Rend +21.2%,
+The Beast +8.4%, Drakkisath +14.1%, Valthalak +34.0% (fail; 1 kill), pooled +18.3% (passes only on the 2 SE rule). The cause
+isn't found yet. On Emberseer, whose melee is fire, the warriors took 270 melee damage per second in the logs against 384 in the sim.
+That points to resistance the check doesn't give them: a group's Fire Resistance Aura or totem, or a potion. The check runs with no buffs.
+Other suspects: upstream's warrior APL keeps Shield Block up less than the logged warriors did; the logged warriors
+used Last Stand, Shield Wall or a shield swap; or the spec map's talents differ from theirs. **The warrior ranking is not
+checked until this is explained.** No paladin-tanked kills are in the logs.
+
+**Threat floor:** each kill's floor is the most threat per second any other player made on the boss (1 threat per point of
+damage, no class threat modifiers, so the floor errs high) divided by their pull margin (1.1 melee, 1.3 ranged). Across the 46 UBRS
+kills those floors run p10 385, p50 458, p90 589, max 651. **The floor is the 90th percentile, 589 TPS.**
+`-tank-floor` overrides it.
+
+**TMI ranking** (`engine` tank mode, `Racer.Tank`). Every tank race runs its own lanes on upstream's lane runner, all at the
+same seeds, and compares each challenger with the baseline by paired differences of the tank's per-iteration TMI. That is the
+bulk ranking's rule with TMI in place of DPS. The search is unchanged: K, exhaustive, near ties, filter cases, the enchant pass
+and the memo (its key holds the tank profile).
+- TMI is on SimulationCraft's scale, upstream's × 1000. About 1000 is 1% of max health lost net in a bad 6-second window.
+- The search reads a set's score as −TMI, so Delta = baseline TMI − challenger TMI (positive: less damage taken).
+- **Ties and noise:** the same rule as DPS. A swap wins only past 3 paired standard errors and `MinWin`. Lanes run from 1000
+  iterations until each challenger's paired difference is settled (3 paired SE apart) or measured to the tie margin (its 95% ±
+  within the precision's share of the baseline's TMI), capped at 40000.
+- **The floor decides first:** a set under it loses to one at or above it by `search.BelowFloor`. Two sets both under it are
+  compared by paired TPS (threat first) until one clears it.
+- Tank rankings never come from upstream's bulk ranking.
+
+**Outputs:** a tank run's `SimRankings.lua` entry carries `role = "tank"`, `tmi` (the best set's), `tps`, `floor` and `boss` in
+place of `dps`. Its `slots`, `near` and `consumables` figures are TMI differences against the best set (negative: more damage
+taken). Items whose set falls under the floor go to `belowFloor = { [itemID] = true }` and are never ranked. Run it with
+`prepped-sim -spec "Druid FERAL_BEAR" -tank calibration/ubrs.json ...`; the tank spec map is `tank/specs.json` (§4's map holds
+DPS specs).
+
+**Tank specs** (Prepped's tank specs; no shaman tank spec in Prepped):
+Local quick check, 2026-12-07. Each run used Prepped's candidate and consumables export, K 2, precision 1%, 5 rows per slot, on
+a loaded desktop. All three ran to the end and wrote a tank `SimRankings.lua`.
+
+| Spec | Reference race, talents, rotation | Best set TMI | Best set TPS | Wall time | Status |
+|---|---|---|---|---|---|
+| Druid FERAL_BEAR | Tauren; 050022-5023030212310112501-055; upstream `adaptive` APL | 2296 | 1823 | 29 min | Boss model checked (bear logs). Quick mode misses Feralheart combinations (`MISS` lines) |
+| Warrior PROTECTION | Orc (placeholder); upstream's Balanced talents; default APL, Defensive Stance | 2597 | 1478 | 16 min | Runs. Boss model **over-predicts warrior damage taken** (above). Misses Battlegear of Heroism combinations |
+| Paladin PROTECTION | Human (placeholder); upstream's talents; default APL | 2514 | 1301 | 38 min | Runs. **No paladin-tanked logs**, so nothing is checked. Misses Soulforge combinations |
+
+No best set came near the 589 TPS floor, so nothing fell below it in these runs.
+
+**Not modelled yet, or open:**
+- Drakkisath's **Pierce Armor** (−75% armor) and **Rage**: the Custom Boss has no armor debuff, so his check fails. The ranking
+  boss pools his swings before armor, so the debuff is left out there too.
+- Spikes from physical specials (folded into the melee). One magic spell per boss stands in for all of its spells.
+- `RaceTop` in tank mode races every row: no early culling. Exhaustive tank runs cost the full field; quick mode is the default
+  for tanks.
+- Near ties use the DPS bound (`search.NearDPS` = 2) in TMI units: about 0.1% of TMI, so only very close alternatives qualify.
+  A per-role bound is a follow-up (`search` is shared with the step-5b sharding work).
+- The change report (`report`) still labels figures DPS. Chance of death is not used.
+- The healing model's HPS is a fixed logged average, so TMI measures spikes net of steady healing.
+- Potions in tank mode look wrong. The first bear run (2026-12-07) valued Major Healing Potion at **−272 TMI**, so carrying it
+  made the bear worse. A likely cause is that upstream drops bear form to drink it, but this is unconfirmed. Greater Stoneshield
+  Potion valued exactly 0 for bear and warrior, so it probably never gets used. Check both before the consumables figures for
+  tanks are trusted.
+- Quick mode at K = 2 misses tier-set combinations for tanks. The first bear and warrior runs each printed `MISS` lines:
+  Feralheart and Battlegear of Heroism sets the reference check found better than the best set by 3 paired SE or more. Tanks
+  need a larger K, or exhaustive mode on CI.
 
 ## 7. Tiers
 
@@ -347,15 +586,42 @@ dependency, for healers and the estimated fallback. Credit wowsims/forever (MIT)
    quick mode is safe for milestone 2. The MythicSim cross-check is not in milestone 1 (§8).
 2. All DPS specs. They ship in **quick mode first** if the milestone 1 test shows the exhaustive check never beats quick mode by more than the noise on cat. The exhaustive run is added after. The MythicSim cross-check goes into CI here.
 3. AoE encounter.
-4. Tanks (needs the upstream bulk TMI PR and the boss model checked against logs).
-5. Healers (after the healing-demand model is built from raid logs).
+4. Tanks (§6 "Tanks"): boss model calibrated from the maintainer's UBRS logs and checked against them, TMI ranking in `prepped-sim`
+   among sets at or above the threat floor (no upstream PR, owner 2026-12-07), Feral bear first, then Protection warrior and
+   paladin. Started 2026-12-07; re-check the boss model, floor and healing against the raid that opens 2026-12-09.
+5. Healers. Started 2026-12-07 on the maintainer's UBRS logs (owner); see §6 "Healers". Built: the demand profiles
+   (tank and group, per boss), the mana-sustain check and effective-HPS model on upstream's raw healing, the healer
+   racer on the existing search (quick mode), the healer spec map with a local quick check, and emit's role and
+   profile. Upstream sims healing for Priest only and against no damage; Paladin, Shaman and Druid healers wait on
+   upstream (or, for Paladin, an APL override). Re-calibrate after the raid that opens 2026-12-09. Not yet: the
+   healer run in `cmd/prepped-sim` and `run.yml`, and Prepped's display (below).
 6. Raid tiers as loot data arrives, per-raid fight lengths from logs, and weekly scheduled runs.
 
 ## 12. Open items carried forward
 
-- Exact threat floor for tanks and the TMI-versus-chance-of-death choice: decide once logs exist.
+- Tanks (§6 "Tanks"). Decided 2026-12-07: TMI, not chance of death. The floor is 589 TPS, from the UBRS logs. Still open:
+  - the raid recheck from 2026-12-09: floor, ranking boss and healing;
+  - whether the ranking boss should be one raid boss's model, not the pooled UBRS one;
+  - the pull margins: read as "the tank needs DPS ÷ 1.1 (melee) or ÷ 1.3 (ranged)", the game's pull thresholds. Reading
+    them as "the tank needs 110%/130% of the top DPS" would put the floor about 1.4× higher;
+  - reference races for Protection warrior and paladin (upstream's Orc and Human are placeholders);
+  - Drakkisath's Pierce Armor;
+  - the Prepped-side display (§10: "% less damage taken").
 - Inferring the tier from attunements and progress (for the "Auto" tier default).
 - Personal sims (Prepped export → local `prepped-sim` → import): later, not designed yet. Also the prerequisite for Prep % in DPS.
+- Healers (milestone 5, from 2026-12-07):
+  - ~~Ranking when every set covers the demand~~: **closed**, cap, then headroom (user 2026-12-07; §6).
+  - **Demand per healer.** The model gives one healer a profile's whole intake; UBRS kills had 2 healers, each giving
+    about half its healing to the tank. Whether the tank healer's demand is the tank's whole intake or a share is open.
+  - **Demand percentile** (p50 now; p90 is in the file) and the fight length (each boss's median).
+  - **Reference race** per healer spec (the builds' Undead for now) and whether a 10-player dungeon keeps the 40-player
+    reference raid's buffs (§4).
+  - **Raid re-calibration** after 2026-12-09: `cmd/healcalib` needs the raid's encounter IDs (only UBRS's are listed).
+  - Paladin APL override (§4) with log evidence; Shaman and Druid heals upstream (asked first).
+  - Wiring: a healer run in `cmd/prepped-sim` and `run.yml`, `engine.Memo` for the healer racer, the change report (§9) in HPS.
+  - **Prepped (follow-up, not in this repo):** show healer rankings per profile (tank and group) with the run's
+    demand and "model, not a healing sim" in the provenance line, reading `role`, `profile`, `metric` and `hps`; and
+    update `docs/prepped-sim-spec.md` §6. The per-spec loader (milestone 2) is not touched here.
 
 ## 13. Milestone 1 success criteria
 

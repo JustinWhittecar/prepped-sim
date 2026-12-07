@@ -46,7 +46,9 @@ import (
 	"github.com/JustinWhittecar/prepped-sim/profile"
 	"github.com/JustinWhittecar/prepped-sim/report"
 	"github.com/JustinWhittecar/prepped-sim/search"
+	"github.com/JustinWhittecar/prepped-sim/tank"
 	"github.com/wowsims/forever/sim/core"
+	"github.com/wowsims/forever/sim/core/proto"
 )
 
 func main() {
@@ -73,6 +75,8 @@ func main() {
 	memoOut := flag.String("memo-out", "", "sharded: write every race's answer here, for the next stage")
 	slotsCap := flag.Int("exhaustive-slots", 0, "TEST ONLY: give only the first n slots a runner-up in step 3 (2^n - 1 combinations); 0: all")
 	deferTasks := flag.Bool("defer-tasks", false, "sharded: leave every task this stage can't replay to the next shard round (every stage but the last)")
+	tankCal := flag.String("tank", "", "tank mode (spec §6): rank by TMI among sets at or above the threat floor, against the boss in this calibration (calibration/ubrs.json); -spec is a tank spec map key (tank/specs.json)")
+	tankFloor := flag.Float64("tank-floor", 0, "tank mode: the threat floor in TPS; 0: the calibration's")
 	flag.Parse()
 
 	begin := time.Now()
@@ -113,8 +117,14 @@ func main() {
 	}
 	fmt.Printf("upstream: %s (%d items); %d of %d candidates estimated (not in it)\n", dbPath, len(up), len(estimated), len(all))
 
-	player, err := profile.SpecPlayer(*spec, *upstream)
-	must(err)
+	var player *proto.Player
+	var tankProfile *tank.Profile
+	if *tankCal != "" {
+		player, tankProfile = tankMode(*spec, *upstream, *tankCal, *tankFloor, *seed)
+	} else {
+		player, err = profile.SpecPlayer(*spec, *upstream)
+		must(err)
+	}
 	var cons []profile.Consumable
 	consHash := "none"
 	if *consPath != "" {
@@ -147,7 +157,7 @@ func main() {
 			enchName[fmt.Sprint(e.Slot, e.ID)] = e.Name
 		}
 	}
-	racer = &engine.Racer{Player: player, Consumables: cons, Seed: *seed, Precision: *precision}
+	racer = &engine.Racer{Player: player, Consumables: cons, Seed: *seed, Precision: *precision, Tank: tankProfile}
 	// A shard job: its chunks, then its tasks (below, replaying the rest of the run from the memo).
 	tasks := &search.Tasks{Defer: *deferTasks}
 	if *planIn != "" {
@@ -362,7 +372,12 @@ func main() {
 	if *outDir == "" {
 		return
 	}
-	row, err := profile.SpecRow(*spec)
+	var row []byte
+	if tankProfile != nil {
+		row, err = tank.Row(*spec)
+	} else {
+		row, err = profile.SpecRow(*spec)
+	}
 	must(err)
 	tag, err := exec.Command("git", "-C", *upstream, "describe", "--tags").Output()
 	must(err)
@@ -382,6 +397,11 @@ func main() {
 	}
 	for _, v := range values {
 		run.Consumables = append(run.Consumables, emit.Consumable{ID: v.ID, DPS: v.Value})
+	}
+	if tankProfile != nil {
+		tmi, tps := racer.TankFigures(out.Best, out.Enchants)
+		fmt.Printf("tank: best set %.1f TMI, %.1f TPS (floor %.1f)\n", tmi, tps, tankProfile.Floor)
+		run.Role, run.Tank = emit.RoleTank, &emit.Tank{TPS: tps, Floor: tankProfile.Floor, Boss: tankProfile.Boss.Name}
 	}
 	lua, err := emit.Lua([]emit.Run{run})
 	must(err)

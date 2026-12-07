@@ -10,12 +10,13 @@ import (
 	"sync/atomic"
 
 	"github.com/JustinWhittecar/prepped-sim/search"
+	"github.com/JustinWhittecar/prepped-sim/tank"
 )
 
 // Memo is a Racer that remembers its answers by request, so a later job of a sharded run (spec §5 step 3) replays
 // what an earlier job already raced instead of racing it again. The engine is deterministic at a fixed seed and
-// precision, so a replayed answer is the answer the race would give; the key holds the seed, precision and
-// consumable plan too, so a memo from other settings never answers.
+// precision, so a replayed answer is the answer the race would give; the key holds the seed, precision,
+// consumable plan and tank profile (boss model, healing, floor) too, so a memo from other settings never answers.
 type Memo struct {
 	*Racer
 	mu      sync.Mutex
@@ -83,7 +84,8 @@ func ask[T any](m *Memo, kind string, args any, run func() T) T {
 		Precision   float64
 		Consumables any
 		Args        any
-	}{kind, m.Seed, m.Precision, m.Consumables, args})
+		Tank        *tank.Profile `json:",omitempty"`
+	}{kind, m.Seed, m.Precision, m.Consumables, args, m.Tank})
 	if err != nil {
 		panic(err)
 	}
