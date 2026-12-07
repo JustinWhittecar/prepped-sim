@@ -21,7 +21,13 @@ type Memo struct {
 	mu      sync.Mutex
 	answers map[string]memoAnswer
 	Hits    atomic.Int64 // requests answered from the memo
+
+	deferring atomic.Bool // search.Deferrer: a request not in the memo panics with search.Deferred, unraced
 }
+
+// SetDeferring (search.Deferrer): with on, a request the memo doesn't hold panics with search.Deferred instead of
+// racing (a sharded run's stage leaves the task to a shard job). It returns whether it was on.
+func (m *Memo) SetDeferring(on bool) bool { return m.deferring.Swap(on) }
 
 type memoAnswer struct {
 	Value    json.RawMessage `json:"value"`
@@ -94,6 +100,9 @@ func ask[T any](m *Memo, kind string, args any, run func() T) T {
 		m.Hits.Add(1)
 		m.BaselineDPS = a.Baseline
 		return out
+	}
+	if m.deferring.Load() {
+		panic(search.Deferred{})
 	}
 	out := run()
 	v, err := json.Marshal(out)

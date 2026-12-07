@@ -5,13 +5,17 @@
 //
 // Its last line is "total: <n> sims in <duration>", every bulk and lane run the whole run made.
 //
-// Sharded (spec §5 step 3): with -plan-out the run stops where step 3 needs combinations raced, writes them there,
-// and exits 0; shard jobs race them (-plan, -shard, -shards, -partial-out); the next job reads their files
-// (-partials) and goes on. A run that needs nothing raced writes an empty plan and finishes.
+// Sharded (spec §5 steps 3 and 5b): with -plan-out the run stops where step 3 needs combinations raced, writes them
+// there, and exits 0; with -defer-tasks too it first runs everything else it can and leaves each task it can't replay
+// (step 5b, the rows, the hiding cases, the values; search/tasks.go) to the same plan. Shard jobs race the plan's
+// chunks and tasks (-plan, -shard, -shards, -partial-out, and for tasks -memo-in, -memo-out, -partials); the next job
+// reads their files (-partials, -memo-in) and goes on. A run that needs nothing raced writes an empty plan and
+// finishes.
 //
-//	prepped-sim <inputs> -exhaustive -plan-out plan.json                      # round 1: prepare
-//	prepped-sim <inputs> -plan plan.json -shard 0 -shards 8 -partial-out p0.json  # each shard
-//	prepped-sim <inputs> -exhaustive -partials parts/ -plan-out plan.json -out out  # the next round, or the end
+//	prepped-sim <inputs> -exhaustive -plan-out plan.json -defer-tasks -memo-out m0.memo   # round 1: prepare
+//	prepped-sim <inputs> -plan plan.json -shard 0 -shards 8 -partial-out p0.json \
+//		-memo-in memo/ -memo-out s0.memo                                              # each shard
+//	prepped-sim <inputs> -exhaustive -partials parts/ -memo-in memo/ -plan-out plan.json -out out  # the end
 //
 // Milestone 1 tracer: feral cat only; the player (race, talents, rotation) comes from the spec map, the consumables
 // from Prepped's plan.
@@ -68,6 +72,7 @@ func main() {
 	memoIn := flag.String("memo-in", "", "sharded: a directory of memo files (*.memo) earlier stages wrote: their races are replayed, not raced")
 	memoOut := flag.String("memo-out", "", "sharded: write every race's answer here, for the next stage")
 	slotsCap := flag.Int("exhaustive-slots", 0, "TEST ONLY: give only the first n slots a runner-up in step 3 (2^n - 1 combinations); 0: all")
+	deferTasks := flag.Bool("defer-tasks", false, "sharded: leave every task this stage can't replay to the next shard round (every stage but the last)")
 	flag.Parse()
 
 	begin := time.Now()
@@ -143,10 +148,16 @@ func main() {
 		}
 	}
 	racer = &engine.Racer{Player: player, Consumables: cons, Seed: *seed, Precision: *precision}
+	// A shard job: its chunks, then its tasks (below, replaying the rest of the run from the memo).
+	tasks := &search.Tasks{Defer: *deferTasks}
 	if *planIn != "" {
-		runShard(racer, *planIn, *shard, *shards, *partialOut, begin)
-		return
+		mine := runShard(racer, *planIn, *shard, *shards, *partialOut, begin)
+		if len(mine) == 0 {
+			return
+		}
+		tasks = &search.Tasks{Only: mine}
 	}
+	shardJob := tasks.Only != nil
 	fmt.Printf("candidates: %s (%d); spec: %s; seed %d; precision %.2f%%; K %d; exhaustive %v (chunk %d, slots cap %d)\n", *candPath, len(cands), *spec, *seed, *precision, *k, *exhaustive, *chunk, *slotsCap)
 	// Every race goes through the memo: a stage replays what earlier stages raced (the engine is deterministic).
 	memo := engine.NewMemo(racer)
@@ -163,19 +174,34 @@ func main() {
 		}
 	}
 	var store *search.Store
-	if *planOut != "" || *partials != "" {
+	if *planOut != "" || *partials != "" || shardJob {
 		store = search.NewStore(readShards(*partials))
 	}
-	// stop: when step 3 waits for shards, write what they race to -plan-out and end the run here.
+	if shardJob {
+		// Outside its tasks a shard job only replays: a race the memo doesn't hold panics (search.Deferred).
+		memo.SetDeferring(true)
+	}
+	// stop: when step 3 or a task waits for shards, write what they race to -plan-out and end the run here. A shard
+	// job ends here too, with its tasks raced.
 	stop := func() bool {
-		pending := store.Pending()
-		if len(pending) == 0 {
+		if shardJob {
+			if left := tasks.NotRun(); len(left) > 0 {
+				must(fmt.Errorf("shard job: tasks %v never reached (the run before them didn't replay)", left))
+			}
+			if *memoOut == "" {
+				must(fmt.Errorf("a shard job with tasks needs -memo-out"))
+			}
+			saveMemo()
+			return true
+		}
+		pending := search.Plan{Checks: store.Pending(), Tasks: tasks.Pending()}
+		if len(pending.Checks) == 0 && len(pending.Tasks) == 0 {
 			return false
 		}
 		if *planOut == "" {
-			must(fmt.Errorf("step 3 has %d checks no shard raced (from -partials %q) and no -plan-out", len(pending), *partials))
+			must(fmt.Errorf("%d checks and %d tasks no shard raced (from -partials %q) and no -plan-out", len(pending.Checks), len(pending.Tasks), *partials))
 		}
-		writePlan(*planOut, search.Plan{Checks: pending})
+		writePlan(*planOut, pending)
 		saveMemo()
 		return true
 	}
@@ -184,9 +210,10 @@ func main() {
 	// The reference filters (spec §4, owner 2026-12-04): no PvP and no profession-locked items.
 	exclude := map[string]bool{"pvp": true, "profession": true}
 	opts := search.Options{K: *k, Rows: *rows, Exclude: exclude, Exhaustive: *exhaustive, Enchants: known,
-		Near: true, Checks: store, ExhaustiveChunk: *chunk, ExhaustiveSlots: *slotsCap}
+		Near: true, Checks: store, ExhaustiveChunk: *chunk, ExhaustiveSlots: *slotsCap, Tasks: tasks}
 	out := search.Run(memo, cands, opts)
-	if store != nil && stop() {
+	// Step 3 still pending: the best set isn't final, so nothing else can run yet.
+	if out.Pending && stop() {
 		return
 	}
 	name := map[int]string{}
@@ -239,10 +266,7 @@ func main() {
 	// their step 3 may need shards.
 	start = time.Now()
 	allowing := search.Allowing(memo, cands, out.Best, opts)
-	if store != nil && stop() {
-		return
-	}
-	caseOpts := search.Options{K: *k, Exclude: exclude, Near: true}
+	caseOpts := search.Options{K: *k, Exclude: exclude, Near: true, Tasks: tasks}
 	refCombos := search.ReferenceCombinations(cands, out.Best, caseOpts)
 	var cases []emit.Case
 	caseMisses := [][]search.Near{out.Misses} // by case, the reference first, as emit orders them
@@ -257,6 +281,53 @@ func main() {
 		caseMisses = append(caseMisses, c.Outcome.Misses)
 	}
 	fmt.Printf("filter cases: %s\n", time.Since(start).Round(time.Second))
+
+	var values []search.ConsumableValue
+	if len(cons) > 0 {
+		var plan []int
+		for _, c := range cons {
+			plan = append(plan, c.ID)
+		}
+		start := time.Now()
+		tasks.Do(memo, "consumable values", search.CostValues, func() {
+			values = search.ConsumableValues(memo, out.Best, out.Enchants, plan)
+		})
+		fmt.Printf("consumable values (best set, full plan %.4f DPS; each a paired race without it, %s):\n", racer.BaselineDPS, time.Since(start).Round(time.Second))
+		for i, v := range values {
+			fmt.Printf("  %6d %-28s %-7s %+9.4f ± %.4f\n", v.ID, cons[i].Name, cons[i].Family, v.Value, v.PairedErr)
+		}
+	}
+
+	// The Enchants tab's values (owner 2026-12-06): every simmed enchant that fits, filtered or not, against none;
+	// one upstream can't model is listed, unraced, for the report.
+	// They need only the reference's final best set and enchants: a task, so a sharded run makes them in the shard
+	// round after combine-1, through the memo like every race.
+	var enchValues map[string][]search.EnchantValue
+	if len(known) > 0 {
+		start := time.Now()
+		tasks.Do(memo, "enchant values", search.CostEnchants, func() {
+			enchValues = search.EnchantValues(memo, out.Best, out.Enchants, known)
+		})
+		fmt.Printf("enchant values (best set, each against no enchant in its slot; %s):\n", time.Since(start).Round(time.Second))
+		for _, slot := range slices.Sorted(maps.Keys(enchValues)) {
+			for _, v := range enchValues[slot] {
+				if v.NotSimmed {
+					fmt.Printf("  %-10s %6d %-36s not simmed (upstream can't model it)\n", slot, v.ID, enchName[fmt.Sprint(slot, v.ID)])
+					continue
+				}
+				tie := ""
+				if v.Tie {
+					tie = " ≈"
+				}
+				fmt.Printf("  %-10s %6d %-36s %+9.4f ± %.4f%s\n", slot, v.ID, enchName[fmt.Sprint(slot, v.ID)], v.Gain, v.PairedErr, tie)
+			}
+		}
+	}
+
+	// Everything that needs only what this stage knows has run or is a task: stop here if shards must race any.
+	if store != nil && stop() {
+		return
+	}
 
 	// Step 5b's near alternatives and misses, every case's (each case's search raced its own).
 	var nears, misses []report.Near
@@ -284,43 +355,6 @@ func main() {
 		list("near", c.Near, &nears)
 		list("MISS: beats the best set", caseMisses[i], &misses)
 	}
-	var values []search.ConsumableValue
-	if len(cons) > 0 {
-		var plan []int
-		for _, c := range cons {
-			plan = append(plan, c.ID)
-		}
-		start := time.Now()
-		values = search.ConsumableValues(memo, out.Best, out.Enchants, plan)
-		fmt.Printf("consumable values (best set, full plan %.4f DPS; each a paired race without it, %s):\n", racer.BaselineDPS, time.Since(start).Round(time.Second))
-		for i, v := range values {
-			fmt.Printf("  %6d %-28s %-7s %+9.4f ± %.4f\n", v.ID, cons[i].Name, cons[i].Family, v.Value, v.PairedErr)
-		}
-	}
-
-	// The Enchants tab's values (owner 2026-12-06): every simmed enchant that fits, filtered or not, against none;
-	// one upstream can't model is listed, unraced, for the report.
-	// They need the final best set, so a sharded run makes them in its last stage, through the memo like every race.
-	var enchValues map[string][]search.EnchantValue
-	if len(known) > 0 {
-		start := time.Now()
-		enchValues = search.EnchantValues(memo, out.Best, out.Enchants, known)
-		fmt.Printf("enchant values (best set, each against no enchant in its slot; %s):\n", time.Since(start).Round(time.Second))
-		for _, slot := range slices.Sorted(maps.Keys(enchValues)) {
-			for _, v := range enchValues[slot] {
-				if v.NotSimmed {
-					fmt.Printf("  %-10s %6d %-36s not simmed (upstream can't model it)\n", slot, v.ID, enchName[fmt.Sprint(slot, v.ID)])
-					continue
-				}
-				tie := ""
-				if v.Tie {
-					tie = " ≈"
-				}
-				fmt.Printf("  %-10s %6d %-36s %+9.4f ± %.4f%s\n", slot, v.ID, enchName[fmt.Sprint(slot, v.ID)], v.Gain, v.PairedErr, tie)
-			}
-		}
-	}
-
 	if *planOut != "" {
 		writePlan(*planOut, search.Plan{}) // nothing pending: the run is done
 	}
@@ -399,8 +433,9 @@ type shardFile struct {
 	Partials []search.Partial `json:"partials"`
 }
 
-// runShard: race shard of shards of the plan at planPath, and write the results to outPath.
-func runShard(r *engine.Racer, planPath string, shard, shards int, outPath string, begin time.Time) {
+// runShard: race shard of shards of the plan's chunks at planPath, and write the results to outPath. It returns the
+// plan's tasks that fall to this shard, for the caller to race.
+func runShard(r *engine.Racer, planPath string, shard, shards int, outPath string, begin time.Time) map[string]bool {
 	if outPath == "" {
 		must(fmt.Errorf("-plan needs -partial-out"))
 	}
@@ -408,13 +443,16 @@ func runShard(r *engine.Racer, planPath string, shard, shards int, outPath strin
 	must(err)
 	var plan search.Plan
 	must(json.Unmarshal(b, &plan))
-	fmt.Printf("shard %d of %d: plan %s (%d checks, %d chunks)\n", shard, shards, planPath, len(plan.Checks), plan.Chunks())
+	mine := plan.ShardTasks(shard, shards)
+	fmt.Printf("shard %d of %d: plan %s (%d checks, %d chunks, %d tasks; this shard's tasks: %v)\n", shard, shards, planPath,
+		len(plan.Checks), plan.Chunks(), len(plan.Tasks), slices.Sorted(maps.Keys(mine)))
 	parts := plan.Shard(r, shard, shards)
 	f := shardFile{Shard: shard, Shards: shards, Sims: r.Sims.Load(), Seconds: time.Since(begin).Seconds(), Partials: parts}
 	b, err = json.Marshal(f)
 	must(err)
 	must(os.WriteFile(outPath, b, 0o644))
 	fmt.Printf("shard %d of %d: %d chunks raced, wrote %s\n", shard, shards, len(parts), outPath)
+	return mine
 }
 
 // readShards: every shard file in dir (none for ""), their partials together. Prints each file's cost.

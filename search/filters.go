@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
 )
 
 // Case is one filter case (step 6): the best set when a player's filters hide some of the reference best set's items.
@@ -59,11 +60,15 @@ func Cases(r Racer, cands []Candidate, best Set, opts Options) []Case {
 				pool = append(pool, c)
 			}
 		}
-		c := Case{Filters: filters, Removed: removed, Best: reopen(r, pool, best, removed, setOf, opts.K),
-			Combinations: served(hides, names, removed, opts.Exclude)}
-		if opts.Near {
-			// A hiding case has no rows: a missed alternative becomes its best set.
-			c.Best, c.Near, c.Misses = nearOrAdopt(func(Set) func(Set, []Set) []Result { return r.Race }, pool, c.Best, nil, true)
+		c := Case{Filters: filters, Removed: removed, Combinations: served(hides, names, removed, opts.Exclude)}
+		// One task: its reopen, then step 5b (a hiding case has no rows: a missed alternative becomes its best set).
+		if !opts.Tasks.Do(r, fmt.Sprint("case ", removed), CostCase, func() {
+			c.Best = reopen(r, pool, best, removed, setOf, opts.K)
+			if opts.Near {
+				c.Best, c.Near, c.Misses = nearOrAdopt(func(Set) func(Set, []Set) []Result { return r.Race }, pool, c.Best, nil, true)
+			}
+		}) {
+			continue // left to a shard job: the run waits for it (Options.Tasks)
 		}
 		out = append(out, c)
 	}
@@ -233,7 +238,7 @@ func Allowing(r Racer, cands []Candidate, ref Set, opts Options) []AllowCase {
 	var out []AllowCase
 	for _, allowed := range choices {
 		o := opts
-		o.Start, o.Exclude, o.Rows = ref, map[string]bool{}, 0
+		o.Start, o.Exclude, o.Rows, o.Case = ref, map[string]bool{}, 0, "allow "+strings.Join(allowed, "+")
 		var ticked []string
 		for _, f := range excluded {
 			if !slices.Contains(allowed, f) {

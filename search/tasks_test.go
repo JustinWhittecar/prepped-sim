@@ -1,0 +1,270 @@
+package search_test
+
+import (
+	"fmt"
+	"maps"
+	"reflect"
+	"strings"
+	"testing"
+
+	"github.com/JustinWhittecar/prepped-sim/emit"
+	"github.com/JustinWhittecar/prepped-sim/search"
+)
+
+// memoRacer: engine.Memo's part in a sharded run, on a fake: answers remembered by request, carried from job to job,
+// and with deferring on a request it doesn't hold panics with search.Deferred instead of racing.
+type memoRacer struct {
+	r         batchEnchantRacer
+	answers   map[string][]search.Result
+	dps       map[string]float64
+	deferring bool
+	raced     int // requests raced, not replayed
+}
+
+func newMemo(r batchEnchantRacer, answers map[string][]search.Result, dps map[string]float64) *memoRacer {
+	m := &memoRacer{r: r, answers: map[string][]search.Result{}, dps: map[string]float64{}}
+	maps.Copy(m.answers, answers)
+	maps.Copy(m.dps, dps)
+	return m
+}
+
+func (m *memoRacer) SetDeferring(on bool) bool {
+	was := m.deferring
+	m.deferring = on
+	return was
+}
+
+func ask[T any](m *memoRacer, held map[string]T, key string, run func() T) T {
+	if v, ok := held[key]; ok {
+		return v
+	}
+	if m.deferring {
+		panic(search.Deferred{})
+	}
+	m.raced++
+	v := run()
+	held[key] = v
+	return v
+}
+
+func (m *memoRacer) Race(base search.Set, cs []search.Set) []search.Result {
+	return ask(m, m.answers, fmt.Sprint("race", base, cs), func() []search.Result { return m.r.Race(base, cs) })
+}
+
+func (m *memoRacer) DPS(s search.Set, e search.Enchants) float64 {
+	return ask(m, m.dps, fmt.Sprint("dps", s, e), func() float64 { return m.r.DPS(s, e) })
+}
+
+func (m *memoRacer) RaceEnchants(s search.Set, base search.Enchants, cs []search.Enchants) []search.Result {
+	return ask(m, m.answers, fmt.Sprint("enchants", s, base, cs), func() []search.Result { return m.r.RaceEnchants(s, base, cs) })
+}
+
+func (m *memoRacer) RaceEnchanted(base search.Set, be search.Enchants, cs []search.Set, es []search.Enchants) []search.Result {
+	return ask(m, m.answers, fmt.Sprint("enchanted", base, be, cs, es), func() []search.Result {
+		return m.r.RaceEnchanted(base, be, cs, es)
+	})
+}
+
+func (m *memoRacer) Fits(enchant, item int) bool { return m.r.Fits(enchant, item) }
+func (m *memoRacer) Simmed(enchant int) bool     { return m.r.Simmed(enchant) }
+
+// taskWorld: shardWorld (two checks, enchants) with a near-tie item set and a reputation filter on the best chest,
+// so every kind of task has work: the reference's and the allowing case's step 5b, the rows, a hiding case and the
+// enchant values.
+func taskWorld() ([]search.Candidate, batchEnchantRacer) {
+	cands, r := shardWorld()
+	br := r.(batchEnchantRacer)
+	for i := range cands {
+		if cands[i].ID == 501 || cands[i].ID == 502 {
+			cands[i].Filters = []string{"reputation"}
+		}
+	}
+	// Set 7 in three more slots: each piece loses 1 to the slot's best, the three together earn 1.2 back.
+	for i, slot := range []string{"hands", "legs", "waist"} {
+		id := 700 + 10*i
+		cands = append(cands, search.Candidate{ID: id + 1, Slot: slot, WeightRank: 1},
+			search.Candidate{ID: id + 2, Slot: slot, WeightRank: 2, SetID: 7})
+		br.value[id+1], br.value[id+2] = 30, 29
+	}
+	bonus := br.bonus
+	br.bonus = func(s search.Set) float64 { return bonus(s) + setBonus([]int{702, 712, 722}, 3, 1.2)(s) }
+	return cands, br
+}
+
+// flowOut: what the command makes of one spec: the reference, the allowing and hiding cases, the enchant values.
+type flowOut struct {
+	Ref    search.Outcome
+	Allow  []search.AllowCase
+	Cases  []search.Case
+	Values map[string][]search.EnchantValue
+}
+
+// flow: the command's order (cmd/prepped-sim): the reference, then everything that needs only its best set.
+func flow(r search.Racer, cands []search.Candidate, o search.Options) flowOut {
+	var out flowOut
+	if out.Ref = search.Run(r, cands, o); out.Ref.Pending {
+		return out
+	}
+	out.Allow = search.Allowing(r, cands, out.Ref.Best, o)
+	out.Cases = search.Cases(r, cands, out.Ref.Best, search.Options{K: o.K, Exclude: o.Exclude, Near: true, Tasks: o.Tasks})
+	o.Tasks.Do(r, "enchant values", search.CostEnchants, func() {
+		out.Values = search.EnchantValues(r.(search.EnchantRacer), out.Ref.Best, out.Ref.Enchants, shardEnchants())
+	})
+	return out
+}
+
+func taskOpts() search.Options {
+	o := shardOpts()
+	o.Near = true
+	return o
+}
+
+// pipeline: the Run workflow on shards shards: prepare, shards-1, combine-1, shards-2, combine-2 (the last, which
+// races what is left in place). Each job starts from the memo files and shard files of the jobs before it. It
+// returns the last stage's output and the requests each job raced.
+func pipeline(t *testing.T, cands []search.Candidate, r batchEnchantRacer, shards int) (flowOut, map[string]int) {
+	t.Helper()
+	answers, dps := map[string][]search.Result{}, map[string]float64{}
+	keep := func(m *memoRacer) {
+		answers, dps = viaJSON(t, m.answers), viaJSON(t, m.dps)
+	}
+	var parts []search.Partial
+	raced := map[string]int{}
+	for stage := 0; ; stage++ {
+		m := newMemo(r, answers, dps)
+		o := taskOpts()
+		o.Checks = search.NewStore(parts)
+		o.Tasks = &search.Tasks{Defer: stage < 2}
+		out := flow(m, cands, o)
+		raced[fmt.Sprint("stage ", stage)] = m.raced
+		keep(m)
+		plan := viaJSON(t, search.Plan{Checks: o.Checks.Pending(), Tasks: o.Tasks.Pending()})
+		if len(plan.Checks) == 0 && len(plan.Tasks) == 0 {
+			return out, raced
+		}
+		if stage == 2 {
+			t.Fatalf("the last stage left %+v", plan)
+		}
+		var round []search.Partial
+		roundAnswers, roundDPS := map[string][]search.Result{}, map[string]float64{}
+		for s := range shards {
+			round = append(round, viaJSON(t, plan.Shard(r, s, shards))...)
+			// The shard's tasks: the run replayed from the memo, only its own tasks raced.
+			sm := newMemo(r, answers, dps)
+			sm.deferring = true
+			so := taskOpts()
+			so.Checks = search.NewStore(parts)
+			so.Tasks = &search.Tasks{Only: plan.ShardTasks(s, shards)}
+			flow(sm, cands, so)
+			raced[fmt.Sprint("shard ", stage+1, "-", s)] = sm.raced
+			maps.Copy(roundAnswers, viaJSON(t, sm.answers))
+			maps.Copy(roundDPS, viaJSON(t, sm.dps))
+		}
+		parts = append(parts, round...)
+		maps.Copy(answers, roundAnswers)
+		maps.Copy(dps, roundDPS)
+	}
+}
+
+func TestShardedTasksGiveTheUnshardedRun(t *testing.T) {
+	cands, r := taskWorld()
+	want := flow(r, cands, taskOpts())
+	if len(want.Ref.Near) == 0 || len(want.Cases) == 0 || len(want.Allow) == 0 || len(want.Values) == 0 {
+		t.Fatalf("the world doesn't exercise every task: near %v, cases %v, allowing %v, values %v",
+			want.Ref.Near, want.Cases, want.Allow, want.Values)
+	}
+	for _, shards := range []int{1, 2, 3, 8, 13} {
+		t.Run(fmt.Sprint(shards, " shards"), func(t *testing.T) {
+			got, raced := pipeline(t, cands, r, shards)
+			if !reflect.DeepEqual(got, want) {
+				t.Fatalf("sharded:\n got %+v\nwant %+v", got, want)
+			}
+			if a, b := emittedAll(t, got), emittedAll(t, want); a != b {
+				t.Fatalf("SimRankings.lua differs:\n%s\nwant:\n%s", a, b)
+			}
+			// combine-1's tasks went to shards-2: combine-1 raced only the reference's check and enchant pass and the
+			// allowing case's search up to its check, and some shard of round 2 raced the rest.
+			byShards := 0
+			for job, n := range raced {
+				if strings.HasPrefix(job, "shard 2-") {
+					byShards += n
+				}
+			}
+			if byShards == 0 {
+				t.Fatalf("no shard of round 2 raced a task: %v", raced)
+			}
+		})
+	}
+}
+
+// emittedAll: SimRankings.lua for a whole flow, cases with their near alternatives.
+func emittedAll(t *testing.T, f flowOut) string {
+	t.Helper()
+	run := emit.Run{Spec: "FERAL_CAT", Tier: "preraid", Encounter: "single", Outcome: f.Ref, EnchantValues: f.Values,
+		Provenance: emit.Provenance{Upstream: "v1.0.25", Seed: 1, TierName: "Pre-raid", EncounterName: "single target"}}
+	for _, c := range f.Cases {
+		run.Cases = append(run.Cases, emit.Case{Filters: c.Combinations, Best: c.Best, Near: c.Near})
+	}
+	for _, c := range f.Allow {
+		run.Cases = append(run.Cases, emit.Case{Filters: [][]string{c.Filters}, Best: c.Outcome.Best, Near: c.Outcome.Near})
+	}
+	b, err := emit.Lua([]emit.Run{run})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+func TestADeferredTaskIsPendingOnceAndUnraced(t *testing.T) {
+	_, r := taskWorld()
+	m := newMemo(r, nil, nil)
+	tasks := &search.Tasks{Defer: true}
+	ran := 0
+	for range 2 {
+		if tasks.Do(m, "t", 2, func() { ran++; m.Race(search.Set{"head": 101}, []search.Set{{"head": 102}}) }) {
+			t.Fatal("a task that needs a race ran in a deferring stage")
+		}
+	}
+	if got := tasks.Pending(); !reflect.DeepEqual(got, []search.Task{{Name: "t", Cost: 2}}) {
+		t.Fatalf("pending = %+v, want t once", got)
+	}
+	if m.raced != 0 || m.deferring {
+		t.Fatalf("raced %d, deferring left %v", m.raced, m.deferring)
+	}
+	// A task the memo can answer runs in the deferring stage.
+	m.Race(search.Set{"head": 101}, []search.Set{{"head": 103}})
+	if !tasks.Do(m, "u", 1, func() { m.Race(search.Set{"head": 101}, []search.Set{{"head": 103}}) }) {
+		t.Fatal("a task the memo answers was deferred")
+	}
+}
+
+func TestAShardJobRunsOnlyItsTasks(t *testing.T) {
+	_, r := taskWorld()
+	m := newMemo(r, nil, nil)
+	m.deferring = true // the shard's run outside its tasks replays only
+	tasks := &search.Tasks{Only: map[string]bool{"mine": true}}
+	if tasks.Do(m, "theirs", 1, func() { t.Fatal("ran another shard's task") }) {
+		t.Fatal("another shard's task reported done")
+	}
+	if !tasks.Do(m, "mine", 1, func() { m.Race(search.Set{"head": 101}, []search.Set{{"head": 102}}) }) || m.raced != 1 {
+		t.Fatalf("its own task didn't race (raced %d)", m.raced)
+	}
+	if !m.deferring {
+		t.Fatal("deferring wasn't restored after the task")
+	}
+}
+
+func TestTheShardsShareThePlansWorkByCost(t *testing.T) {
+	plan := search.Plan{Tasks: []search.Task{{Name: "big", Cost: 4}, {Name: "a", Cost: 1}, {Name: "b", Cost: 1},
+		{Name: "c", Cost: 1}, {Name: "d", Cost: 1}}}
+	// Two shards: big alone on one, the four small ones on the other.
+	if got := plan.ShardTasks(0, 2); !reflect.DeepEqual(got, map[string]bool{"big": true}) {
+		t.Fatalf("shard 0 = %v, want big alone", got)
+	}
+	if got := plan.ShardTasks(1, 2); len(got) != 4 {
+		t.Fatalf("shard 1 = %v, want the 4 small tasks", got)
+	}
+	if plan.Units() != 5 {
+		t.Fatalf("units = %d, want 5", plan.Units())
+	}
+}

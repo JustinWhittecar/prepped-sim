@@ -85,9 +85,10 @@ type Partial struct {
 	Results []Result `json:"results"`
 }
 
-// Plan: the checks a run is waiting for.
+// Plan: the checks and tasks (tasks.go) a run is waiting for.
 type Plan struct {
 	Checks []Check `json:"checks"`
+	Tasks  []Task  `json:"tasks,omitempty"`
 }
 
 // Chunks: every check's chunks, the work a round of shards shares.
@@ -99,21 +100,25 @@ func (p Plan) Chunks() int {
 	return n
 }
 
-// Shard: the chunks that fall to shard (0-based) of shards, raced. The plan's chunks are numbered across its checks
-// in order and chunk j falls to shard j mod shards.
+// Shard: the chunks that fall to shard (0-based) of shards, raced, in plan order. The plan's chunks and tasks are
+// dealt to the shards by cost (units); which shard races a chunk never changes its result.
 func (p Plan) Shard(r Racer, shard, shards int) []Partial {
-	if shards < 1 || shard < 0 || shard >= shards {
-		panic(fmt.Sprintf("search: shard %d of %d", shard, shards))
-	}
-	var out []Partial
-	j := 0
-	for _, c := range p.Checks {
-		for i := range c.Chunks() {
-			if j%shards == shard {
-				out = append(out, c.race(r, i))
-			}
-			j++
+	checkShard(shard, shards)
+	var mine []unit
+	for _, u := range p.units(shards)[shard] {
+		if u.check >= 0 {
+			mine = append(mine, u)
 		}
+	}
+	sort.SliceStable(mine, func(i, j int) bool {
+		if mine[i].check != mine[j].check {
+			return mine[i].check < mine[j].check
+		}
+		return mine[i].chunk < mine[j].chunk
+	})
+	var out []Partial
+	for _, u := range mine {
+		out = append(out, p.Checks[u.check].race(r, u.chunk))
 	}
 	return out
 }

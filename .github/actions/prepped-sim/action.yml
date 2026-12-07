@@ -1,10 +1,12 @@
 name: prepped-sim stage
 description: >-
-  One stage of a sharded run (spec §2, §5 step 3). Runs the prepped-sim binary the prepare job built, on the inputs it
-  exported, both under $RUNNER_TEMP/run (bin/, inputs/). A stage (mode stage) reads every shard file under
-  $RUNNER_TEMP/run/parts and memo file under $RUNNER_TEMP/run/memo, runs the search until step 3 needs combinations raced, and writes them to a plan for the
-  next round of shards; with nothing left to race it finishes the run and uploads it. A shard (mode shard) races its
-  share of a plan. Expects prepped-sim checked out at prepped-sim/ and the upstream engine at src/forever/.
+  One stage of a sharded run (spec §2, §5 steps 3 and 5b). Runs the prepped-sim binary the prepare job built, on the
+  inputs it exported, both under $RUNNER_TEMP/run (bin/, inputs/). A stage (mode stage) reads every shard file under
+  $RUNNER_TEMP/run/parts and memo file under $RUNNER_TEMP/run/memo, runs the search until step 3 needs combinations
+  raced, leaves every task it can't replay to the next round (unless final), and writes both to a plan for the next
+  round of shards; with nothing left to race it finishes the run and uploads it. A shard (mode shard) races its share
+  of a plan's chunks and tasks, the tasks after replaying the run up to them from the same files. Expects prepped-sim
+  checked out at prepped-sim/ and the upstream engine at src/forever/.
 inputs:
     mode:
         description: stage or shard.
@@ -43,7 +45,7 @@ inputs:
         required: true
 outputs:
     pending:
-        description: 'Stage: true if step 3 waits for a round of shards.'
+        description: 'Stage: true if step 3 or a task waits for a round of shards.'
         value: ${{ steps.run.outputs.pending }}
     matrix:
         description: "Stage, when pending: the next round's shard indexes, a JSON list."
@@ -79,12 +81,15 @@ runs:
                   -exhaustive-chunk "$CHUNK" -exhaustive-slots "$SLOTS")
               if [ -f "$RUN/inputs/enchants.json" ]; then args+=(-enchants "$RUN/inputs/enchants.json"); fi
               if [ "$EXHAUSTIVE" = true ]; then args+=(-exhaustive); fi
+              # Earlier jobs' chunk rows and races, replayed instead of raced again.
+              if compgen -G "$RUN/parts/*.json" > /dev/null; then args+=(-partials "$RUN/parts"); fi
+              if compgen -G "$RUN/memo/*.memo" > /dev/null; then args+=(-memo-in "$RUN/memo"); fi
               if [ "$MODE" = shard ]; then
-                  args+=(-plan "$RUN/plan.json" -shard "$SHARD" -shards "$SHARDS" -partial-out "$RUNNER_TEMP/handoff/$NAME.json")
+                  args+=(-plan "$RUN/plan.json" -shard "$SHARD" -shards "$SHARDS" -partial-out "$RUNNER_TEMP/handoff/$NAME.json"
+                      -memo-out "$RUNNER_TEMP/handoff/$NAME.memo")
               else
-                  if compgen -G "$RUN/parts/*.json" > /dev/null; then args+=(-partials "$RUN/parts"); fi
-                  # Earlier stages' races, replayed instead of raced again.
-                  if compgen -G "$RUN/memo/*.memo" > /dev/null; then args+=(-memo-in "$RUN/memo"); fi
+                  # Every stage but the last leaves the tasks it can't replay to the next shard round.
+                  if [ "$FINAL" != true ]; then args+=(-defer-tasks); fi
                   # The previous run's run.json (run.yml's "Previous run" step), for the change report's Old column.
                   if [ -f "$RUN/previous/run.json" ]; then args+=(-previous "$RUN/previous/run.json"); fi
                   args+=(-plan-out "$RUNNER_TEMP/handoff/$NAME.plan" -memo-out "$RUNNER_TEMP/handoff/$NAME.memo" -out "$RUN/out")
@@ -110,18 +115,20 @@ runs:
               plan="$RUNNER_TEMP/handoff/$NAME.plan"
               checks="$(jq '.checks | length' "$plan")"
               chunks="$(jq '[.checks[] | ((.combos | length) + .chunk - 1) / .chunk | floor] | add // 0' "$plan")"
-              if [ "$checks" -gt 0 ]; then
+              tasks="$(jq '.tasks // [] | length' "$plan")"
+              units=$(( chunks + tasks ))
+              if [ "$units" -gt 0 ]; then
                   if [ "$FINAL" = true ]; then
-                      echo "::error::$checks checks still pending after the last shard round"
+                      echo "::error::$checks checks and $tasks tasks still pending after the last shard round"
                       exit 1
                   fi
-                  n=$(( SHARDS < chunks ? SHARDS : chunks ))
+                  n=$(( SHARDS < units ? SHARDS : units ))
                   {
                       echo "pending=true"
                       echo "shards=$n"
                       echo "matrix=$(jq -cn --argjson n "$n" '[range($n)]')"
                   } >> "$GITHUB_OUTPUT"
-                  echo "$NAME: $checks checks pending, $chunks chunks over $n shards" | tee -a "$RUN/stages/$NAME.timing"
+                  echo "$NAME: $checks checks pending, $chunks chunks and $tasks tasks over $n shards" | tee -a "$RUN/stages/$NAME.timing"
                   cp "$RUN/stages/$NAME.timing" "$RUNNER_TEMP/handoff/"
                   exit 0
               fi

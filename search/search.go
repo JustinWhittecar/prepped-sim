@@ -65,6 +65,10 @@ type Outcome struct {
 	// Pending: step 3 waits for shard jobs (Options.Checks has no partials for its check, now in its Pending).
 	// Best is step 2's set and steps 3 to 5 did not run.
 	Pending bool
+	// Deferred: a task (step 5b, a slot's rows) was left to a shard job (Options.Tasks, now in its Pending): what it
+	// makes is missing. Best, Enchants and BestDPS are still final with rows (the reference keeps its best set);
+	// without rows step 5b may adopt another, so they are not known either.
+	Deferred bool
 }
 
 type Options struct {
@@ -92,6 +96,11 @@ type Options struct {
 	// Near: run step 5b, the near alternatives to the best set (set completions and step 3's near combinations),
 	// raced like the rows.
 	Near bool
+
+	// Tasks: where step 5b and the rows race (tasks.go); nil races them here. Case names the run's tasks: every
+	// run sharing Tasks needs its own ("" is the reference).
+	Tasks *Tasks
+	Case  string
 }
 
 // TieSE: a challenger replaces the baseline only when it wins by more than this many paired standard errors
@@ -171,17 +180,34 @@ func Run(r Racer, cands []Candidate, opts Options) Outcome {
 			return er.RaceEnchanted(base, enchants, challengers, worn)
 		}
 	}
+	name := opts.Case
+	if name == "" {
+		name = "reference"
+	}
 	var nears, misses []Near
+	deferred := false
 	if opts.Near {
 		// A case without rows adopts a missed alternative; the reference keeps its best set (its rows are raced
 		// against it) and reports the miss.
-		best, nears, misses = nearOrAdopt(func(b Set) func(Set, []Set) []Result { _, race := racing(b); return race },
-			cands, best, finals, opts.Rows == 0)
+		deferred = !opts.Tasks.Do(r, "near "+name, CostNear, func() {
+			best, nears, misses = nearOrAdopt(func(b Set) func(Set, []Set) []Result { _, race := racing(b); return race },
+				cands, best, finals, opts.Rows == 0)
+		})
+		if deferred && opts.Rows == 0 {
+			return Outcome{Best: best, Check: check, Deferred: true}
+		}
 	}
 	enchants, race := racing(best)
-	out := Outcome{Best: best, Enchants: enchants, BestDPS: r.DPS(best, enchants), Check: check, Near: nears, Misses: misses}
+	out := Outcome{Best: best, Enchants: enchants, BestDPS: r.DPS(best, enchants), Check: check, Near: nears, Misses: misses,
+		Deferred: deferred}
 	if opts.Rows > 0 {
-		out.Rows = rows(race, best, ranked(cands), opts.Rows)
+		out.Rows = map[string][]Row{}
+		for _, slot := range slotRows(race, best, ranked(cands), opts.Rows) {
+			if opts.Tasks.Do(r, "rows "+name+" "+slot.slot, CostRows, func() { out.Rows[slot.slot] = slot.rank() }) {
+				continue
+			}
+			out.Deferred = true
+		}
 	}
 	return out
 }
@@ -198,10 +224,17 @@ func ranked(cands []Candidate) map[string][]Candidate {
 	return bySlot
 }
 
-// rows: each slot's top n by weights, raced in place against the best set, best first. What the best set wears
-// is 0. A ring or trinket replaces whichever worn one costs least. A main hand row is a whole weapon setup (a
-// two-hander alone, a one-hander with its best off hand); off hand rows only beside a one-handed main hand.
-func rows(race func(Set, []Set) []Result, best Set, bySlot map[string][]Candidate, n int) map[string][]Row {
+// slotRow: one slot's rows, to race (one race per slot).
+type slotRow struct {
+	slot string
+	rank func() []Row
+}
+
+// slotRows: each slot's top n by weights, raced in place against the best set, best first, a slot at a time (by
+// name). What the best set wears is 0. A ring or trinket replaces whichever worn one costs least. A main hand row is
+// a whole weapon setup (a two-hander alone, a one-hander with its best off hand); off hand rows only beside a
+// one-handed main hand.
+func slotRows(race func(Set, []Set) []Result, best Set, bySlot map[string][]Candidate, n int) []slotRow {
 	top := func(slot string) []Candidate {
 		list := bySlot[slot]
 		if len(list) > n {
@@ -209,12 +242,15 @@ func rows(race func(Set, []Set) []Result, best Set, bySlot map[string][]Candidat
 		}
 		return list
 	}
-	out := map[string][]Row{}
-	for slot := range bySlot {
+	var out []slotRow
+	for _, slot := range sortedSlots(bySlot) {
+		var worn []string
+		var movesFor func(Candidate) []move
 		switch slot {
 		case "main hand":
 			offs := top("off hand")
-			out[slot] = rank(race, best, top(slot), []string{"main hand"}, func(c Candidate) []move {
+			worn = []string{"main hand"}
+			movesFor = func(c Candidate) []move {
 				if c.TwoHand || len(offs) == 0 {
 					return []move{{"main hand": c.ID, "off hand": 0}}
 				}
@@ -223,23 +259,26 @@ func rows(race func(Set, []Set) []Result, best Set, bySlot map[string][]Candidat
 					ms = append(ms, move{"main hand": c.ID, "off hand": o.ID})
 				}
 				return ms
-			})
-		case "off hand":
-			if _, ok := best["off hand"]; ok {
-				out[slot] = rank(race, best, top(slot), []string{"off hand"}, func(c Candidate) []move {
-					return []move{{"off hand": c.ID}}
-				})
 			}
+		case "off hand":
+			if _, ok := best["off hand"]; !ok {
+				continue
+			}
+			worn = []string{"off hand"}
+			movesFor = func(c Candidate) []move { return []move{{"off hand": c.ID}} }
 		default:
 			pos := positions(slot)
-			out[slot] = rank(race, best, top(slot), pos, func(c Candidate) []move {
+			worn = pos
+			movesFor = func(c Candidate) []move {
 				var ms []move
 				for _, p := range pos {
 					ms = append(ms, move{p: c.ID})
 				}
 				return ms
-			})
+			}
 		}
+		list := top(slot)
+		out = append(out, slotRow{slot, func() []Row { return rank(race, best, list, worn, movesFor) }})
 	}
 	return out
 }

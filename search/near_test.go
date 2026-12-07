@@ -1,6 +1,7 @@
 package search_test
 
 import (
+	"fmt"
 	"math"
 	"slices"
 	"testing"
@@ -310,5 +311,43 @@ func TestAHidingCaseAdoptsAWinningAlternative(t *testing.T) {
 	}
 	if cases[0].Near != nil || cases[0].Misses != nil {
 		t.Fatalf("near %+v, misses %+v: want none", cases[0].Near, cases[0].Misses)
+	}
+}
+
+// requestRecorder: fakeRacer that records every race's challengers, in order.
+type requestRecorder struct {
+	fakeRacer
+	calls *[]string
+}
+
+func (r requestRecorder) Race(baseline search.Set, challengers []search.Set) []search.Result {
+	*r.calls = append(*r.calls, fmt.Sprint(baseline, challengers))
+	return r.fakeRacer.Race(baseline, challengers)
+}
+
+func TestStepFiveBRacesTheSameRequestsEveryTime(t *testing.T) {
+	// A sharded run replays step 5b from the memo, keyed by the request: its challengers must come in the same
+	// order on every run, not in Go's map order, or the next job races it again.
+	var cands []search.Candidate
+	value := map[int]float64{}
+	for i, slot := range []string{"head", "shoulder", "chest", "hands", "legs", "feet", "wrist", "waist"} {
+		id := 100 * (i + 1)
+		cands = append(cands, search.Candidate{ID: id + 1, Slot: slot, WeightRank: 1},
+			search.Candidate{ID: id + 2, Slot: slot, WeightRank: 2, SetID: 7 + i%3},
+			search.Candidate{ID: id + 3, Slot: slot, WeightRank: 3, SetID: 7 + (i+1)%3})
+		value[id+1], value[id+2], value[id+3] = 30, 29, 28.5
+	}
+	var first []string
+	for range 20 {
+		var calls []string
+		r := requestRecorder{fakeRacer{value: value, pairedErr: 0.1}, &calls}
+		search.Run(r, cands, search.Options{K: 3, Near: true})
+		if first == nil {
+			first = calls
+			continue
+		}
+		if !slices.Equal(calls, first) {
+			t.Fatal("step 5b raced different requests on two runs of the same search")
+		}
 	}
 }
