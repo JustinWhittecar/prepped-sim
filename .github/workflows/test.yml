@@ -56,3 +56,7 @@ jobs:
             - name: go test
               working-directory: prepped-sim
               run: go test --tags=with_db ./...
+
+            - name: handoff.sh
+              working-directory: prepped-sim
+              run: bash .github/scripts/handoff_test.sh

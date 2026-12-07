@@ -56,7 +56,7 @@ func main() {
 	seed := flag.Int64("seed", 20261204, "the fixed RNG seed")
 	precision := flag.Float64("precision", 0.2, "target error, percent of the mean")
 	exhaustive := flag.Bool("exhaustive", false, "run §5 step 3, the exhaustive check around step 2's set")
-	outDir := flag.String("out", "", "write data/SimRankings.lua, report.md, changelog.txt and run.json here")
+	outDir := flag.String("out", "", "write data/sim/<SPEC>.lua, report.md, changelog.txt and run.json here")
 	previous := flag.String("previous", "", "the previous run's run.json, for the change report; none: first run")
 	planOut := flag.String("plan-out", "", "sharded: write step 3's pending combinations here and stop (an empty plan: the run finished)")
 	partials := flag.String("partials", "", "sharded: a directory of shard files (*.json) earlier shard jobs wrote")
@@ -351,8 +351,9 @@ func main() {
 	}
 	lua, err := emit.Lua([]emit.Run{run})
 	must(err)
-	must(os.MkdirAll(filepath.Join(*outDir, "data"), 0o755))
-	must(os.WriteFile(filepath.Join(*outDir, "data", "SimRankings.lua"), lua, 0o644))
+	dataPath := filepath.Join(*outDir, filepath.FromSlash(emit.Path(specKey)))
+	must(os.MkdirAll(filepath.Dir(dataPath), 0o755))
+	must(os.WriteFile(dataPath, lua, 0o644))
 
 	next := report.Run{Spec: specKey, Tier: "preraid", Encounter: "single", Provenance: prov, Best: out.Best,
 		BestDPS: out.BestDPS, Rows: map[string][]report.Row{}, Names: name, Estimated: estimated,
@@ -387,7 +388,7 @@ func main() {
 	b, err := json.MarshalIndent([]report.Run{next}, "", " ")
 	must(err)
 	must(os.WriteFile(filepath.Join(*outDir, "run.json"), b, 0o644))
-	fmt.Printf("wrote %s: data/SimRankings.lua, report.md, changelog.txt, run.json\n", *outDir)
+	fmt.Printf("wrote %s: %s, report.md, changelog.txt, run.json\n", *outDir, emit.Path(specKey))
 }
 
 // shardFile: what a shard job writes: its results and its cost.

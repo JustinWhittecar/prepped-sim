@@ -1,23 +1,26 @@
 #!/usr/bin/env bash
-# Spec §2 Handoff: open (or update) a PR against Prepped with a finished run's data/SimRankings.lua and its change
-# report as the body. One rolling branch per spec, sim/<SPEC_KEY>, rebuilt from BASE plus the new file on every run and
+# Spec §2 Handoff: open (or update) a PR against Prepped with a finished run's data/sim/<SPEC_KEY>.lua (its spec's file
+# only; owner 2026-12-07: one file per spec) and its change report as the body. One rolling branch per spec, sim/<SPEC_KEY>, rebuilt from BASE plus the new file on every run and
 # force-pushed, so a re-run updates the same PR. Nothing is opened when the file is byte-identical to BASE's. Never
 # merges or approves.
 #
 # Environment:
 #   GH_TOKEN        PREPPED_TOKEN: fine-grained PAT, REPO's Contents + Pull requests read/write. Never printed.
 #   REPO            owner/name of Prepped
-#   BASE            Prepped branch the PR goes into
+#   BASE            Prepped branch the PR goes into (main; owner 2026-12-07)
 #   SPEC, SPEC_KEY  "Druid FERAL_CAT", FERAL_CAT
-#   OUT             the run's out/ directory: data/SimRankings.lua, report.md, run.json
-#   DEST            where the file goes in Prepped: Prepped/data/SimRankings.lua
+#   OUT             the run's out/ directory: data/sim/<SPEC_KEY>.lua, report.md, run.json
+#   DEST            (optional) where the file goes in Prepped; default Prepped/data/sim/<SPEC_KEY>.lua, which
+#                   Prepped/Prepped.toc must list, or the addon would never load it
 #   RUN_URL, ARTIFACT_URL, ARTIFACT_NAME, K, EXHAUSTIVE, EXHAUSTIVE_SLOTS, PREPPED_COMMIT, SIM_COMMIT
 #   GIT_URL         (tests) where to clone and push; default https://github.com/$REPO.git
 #   SUMMARY         where to write the outcome in Markdown (the step summary); default /dev/null
 #   WORK            scratch directory; default $RUNNER_TEMP/prepped (or a mktemp directory)
 set -euo pipefail
 
-: "${REPO:?}" "${BASE:?}" "${SPEC:?}" "${SPEC_KEY:?}" "${OUT:?}" "${DEST:?}" "${RUN_URL:?}"
+: "${REPO:?}" "${BASE:?}" "${SPEC:?}" "${SPEC_KEY:?}" "${OUT:?}" "${RUN_URL:?}"
+DEST="${DEST:-Prepped/data/sim/$SPEC_KEY.lua}"
+TOC=Prepped/Prepped.toc
 GIT_URL="${GIT_URL:-https://github.com/$REPO.git}"
 SUMMARY="${SUMMARY:-/dev/null}"
 WORK="${WORK:-${RUNNER_TEMP:-$(mktemp -d)}/prepped}"
@@ -32,7 +35,7 @@ fail() {
 token_fail() { fail "PREPPED_TOKEN missing/expired: $*"; }
 
 OUT="$(cd "$OUT" && pwd)"
-new="$OUT/data/SimRankings.lua"
+new="$OUT/data/sim/$SPEC_KEY.lua"
 report="$OUT/report.md"
 [ -s "$new" ] || fail "the run has no $new"
 [ -f "$report" ] || fail "the run has no $report"
@@ -58,6 +61,11 @@ if ! g clone --quiet --depth 1 --branch "$BASE" "$GIT_URL" "$WORK" 2>&1; then
 fi
 cd "$WORK"
 base_sha="$(git rev-parse HEAD)"
+# The toc lists each spec's file (a stub until its first run): a file it doesn't list would never load in the game.
+toc_line="$(printf '%s' "${DEST#Prepped/}" | tr / '\\')"
+if ! tr -d '\r' < "$TOC" | grep -qxF "$toc_line"; then
+    fail "$BASE's $TOC doesn't list $toc_line, so the addon would never load this spec's data. Add the line (and a stub file) to Prepped first."
+fi
 
 if [ -f "$DEST" ] && cmp -s "$new" "$DEST"; then
     open="$(gh pr list -R "$REPO" --head "$HEAD_BRANCH" --state open --json url --jq '.[0].url // ""' 2>/dev/null || true)"
