@@ -200,11 +200,21 @@ func TestAnItemOnlyInLeftoverDBIsUpstreams(t *testing.T) {
 
 // The pinned checkout's own files: the idol is in leftover_db.json only, and LoadUpstreamDir has it.
 func TestPinnedUpstreamHasTheIdolOfShiftingTides(t *testing.T) {
-	up, _, err := crosscheck.LoadUpstreamDir(filepath.Join("..", "..", "src", "forever", "assets", "database"))
+	up, _, err := crosscheck.LoadUpstreamDir(filepath.Join(upstreamDir(), "assets", "database"))
 	if err != nil {
 		t.Fatalf("the pinned upstream checkout: %v", err)
 	}
 	if _, ok := up[263411]; !ok {
 		t.Fatal("263411 missing from the pinned upstream's databases")
 	}
+}
+
+// upstreamDir: the upstream checkout the tests read upstream's files from: $PREPPED_SIM_UPSTREAM, or ../src/forever
+// beside the repo, where CI checks out the pinned tag (go.mod's replace). Set it when the build's upstream (go.work's
+// replace) is another checkout, so the files match the engine.
+func upstreamDir() string {
+	if d := os.Getenv("PREPPED_SIM_UPSTREAM"); d != "" {
+		return d
+	}
+	return filepath.Join("..", "..", "src", "forever")
 }

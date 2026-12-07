@@ -2,6 +2,7 @@ package engine_test
 
 import (
 	"math"
+	"os"
 	"path/filepath"
 	"testing"
 
@@ -12,7 +13,7 @@ import (
 
 // RaceTop (step 3's chunks) returns the top n rows alone, best first, and the same winner as racing every row.
 func TestRaceTopReturnsTheTopRowsBestFirst(t *testing.T) {
-	player, err := profile.SpecPlayer("Druid FERAL_CAT", filepath.Join("..", "..", "src", "forever"))
+	player, err := profile.SpecPlayer("Druid FERAL_CAT", upstreamDir())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -59,7 +60,7 @@ func same(a, b search.Set) bool {
 
 // A memo saved by one job answers the same requests in the next without racing, with the same results.
 func TestMemoReplaysWithoutRacing(t *testing.T) {
-	player, err := profile.SpecPlayer("Druid FERAL_CAT", filepath.Join("..", "..", "src", "forever"))
+	player, err := profile.SpecPlayer("Druid FERAL_CAT", upstreamDir())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -124,7 +125,7 @@ func TestSimmedIsWhatUpstreamCanModel(t *testing.T) {
 // An item only in upstream's leftover_db.json races like any other (its loader merges that database into the
 // engine's tables): Idol of Shifting Tides 263411 against no idol, a finite result.
 func TestAnItemOnlyInLeftoverDBRaces(t *testing.T) {
-	player, err := profile.SpecPlayer("Druid FERAL_CAT", filepath.Join("..", "..", "src", "forever"))
+	player, err := profile.SpecPlayer("Druid FERAL_CAT", upstreamDir())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -134,4 +135,14 @@ func TestAnItemOnlyInLeftoverDBRaces(t *testing.T) {
 		t.Fatalf("racing 263411: %+v", got)
 	}
 	t.Logf("Idol of Shifting Tides vs none: %+.3f ± %.3f DPS", got[0].Delta, got[0].PairedErr)
+}
+
+// upstreamDir: the upstream checkout the tests read upstream's files from: $PREPPED_SIM_UPSTREAM, or ../src/forever
+// beside the repo, where CI checks out the pinned tag (go.mod's replace). Set it when the build's upstream (go.work's
+// replace) is another checkout, so the files match the engine.
+func upstreamDir() string {
+	if d := os.Getenv("PREPPED_SIM_UPSTREAM"); d != "" {
+		return d
+	}
+	return filepath.Join("..", "..", "src", "forever")
 }
