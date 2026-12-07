@@ -57,6 +57,9 @@ type Outcome struct {
 
 	// Near: step 5b's near alternatives to Best (with Options.Near), best first; nil for none.
 	Near []Near
+	// Misses: step 5b's alternatives that beat Best outside the tie group: the search missed them. Reported, never
+	// adopted. Best first.
+	Misses []Near
 
 	// Pending: step 3 waits for shard jobs (Options.Checks has no partials for its check, now in its Pending).
 	// Best is step 2's set and steps 3 to 5 did not run.
@@ -142,16 +145,19 @@ func Run(r Racer, cands []Candidate, opts Options) Outcome {
 			return Outcome{Best: best, Pending: true}
 		}
 	}
-	var enchants Enchants
-	race := r.Race
-	if len(opts.Enchants) > 0 {
+	// racing: step 4's enchants on a best set, and the race against it the rows use (enchanted when enchants are
+	// given).
+	racing := func(best Set) (Enchants, func(Set, []Set) []Result) {
+		if len(opts.Enchants) == 0 {
+			return nil, r.Race
+		}
 		er, ok := r.(EnchantRacer)
 		if !ok {
 			panic("search: enchants given to a Racer that can't race them")
 		}
-		enchants = EnchantPass(er, best, opts.Enchants, opts.Exclude)
+		enchants := EnchantPass(er, best, opts.Enchants, opts.Exclude)
 		bySlot := allowedBySlot(opts.Enchants, opts.Exclude)
-		race = func(base Set, challengers []Set) []Result {
+		return enchants, func(base Set, challengers []Set) []Result {
 			worn := make([]Enchants, len(challengers))
 			for i, c := range challengers {
 				worn[i] = refit(er, enchants, c, bySlot)
@@ -159,9 +165,11 @@ func Run(r Racer, cands []Candidate, opts Options) Outcome {
 			return er.RaceEnchanted(base, enchants, challengers, worn)
 		}
 	}
+	enchants, race := racing(best)
 	out := Outcome{Best: best, Enchants: enchants, BestDPS: r.DPS(best, enchants), Check: check}
 	if opts.Near {
-		out.Near = near(race, cands, best, finals)
+		// A winning alternative is a miss of the search: reported, never adopted.
+		out.Near, out.Misses = near(race, cands, best, finals)
 	}
 	if opts.Rows > 0 {
 		out.Rows = rows(race, best, ranked(cands), opts.Rows)

@@ -9,8 +9,16 @@ import (
 // user, 2026-12-06: treat a near tie like a tie, within 2 DPS). Prepped's tie rule then lets a worn one win.
 const NearDPS = 2.0
 
-// MaxNear: the near alternatives kept per filter case, best first.
-const MaxNear = 3
+// MaxNear: the near alternatives kept per filter case, best first (coordinator, 2026-12-06: 8).
+const MaxNear = 8
+
+// MaxSubsets: the set completions raced per item set: its subsets of two or more unworn pieces whose in-place
+// losses sum least. Feralheart on cat has about 2,000 subsets; the one a player wears ranks about 17th.
+const MaxSubsets = 64
+
+// SlotOptions: the unworn pieces of one set a slot offers, least loss in place first. It bounds the subsets
+// enumerated to (SlotOptions+1)^slots.
+const SlotOptions = 3
 
 // NearDepth: each slot's top candidates by weights that set completions draw pieces from (emit's Rows: the items a
 // player sees ranked).
@@ -26,10 +34,12 @@ type Near struct {
 }
 
 // near (step 5b): the best set's near alternatives, raced against it with race: set completions, then others
-// (step 3's finalists), each once, and only those that swap in two or more items: one swapped item is a row. A set completion takes, for each n from 2 up to
-// the set's pieces in distinct slots among cands' top NearDepth per slot, the n pieces that lose least raced in
-// place, keeping the pieces best already wears. Kept: Delta >= -NearDPS, best first, at most MaxNear.
-func near(race func(Set, []Set) []Result, cands []Candidate, best Set, others []Set) []Near {
+// (step 3's finalists), each once, and only those that swap in two or more items (one swapped item is a row). A
+// set completion is a subset of two or more of an item set's unworn pieces, one per slot, from cands' top NearDepth
+// per slot, with the pieces best already wears kept (see completions). An alternative that wins outside the tie
+// group is a miss of the search, returned apart; the rest with Delta >= -NearDPS are near, best first, at most
+// MaxNear. Misses are best first.
+func near(race func(Set, []Set) []Result, cands []Candidate, best Set, others []Set) (nears, misses []Near) {
 	type alt struct {
 		set           Set
 		setID, pieces int
@@ -48,20 +58,27 @@ func near(race func(Set, []Set) []Result, cands []Candidate, best Set, others []
 		add(alt{set: align(o, best)})
 	}
 	if len(alts) == 0 {
-		return nil
+		return nil, nil
 	}
 	challengers := make([]Set, len(alts))
 	for i, a := range alts {
 		challengers[i] = a.set
 	}
-	var out []Near
 	for i, res := range race(best, challengers) {
-		if res.Delta >= -NearDPS {
-			out = append(out, Near{Set: alts[i].set, Delta: res.Delta, PairedErr: res.PairedErr, SetID: alts[i].setID, Pieces: alts[i].pieces})
+		n := Near{Set: alts[i].set, Delta: res.Delta, PairedErr: res.PairedErr, SetID: alts[i].setID, Pieces: alts[i].pieces}
+		switch {
+		case wins(res.Delta, res.PairedErr):
+			misses = append(misses, n)
+		case res.Delta >= -NearDPS:
+			nears = append(nears, n)
 		}
 	}
-	sort.SliceStable(out, func(i, j int) bool { return out[i].Delta > out[j].Delta })
-	return out[:min(len(out), MaxNear)]
+	byDelta := func(l []Near) {
+		sort.SliceStable(l, func(i, j int) bool { return l[i].Delta > l[j].Delta })
+	}
+	byDelta(nears)
+	byDelta(misses)
+	return nears[:min(len(nears), MaxNear)], misses
 }
 
 type completion struct {
@@ -136,46 +153,58 @@ func completions(race func(Set, []Set) []Result, cands []Candidate, best Set) []
 	sort.Ints(ids)
 	var out []completion
 	for _, id := range ids {
-		// Each slot's piece: the one worn, else the unworn one that loses least in place.
-		type pick struct {
-			move  move // nil: worn
+		// Each slot the set wears no piece in offers its unworn pieces, least loss in place first, at most
+		// SlotOptions of them.
+		type option struct {
+			move  move
 			delta float64
 		}
-		var picks []pick
+		wornPieces := 0
+		var choices [][]option
 		for _, slot := range sortedSlots(pieces[id]) {
-			var p *pick
+			var opts []option
+			wears := false
 			for _, c := range pieces[id][slot] {
 				if worn[c.ID] {
-					p = &pick{}
-					break
-				}
-				if ip, ok := place[c.ID]; ok && (p == nil || ip.delta > p.delta) {
-					p = &pick{ip.move, ip.delta}
+					wears = true
+				} else if ip, ok := place[c.ID]; ok {
+					opts = append(opts, option{ip.move, ip.delta})
 				}
 			}
-			if p != nil {
-				picks = append(picks, *p)
+			if wears {
+				wornPieces++
+				continue
+			}
+			sort.SliceStable(opts, func(i, j int) bool { return opts[i].delta > opts[j].delta })
+			if len(opts) > 0 {
+				choices = append(choices, opts[:min(len(opts), SlotOptions)])
 			}
 		}
-		if len(picks) < 2 {
-			continue
+		// Every subset of two or more of those slots, one piece each, by its estimated loss (the in-place
+		// losses summed), least first; the first MaxSubsets valid ones.
+		type subset struct {
+			set      Set
+			estimate float64
+			n        int
 		}
-		sort.SliceStable(picks, func(i, j int) bool {
-			if (picks[i].move == nil) != (picks[j].move == nil) {
-				return picks[i].move == nil
-			}
-			return picks[i].delta > picks[j].delta
-		})
-		for n := 2; n <= len(picks); n++ {
-			s := best
-			for _, p := range picks[:n] {
-				if p.move != nil {
-					s = apply(s, p.move)
+		var subs []subset
+		var walk func(i int, s Set, est float64, n int)
+		walk = func(i int, s Set, est float64, n int) {
+			if i == len(choices) {
+				if n >= 2 && valid(s) {
+					subs = append(subs, subset{s, est, n})
 				}
+				return
 			}
-			if !same(s, best) && valid(s) {
-				out = append(out, completion{s, id, n})
+			walk(i+1, s, est, n)
+			for _, o := range choices[i] {
+				walk(i+1, apply(s, o.move), est+o.delta, n+1)
 			}
+		}
+		walk(0, best, 0, 0)
+		sort.SliceStable(subs, func(i, j int) bool { return subs[i].estimate > subs[j].estimate })
+		for _, sub := range subs[:min(len(subs), MaxSubsets)] {
+			out = append(out, completion{sub.set, id, wornPieces + sub.n})
 		}
 	}
 	return out
