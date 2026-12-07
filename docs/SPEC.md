@@ -182,7 +182,114 @@ runner in milestone 1, before any release cadence is promised.
 |---|---|---|
 | DPS | DPS | Yes |
 | Tank | Lowest TMI or chance of death, among sets whose TPS is at or above a threat floor. A threat-first setting is available per setup. `UnitMetrics` already reports TMI and chance of death. | Needs two things first: an **upstream PR making `sim/core/bulk` rank on TMI or chance of death** (it ranks on raid DPS only, see the TODO at `ranking.go:155`), and the boss damage model checked against logs (bear armor ×4.6 from enchants, the 75% armor cap). Those logs come from the raid that opens 2026-12-09. |
-| Healer | Effective HPS (no overhealing) among sets that last the fight on mana, against a healing-demand profile for each role | **No.** Healers stay on SimGear weights until the raid that opens 2026-12-09 produces logs with real demand numbers. |
+| Healer | Effective HPS (no overhealing) among sets that last the fight on mana, against a healing-demand profile for each role: **tank** and **group** (owner, 2026-12-07). **Cap, then headroom (user 2026-12-07):** sets that last and cover the demand rank first, by headroom; the rest after, by capped effective HPS (see "Healers" below) | **No.** Milestone 5 started 2026-12-07 on dungeon logs (UBRS); Priest only, and on a model, not a healing sim (below). Healers stay on SimGear weights in Prepped until the owner accepts the model. |
+
+### Healers (milestone 5)
+
+**Owner decisions, 2026-12-07:**
+- Start milestone 5 now, calibrated from the maintainer's existing dungeon logs, UBRS especially. Re-calibrate after the
+  raid that opens 2026-12-09.
+- Rank by effective HPS (overhealing excluded), among sets that last the fight on mana (the rule above, unchanged).
+- **Cap, then headroom** (user 2026-12-07): sets that last on mana and cover the demand rank first, and among them the
+  one with more uncapped effective HPS (headroom) wins; sets that don't cover the demand or don't last come after,
+  ordered by capped effective HPS. The tie and noise rule (3 paired SE and 0.05) applies to whichever measure decides.
+- Two healing-demand profiles, measured from UBRS boss kills: **tank healer**, the damage the tank takes over time, and
+  **raid/group healer**, the damage everyone else takes. Healer sets are simmed against each.
+- Aggregates from the logs may be committed to this public repo: per-boss and per-profile demand curves, percentiles,
+  kill counts and the like, plus the analysis code. **Never** commit, or print in a PR, a character name, GUID, raw
+  log line or per-player breakdown that identifies someone. The healers in the logs are other group members.
+
+**What upstream (v1.0.30) can and can't sim for healers.** Checked 2026-12-07:
+- Specs: `HealerPriest` (Holy and Discipline by talents) has heals and two rotations, the "Holy Testing" and "Disc
+  Testing" builds (`ui/specs/priest/healer/builds/`). `HolyPaladin` has Holy Light, Flash of Light and Holy Shock but
+  no rotation (`sim/paladin/holy/holy_test.go`: "a gear planner, it has no healing rotation"). `RestorationShaman`
+  has no heals in the build: `sim/shaman/_heals.go` is left out by its leading underscore. `RestorationDruid` has no
+  healing spell code at all.
+- Incoming damage: none. Healers heal target dummies (`Raid.target_dummies`), which have **no health bar**, so they
+  take no damage and every heal lands in full. The `HealingModel` message is the reverse (healing given *to* a tank in a
+  tank sim). A dummy can't be given a damage profile.
+- Metrics: `UnitMetrics.hps` is raw healing plus shielding; **overhealing can't be measured** (there is no health to
+  overfill). Mana is there: `resources` (spent and gained per action), `tto` (time to OOM) and `seconds_oom_avg`.
+  With `save_all_values`, `hps.all_values` gives each iteration's HPS, and iteration i is reseeded with seed + i, so
+  two sets' iterations pair.
+- `sim/core/bulk` ranks on raid DPS only (`ranking.go`'s TODO); a healer's DPS is 0.
+
+So upstream can't sim healing against a demand profile. That path stops there; no upstream PR without the owner.
+What is built instead, with no upstream change:
+
+**Demand profiles** (`calibration/healing.go`, `cmd/healcalib`, committed `heal/demand_ubrs.json`). From the logs
+(read-only): per UBRS boss and pooled, for both profiles, kill count, fight length, intake DTPS per kill (and per
+healer), 5 s window DTPS, biggest hit, a ten-part demand curve, members' maximum health, healing received and its
+overhealing; and the kills' healers' observed mana (start, end, low, spent per second, effective healing per mana).
+The file states its rules. UBRS in Forever is a **10-player** dungeon: 1 tank and 9 others, with 2 healers in 45 of
+46 kills. As measured 2026-12-07 (76 log files, 46 kills 2026-11-24 to 2026-12-06; 28 wipes left out; "/" is p50 / p90
+over kills):
+
+| Boss | Kills | Fight s (p50) | Tank DTPS | Group DTPS | Overheal tank / group |
+|---|---|---|---|---|---|
+| Pyroguard Emberseer | 11 | 19 | 432 / 631 | 518 / 1102 | 25% / 48% |
+| Warchief Rend Blackhand | 11 | 46 | 222 / 279 | 358 / 507 | 38% / 49% |
+| The Beast | 11 | 58 | 496 / 656 | 432 / 616 | 9% / 40% |
+| General Drakkisath | 11 | 61 | 363 / 522 | 569 / 762 | 19% / 35% |
+| Lord Valthalak | 2 | 112 | 466 / 547 | 698 / 727 | 23% / 42% |
+| All UBRS | 46 | 53 | 370 / 594 | 466 / 746 | 19% / 41% |
+
+The healers (91 healer-kills) healed 326 effective HPS at p50, spent 109 mana/s, ended at 45% mana (p50; 7 under
+10%), and gave 47.5% of their effective healing to the tank. Lord Valthalak has 2 kills (8 attempts): too few to lean on.
+The tank profile's numbers depend on who tanked and in what gear.
+
+**The model** (`heal/model.go`). Upstream sims the set casting its healing rotation for the boss's median fight
+length; the demand is applied after the sim:
+- the set's raw healing per mana is its raw healing over mana spent; the mana it has over the fight is its maximum mana
+  plus every mana gain the sim logged (regen, potions, runes, buffs);
+- it **lasts** when that mana pays for the demand's effective healing at the profile's observed overhealing:
+  demand × seconds / (healing per mana × (1 − overheal)) ≤ mana available;
+- its **effective HPS** in each iteration is min(demand, raw HPS × (1 − overheal)), and a set that doesn't last is held
+  to what its mana pays for, so it loses to any set that lasts;
+- its **headroom** is the same uncapped, raw HPS × (1 − overheal);
+- it **covers** the demand when it lasts and its mean headroom reaches the demand.
+
+**Ranking: cap, then headroom** (`heal.Compare`, user 2026-12-07). Two sets that both cover the demand are compared on
+headroom; any other pair on capped effective HPS, so a set that covers beats one that doesn't by what that one falls
+short. Either way the deciding measure's paired per-iteration difference and its SE go to the search, whose tie rule
+reads them as it reads DPS. A covering set against a non-covering one whose shortfall is within the noise ties.
+
+The demand is one healer covering the profile's whole intake at the chosen percentile of kills (p50 by default). The
+fight puts the healer with target dummies for the members it heals (tank: 1; group: the profile's members less the
+healer, so 8 in UBRS), the reference raid's buffs (§4), and a boss that hits nobody. The rotation is upstream's fixed
+one: it doesn't downrank to the demand, so its healing per mana is the rotation's, not a real healer's.
+
+**Search** (`heal.Racer`, a `search.Racer`). Each set is one upstream sim of a fixed number of iterations (500 by
+default) at the run's seed, scored per iteration; challengers are compared to the baseline by **paired per-iteration
+differences** at common seeds. The deciding measure (above) replaces DPS everywhere the search reads a race, and the
+best set's reported figure is its capped effective HPS; the tie rule is unchanged in number: a win needs more than 3 paired SE and more than 0.05 HPS. K, the slot-by-slot step, rows (step 5) and near
+alternatives (step 5b) work as they are. Not adapted: no adaptive culling (every set runs all its iterations), so the
+exhaustive check (step 3) is out of reach and healers run **quick mode only**; `engine.Memo` wraps the bulk racer only
+(the healer racer remembers sets within one process). `cmd/healcheck` is the local quick check: every healer spec's
+status, upstream's pre-raid priest gear judged against every boss and profile, and with `-candidates` the quick search.
+
+**First result (2026-12-07, local, Holy and Disc on upstream's pre-raid gear, p50 demand).** Holy lasts on every boss
+and profile but Lord Valthalak's group profile, covering the demand in all but two (Valthalak group, Emberseer group,
+where it casts too little). Disc (`disc_testing`, raw healing per mana 2.9 to 3.4 against Holy's 5.5 to 7.0) lasts on 3 of 12. On
+the capped rule alone, a Holy quick search (K 3, pooled tank profile) found **every row ≈ best**: when every candidate set
+covers the demand, they all score the demand. The user chose cap, then headroom (2026-12-07). Rerun the same day (300
+iterations, seed 20261207): the rows separate. In 11 of the 12 slots with rows, each challenger loses outside the tie
+group (for example back −5.6 ± 0.2 and −6.1 ± 0.9, hands −0.5 ± 0.0 and −3.3 ± 0.4); on wrist both challengers are
++1.4 ± 0.9 and +1.1 ± 0.9, inside it, so they stay ≈.
+
+**Spec status:**
+
+| Prepped spec | Status |
+|---|---|
+| Priest HOLY | Simmed (`holy_testing` build, HolyTalents). Confidence unsure: upstream calls the build a testing build; race Undead is the build's, not an owner choice. |
+| Priest DISCIPLINE | Simmed (`disc_testing` build, DiscTalents). Same caveats. Its shields count as raw healing, absorbing nothing. |
+| Paladin HOLY | Not simmed: no rotation upstream. A prepped-sim APL override (§4) could add one, with log evidence. |
+| Shaman RESTORATION | Not simmed: no heals in upstream's build. Needs upstream work. |
+| Druid RESTORATION | Not simmed: no healing spells upstream. Needs upstream work. |
+
+**Output** (`emit`): a healer run has `role = "healer"`, `profile` (`"tank"` or `"group"`, also its encounter key),
+`metric = "hps"`, `demand` (which measured demand it was ranked against) and `hps` in place of `dps`; every figure in
+it is effective HPS. A run without a role is DPS, written as before.
 
 ## 7. Tiers
 
@@ -337,7 +444,12 @@ dependency, for healers and the estimated fallback. Credit wowsims/forever (MIT)
 2. All DPS specs. They ship in **quick mode first** if the milestone 1 test shows the exhaustive check never beats quick mode by more than the noise on cat. The exhaustive run is added after. The MythicSim cross-check goes into CI here.
 3. AoE encounter.
 4. Tanks (needs the upstream bulk TMI PR and the boss model checked against logs).
-5. Healers (after the healing-demand model is built from raid logs).
+5. Healers. Started 2026-12-07 on the maintainer's UBRS logs (owner); see §6 "Healers". Built: the demand profiles
+   (tank and group, per boss), the mana-sustain check and effective-HPS model on upstream's raw healing, the healer
+   racer on the existing search (quick mode), the healer spec map with a local quick check, and emit's role and
+   profile. Upstream sims healing for Priest only and against no damage; Paladin, Shaman and Druid healers wait on
+   upstream (or, for Paladin, an APL override). Re-calibrate after the raid that opens 2026-12-09. Not yet: the
+   healer run in `cmd/prepped-sim` and `run.yml`, and Prepped's display (below).
 6. Raid tiers as loot data arrives, per-raid fight lengths from logs, and weekly scheduled runs.
 
 ## 12. Open items carried forward
@@ -345,6 +457,19 @@ dependency, for healers and the estimated fallback. Credit wowsims/forever (MIT)
 - Exact threat floor for tanks and the TMI-versus-chance-of-death choice: decide once logs exist.
 - Inferring the tier from attunements and progress (for the "Auto" tier default).
 - Personal sims (Prepped export → local `prepped-sim` → import): later, not designed yet. Also the prerequisite for Prep % in DPS.
+- Healers (milestone 5, from 2026-12-07):
+  - ~~Ranking when every set covers the demand~~: **closed**, cap, then headroom (user 2026-12-07; §6).
+  - **Demand per healer.** The model gives one healer a profile's whole intake; UBRS kills had 2 healers, each giving
+    about half its healing to the tank. Whether the tank healer's demand is the tank's whole intake or a share is open.
+  - **Demand percentile** (p50 now; p90 is in the file) and the fight length (each boss's median).
+  - **Reference race** per healer spec (the builds' Undead for now) and whether a 10-player dungeon keeps the 40-player
+    reference raid's buffs (§4).
+  - **Raid re-calibration** after 2026-12-09: `cmd/healcalib` needs the raid's encounter IDs (only UBRS's are listed).
+  - Paladin APL override (§4) with log evidence; Shaman and Druid heals upstream (asked first).
+  - Wiring: a healer run in `cmd/prepped-sim` and `run.yml`, `engine.Memo` for the healer racer, the change report (§9) in HPS.
+  - **Prepped (follow-up, not in this repo):** show healer rankings per profile (tank and group) with the run's
+    demand and "model, not a healing sim" in the provenance line, reading `role`, `profile`, `metric` and `hps`; and
+    update `docs/prepped-sim-spec.md` §6. The per-spec loader (milestone 2) is not touched here.
 
 ## 13. Milestone 1 success criteria
 

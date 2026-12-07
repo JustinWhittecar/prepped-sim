@@ -1,0 +1,1387 @@
+{
+  "schema": 1,
+  "provenance": {
+    "generator": "cmd/healcalib",
+    "generated": "2026-12-07",
+    "logs": 76,
+    "firstKill": "2026-11-24",
+    "lastKill": "2026-12-06",
+    "encounters": "UBRS: 3062 Pyroguard Emberseer, 3063 Warchief Rend Blackhand, 3068 The Beast, 3069 General Drakkisath, 3070 Lord Valthalak",
+    "wipes": 28
+  },
+  "rules": [
+    "Kills only (ENCOUNTER_END success 1); a fight in both the live folder and the archive is counted once (start time + encounter ID).",
+    "Members: the encounter's COMBATANT_INFO players. Tank: the member enemy melee (SWING_DAMAGE) hit hardest; group: every other member.",
+    "Intake: damage from creatures (swing, ranged, spell, periodic, damage shield, split) and the world (environmental) to members: amount less overkill plus the absorbed part; a full absorb (MISSED ABSORB) counts its amount.",
+    "Healing received: SPELL_HEAL and SPELL_PERIODIC_HEAL amount less overhealing, plus SPELL_ABSORBED amounts credited to the shield's caster.",
+    "Healers: members whose effective healing on other members is at least 20% of all members' effective healing on others.",
+    "Mana: a healer's power type 0 in any advanced block that describes the healer; spent = the logged cost of its SPELL_CAST_SUCCESS events.",
+    "Fight length: ENCOUNTER_END's fight time. Windows: 1 s bins, every 5 s window at 1 s steps. Curve: ten equal parts of each kill."
+  ],
+  "bosses": [
+    {
+      "encounterID": 3062,
+      "boss": "Pyroguard Emberseer",
+      "kills": 11,
+      "fightSeconds": {
+        "n": 11,
+        "mean": 19.1,
+        "p10": 14.6,
+        "p50": 19.1,
+        "p90": 23.1,
+        "max": 25.2
+      },
+      "healersPerKill": {
+        "2": 11
+      },
+      "profiles": {
+        "group": {
+          "members": {
+            "n": 11,
+            "mean": 8.8,
+            "p10": 8,
+            "p50": 9,
+            "p90": 9,
+            "max": 9
+          },
+          "dtps": {
+            "n": 11,
+            "mean": 545.5,
+            "p10": 138.1,
+            "p50": 517.7,
+            "p90": 1102.5,
+            "max": 1410.4
+          },
+          "dtpsPerHealer": {
+            "n": 11,
+            "mean": 272.8,
+            "p10": 69.1,
+            "p50": 258.9,
+            "p90": 551.2,
+            "max": 705.2
+          },
+          "window5s": {
+            "n": 174,
+            "mean": 517.5,
+            "p10": 54,
+            "p50": 113.8,
+            "p90": 2339.8,
+            "p99": 3929.8,
+            "max": 4034.6
+          },
+          "biggestHit": {
+            "n": 11,
+            "mean": 1597.8,
+            "p10": 989,
+            "p50": 1771,
+            "p90": 2260,
+            "max": 2357
+          },
+          "curve": [
+            227.5,
+            338.7,
+            92.6,
+            1454.4,
+            89.5,
+            119.4,
+            1054,
+            134.9,
+            633.7,
+            1310.6
+          ],
+          "maxHealth": {
+            "n": 95,
+            "mean": 4950.1,
+            "p10": 3943,
+            "p50": 4892,
+            "p90": 6202.6,
+            "max": 7948
+          },
+          "effectiveHPS": {
+            "n": 11,
+            "mean": 318.1,
+            "p10": 112,
+            "p50": 190,
+            "p90": 648.4,
+            "max": 1072.1
+          },
+          "overhealFrac": 0.478,
+          "healersFrac": 0.851
+        },
+        "tank": {
+          "members": {
+            "n": 11,
+            "mean": 1,
+            "p10": 1,
+            "p50": 1,
+            "p90": 1,
+            "max": 1
+          },
+          "dtps": {
+            "n": 11,
+            "mean": 447.6,
+            "p10": 277.9,
+            "p50": 431.5,
+            "p90": 630.7,
+            "max": 674.1
+          },
+          "dtpsPerHealer": {
+            "n": 11,
+            "mean": 223.8,
+            "p10": 139,
+            "p50": 215.7,
+            "p90": 315.3,
+            "max": 337
+          },
+          "window5s": {
+            "n": 174,
+            "mean": 452.9,
+            "p10": 194.1,
+            "p50": 410,
+            "p90": 847.1,
+            "p99": 1072.6,
+            "max": 1141.4
+          },
+          "biggestHit": {
+            "n": 11,
+            "mean": 1618.1,
+            "p10": 1227,
+            "p50": 1531,
+            "p90": 2148,
+            "max": 2436
+          },
+          "curve": [
+            346.7,
+            373.2,
+            498,
+            551.6,
+            376.1,
+            434.6,
+            453.8,
+            520.4,
+            491.5,
+            430.1
+          ],
+          "maxHealth": {
+            "n": 11,
+            "mean": 8021.3,
+            "p10": 6099,
+            "p50": 7903,
+            "p90": 10183,
+            "max": 10213
+          },
+          "effectiveHPS": {
+            "n": 11,
+            "mean": 358.1,
+            "p10": 202.5,
+            "p50": 399.7,
+            "p90": 483.6,
+            "max": 566.2
+          },
+          "overhealFrac": 0.247,
+          "healersFrac": 0.986
+        }
+      },
+      "healers": {
+        "count": 22,
+        "effectiveHPS": {
+          "n": 22,
+          "mean": 310.9,
+          "p10": 144.1,
+          "p50": 286.8,
+          "p90": 439.7,
+          "max": 914.4
+        },
+        "tankShare": 0.552,
+        "overhealFrac": 0.381,
+        "manaStart": {
+          "n": 22,
+          "mean": 0.795,
+          "p10": 0.689,
+          "p50": 0.818,
+          "p90": 0.958,
+          "max": 1
+        },
+        "manaEnd": {
+          "n": 22,
+          "mean": 0.641,
+          "p10": 0.451,
+          "p50": 0.654,
+          "p90": 0.818,
+          "max": 0.914
+        },
+        "manaMin": {
+          "n": 22,
+          "mean": 0.613,
+          "p10": 0.451,
+          "p50": 0.64,
+          "p90": 0.789,
+          "max": 0.908
+        },
+        "manaMax": {
+          "n": 22,
+          "mean": 5743,
+          "p10": 5080,
+          "p50": 5720.5,
+          "p90": 6581.5,
+          "max": 7066
+        },
+        "manaSpentPerSec": {
+          "n": 22,
+          "mean": 106.8,
+          "p10": 58,
+          "p50": 97.7,
+          "p90": 154.4,
+          "max": 232.8
+        },
+        "healingPerMana": {
+          "n": 22,
+          "mean": 3.273,
+          "p10": 1.806,
+          "p50": 2.941,
+          "p90": 5.843,
+          "max": 8.805
+        },
+        "endedBelow10Pct": 1,
+        "noManaReading": 0
+      }
+    },
+    {
+      "encounterID": 3063,
+      "boss": "Warchief Rend Blackhand",
+      "kills": 11,
+      "fightSeconds": {
+        "n": 11,
+        "mean": 45.9,
+        "p10": 37.6,
+        "p50": 45.5,
+        "p90": 53.2,
+        "max": 55.2
+      },
+      "healersPerKill": {
+        "1": 1,
+        "2": 10
+      },
+      "profiles": {
+        "group": {
+          "members": {
+            "n": 11,
+            "mean": 8.7,
+            "p10": 8,
+            "p50": 9,
+            "p90": 9,
+            "max": 9
+          },
+          "dtps": {
+            "n": 11,
+            "mean": 343.9,
+            "p10": 139,
+            "p50": 358.4,
+            "p90": 507,
+            "max": 625.1
+          },
+          "dtpsPerHealer": {
+            "n": 11,
+            "mean": 191.5,
+            "p10": 69.5,
+            "p50": 179.2,
+            "p90": 312.6,
+            "max": 430.6
+          },
+          "window5s": {
+            "n": 468,
+            "mean": 346.4,
+            "p10": 0,
+            "p50": 149.8,
+            "p90": 1112.1,
+            "p99": 2088.5,
+            "max": 2304.2
+          },
+          "biggestHit": {
+            "n": 11,
+            "mean": 1976.5,
+            "p10": 1492,
+            "p50": 1829,
+            "p90": 2423,
+            "max": 2885
+          },
+          "curve": [
+            96.3,
+            33.7,
+            68,
+            158.1,
+            417.4,
+            492.4,
+            494,
+            426.1,
+            614.6,
+            638.1
+          ],
+          "maxHealth": {
+            "n": 96,
+            "mean": 5004.7,
+            "p10": 3978.5,
+            "p50": 4925.5,
+            "p90": 6142,
+            "max": 9883
+          },
+          "effectiveHPS": {
+            "n": 11,
+            "mean": 276.7,
+            "p10": 58.5,
+            "p50": 312.6,
+            "p90": 430.2,
+            "max": 507.5
+          },
+          "overhealFrac": 0.493,
+          "healersFrac": 0.953
+        },
+        "tank": {
+          "members": {
+            "n": 11,
+            "mean": 1,
+            "p10": 1,
+            "p50": 1,
+            "p90": 1,
+            "max": 1
+          },
+          "dtps": {
+            "n": 11,
+            "mean": 215.8,
+            "p10": 152.3,
+            "p50": 222,
+            "p90": 279.3,
+            "max": 286.8
+          },
+          "dtpsPerHealer": {
+            "n": 11,
+            "mean": 120.9,
+            "p10": 76.1,
+            "p50": 111,
+            "p90": 139.6,
+            "max": 286.8
+          },
+          "window5s": {
+            "n": 468,
+            "mean": 223,
+            "p10": 0,
+            "p50": 163.6,
+            "p90": 512.6,
+            "p99": 1255.4,
+            "max": 1339
+          },
+          "biggestHit": {
+            "n": 11,
+            "mean": 1582,
+            "p10": 886,
+            "p50": 1134,
+            "p90": 3038,
+            "max": 3451
+          },
+          "curve": [
+            117.4,
+            122.5,
+            226.7,
+            164.6,
+            214.4,
+            381.3,
+            264.8,
+            217.1,
+            265,
+            183.7
+          ],
+          "maxHealth": {
+            "n": 11,
+            "mean": 7325.5,
+            "p10": 6099,
+            "p50": 6533,
+            "p90": 9883,
+            "max": 10213
+          },
+          "effectiveHPS": {
+            "n": 11,
+            "mean": 201.7,
+            "p10": 140,
+            "p50": 212.2,
+            "p90": 279.3,
+            "max": 294.6
+          },
+          "overhealFrac": 0.379,
+          "healersFrac": 0.938
+        }
+      },
+      "healers": {
+        "count": 21,
+        "effectiveHPS": {
+          "n": 21,
+          "mean": 238,
+          "p10": 94.4,
+          "p50": 245.2,
+          "p90": 384.4,
+          "max": 400.6
+        },
+        "tankShare": 0.413,
+        "overhealFrac": 0.443,
+        "manaStart": {
+          "n": 21,
+          "mean": 0.996,
+          "p10": 1,
+          "p50": 1,
+          "p90": 1,
+          "max": 1
+        },
+        "manaEnd": {
+          "n": 21,
+          "mean": 0.626,
+          "p10": 0.444,
+          "p50": 0.598,
+          "p90": 0.784,
+          "max": 1
+        },
+        "manaMin": {
+          "n": 21,
+          "mean": 0.613,
+          "p10": 0.437,
+          "p50": 0.589,
+          "p90": 0.772,
+          "max": 0.919
+        },
+        "manaMax": {
+          "n": 21,
+          "mean": 5783.8,
+          "p10": 4759,
+          "p50": 5800,
+          "p90": 6586,
+          "max": 7066
+        },
+        "manaSpentPerSec": {
+          "n": 21,
+          "mean": 93.4,
+          "p10": 72.9,
+          "p50": 93.8,
+          "p90": 117.5,
+          "max": 135.7
+        },
+        "healingPerMana": {
+          "n": 21,
+          "mean": 2.51,
+          "p10": 1.425,
+          "p50": 2.7,
+          "p90": 3.404,
+          "max": 3.619
+        },
+        "endedBelow10Pct": 0,
+        "noManaReading": 0
+      }
+    },
+    {
+      "encounterID": 3068,
+      "boss": "The Beast",
+      "kills": 11,
+      "fightSeconds": {
+        "n": 11,
+        "mean": 63.1,
+        "p10": 53.2,
+        "p50": 58,
+        "p90": 72.4,
+        "max": 100.3
+      },
+      "healersPerKill": {
+        "2": 11
+      },
+      "profiles": {
+        "group": {
+          "members": {
+            "n": 11,
+            "mean": 8.8,
+            "p10": 8,
+            "p50": 9,
+            "p90": 9,
+            "max": 9
+          },
+          "dtps": {
+            "n": 11,
+            "mean": 465.9,
+            "p10": 348.1,
+            "p50": 432.4,
+            "p90": 616.1,
+            "max": 629.1
+          },
+          "dtpsPerHealer": {
+            "n": 11,
+            "mean": 232.9,
+            "p10": 174,
+            "p50": 216.2,
+            "p90": 308.1,
+            "max": 314.5
+          },
+          "window5s": {
+            "n": 657,
+            "mean": 485.4,
+            "p10": 0,
+            "p50": 249.8,
+            "p90": 1380.8,
+            "p99": 2179.7,
+            "max": 2300.2
+          },
+          "biggestHit": {
+            "n": 11,
+            "mean": 1994.6,
+            "p10": 1748,
+            "p50": 1912,
+            "p90": 2220,
+            "max": 2615
+          },
+          "curve": [
+            231.4,
+            430.5,
+            372.3,
+            589.7,
+            468.3,
+            464.8,
+            666.6,
+            437.1,
+            467.8,
+            530.5
+          ],
+          "maxHealth": {
+            "n": 97,
+            "mean": 4964.4,
+            "p10": 3985.6,
+            "p50": 4881,
+            "p90": 6201.4,
+            "max": 7948
+          },
+          "effectiveHPS": {
+            "n": 11,
+            "mean": 406.6,
+            "p10": 320.2,
+            "p50": 349.8,
+            "p90": 525.6,
+            "max": 660.7
+          },
+          "overhealFrac": 0.404,
+          "healersFrac": 0.918
+        },
+        "tank": {
+          "members": {
+            "n": 11,
+            "mean": 1,
+            "p10": 1,
+            "p50": 1,
+            "p90": 1,
+            "max": 1
+          },
+          "dtps": {
+            "n": 11,
+            "mean": 519.2,
+            "p10": 429.3,
+            "p50": 495.8,
+            "p90": 656.2,
+            "max": 677.9
+          },
+          "dtpsPerHealer": {
+            "n": 11,
+            "mean": 259.6,
+            "p10": 214.7,
+            "p50": 247.9,
+            "p90": 328.1,
+            "max": 339
+          },
+          "window5s": {
+            "n": 657,
+            "mean": 533.3,
+            "p10": 169.4,
+            "p50": 519,
+            "p90": 923.8,
+            "p99": 1355.1,
+            "max": 1674.4
+          },
+          "biggestHit": {
+            "n": 11,
+            "mean": 2327.4,
+            "p10": 2118,
+            "p50": 2354,
+            "p90": 2615,
+            "max": 2615
+          },
+          "curve": [
+            385.7,
+            626.1,
+            547.4,
+            535.1,
+            544.3,
+            414.8,
+            421.9,
+            535.2,
+            504.9,
+            676.3
+          ],
+          "maxHealth": {
+            "n": 11,
+            "mean": 8926.2,
+            "p10": 7928,
+            "p50": 8488,
+            "p90": 10213,
+            "max": 10684
+          },
+          "effectiveHPS": {
+            "n": 11,
+            "mean": 484.9,
+            "p10": 391.7,
+            "p50": 460.3,
+            "p90": 566.3,
+            "max": 713.2
+          },
+          "overhealFrac": 0.088,
+          "healersFrac": 0.932
+        }
+      },
+      "healers": {
+        "count": 22,
+        "effectiveHPS": {
+          "n": 22,
+          "mean": 415.2,
+          "p10": 249.7,
+          "p50": 389.1,
+          "p90": 633.8,
+          "max": 841.3
+        },
+        "tankShare": 0.55,
+        "overhealFrac": 0.263,
+        "manaStart": {
+          "n": 22,
+          "mean": 0.875,
+          "p10": 0.692,
+          "p50": 0.977,
+          "p90": 1,
+          "max": 1
+        },
+        "manaEnd": {
+          "n": 22,
+          "mean": 0.286,
+          "p10": 0.045,
+          "p50": 0.255,
+          "p90": 0.656,
+          "max": 0.768
+        },
+        "manaMin": {
+          "n": 22,
+          "mean": 0.201,
+          "p10": 0.021,
+          "p50": 0.16,
+          "p90": 0.363,
+          "max": 0.664
+        },
+        "manaMax": {
+          "n": 22,
+          "mean": 5779.8,
+          "p10": 4788.1,
+          "p50": 5762.5,
+          "p90": 6581.5,
+          "max": 7066
+        },
+        "manaSpentPerSec": {
+          "n": 22,
+          "mean": 125.3,
+          "p10": 86.3,
+          "p50": 122.2,
+          "p90": 166.1,
+          "max": 172.3
+        },
+        "healingPerMana": {
+          "n": 22,
+          "mean": 3.259,
+          "p10": 2.305,
+          "p50": 3.146,
+          "p90": 4.356,
+          "max": 5.677
+        },
+        "endedBelow10Pct": 3,
+        "noManaReading": 0
+      }
+    },
+    {
+      "encounterID": 3069,
+      "boss": "General Drakkisath",
+      "kills": 11,
+      "fightSeconds": {
+        "n": 11,
+        "mean": 61.2,
+        "p10": 51.2,
+        "p50": 61.4,
+        "p90": 69.6,
+        "max": 76.2
+      },
+      "healersPerKill": {
+        "2": 11
+      },
+      "profiles": {
+        "group": {
+          "members": {
+            "n": 11,
+            "mean": 8.8,
+            "p10": 8,
+            "p50": 9,
+            "p90": 9,
+            "max": 9
+          },
+          "dtps": {
+            "n": 11,
+            "mean": 570,
+            "p10": 328.2,
+            "p50": 569.4,
+            "p90": 761.8,
+            "max": 797.7
+          },
+          "dtpsPerHealer": {
+            "n": 11,
+            "mean": 285,
+            "p10": 164.1,
+            "p50": 284.7,
+            "p90": 380.9,
+            "max": 398.8
+          },
+          "window5s": {
+            "n": 634,
+            "mean": 596.1,
+            "p10": 0,
+            "p50": 362.8,
+            "p90": 1680.6,
+            "p99": 3157.8,
+            "max": 3954.4
+          },
+          "biggestHit": {
+            "n": 11,
+            "mean": 2293,
+            "p10": 2022,
+            "p50": 2266,
+            "p90": 2658,
+            "max": 2849
+          },
+          "curve": [
+            140,
+            543.7,
+            814.6,
+            614.5,
+            591.1,
+            417.7,
+            707.2,
+            407.9,
+            818.3,
+            644.9
+          ],
+          "maxHealth": {
+            "n": 97,
+            "mean": 5062.9,
+            "p10": 3943,
+            "p50": 4882,
+            "p90": 6283.8,
+            "max": 9913
+          },
+          "effectiveHPS": {
+            "n": 11,
+            "mean": 537,
+            "p10": 321.1,
+            "p50": 509.1,
+            "p90": 732.6,
+            "max": 806.1
+          },
+          "overhealFrac": 0.347,
+          "healersFrac": 0.944
+        },
+        "tank": {
+          "members": {
+            "n": 11,
+            "mean": 1,
+            "p10": 1,
+            "p50": 1,
+            "p90": 1,
+            "max": 1
+          },
+          "dtps": {
+            "n": 11,
+            "mean": 372.3,
+            "p10": 238.7,
+            "p50": 363.4,
+            "p90": 521.8,
+            "max": 524.5
+          },
+          "dtpsPerHealer": {
+            "n": 11,
+            "mean": 186.1,
+            "p10": 119.3,
+            "p50": 181.7,
+            "p90": 260.9,
+            "max": 262.2
+          },
+          "window5s": {
+            "n": 634,
+            "mean": 380,
+            "p10": 0,
+            "p50": 329.2,
+            "p90": 836.5,
+            "p99": 1231.5,
+            "max": 1438.2
+          },
+          "biggestHit": {
+            "n": 11,
+            "mean": 2188.2,
+            "p10": 1842,
+            "p50": 2288,
+            "p90": 2560,
+            "max": 2590
+          },
+          "curve": [
+            18.6,
+            426.5,
+            596.5,
+            437.7,
+            408.2,
+            264.8,
+            333.8,
+            328,
+            385.1,
+            523.3
+          ],
+          "maxHealth": {
+            "n": 11,
+            "mean": 8045.4,
+            "p10": 6099,
+            "p50": 7642,
+            "p90": 9883,
+            "max": 10977
+          },
+          "effectiveHPS": {
+            "n": 11,
+            "mean": 369.6,
+            "p10": 256.9,
+            "p50": 392.5,
+            "p90": 464.2,
+            "max": 570.6
+          },
+          "overhealFrac": 0.191,
+          "healersFrac": 0.932
+        }
+      },
+      "healers": {
+        "count": 22,
+        "effectiveHPS": {
+          "n": 22,
+          "mean": 427,
+          "p10": 272.8,
+          "p50": 387.5,
+          "p90": 631,
+          "max": 701.8
+        },
+        "tankShare": 0.404,
+        "overhealFrac": 0.286,
+        "manaStart": {
+          "n": 22,
+          "mean": 0.814,
+          "p10": 0.61,
+          "p50": 0.833,
+          "p90": 1,
+          "max": 1
+        },
+        "manaEnd": {
+          "n": 22,
+          "mean": 0.306,
+          "p10": 0.074,
+          "p50": 0.347,
+          "p90": 0.44,
+          "max": 0.724
+        },
+        "manaMin": {
+          "n": 22,
+          "mean": 0.231,
+          "p10": 0.025,
+          "p50": 0.266,
+          "p90": 0.418,
+          "max": 0.515
+        },
+        "manaMax": {
+          "n": 22,
+          "mean": 5764.1,
+          "p10": 4788.1,
+          "p50": 5758,
+          "p90": 6581.5,
+          "max": 7066
+        },
+        "manaSpentPerSec": {
+          "n": 22,
+          "mean": 124,
+          "p10": 96.3,
+          "p50": 117.8,
+          "p90": 155.6,
+          "max": 179.4
+        },
+        "healingPerMana": {
+          "n": 22,
+          "mean": 3.458,
+          "p10": 2.435,
+          "p50": 3.361,
+          "p90": 4.446,
+          "max": 5.859
+        },
+        "endedBelow10Pct": 3,
+        "noManaReading": 0
+      }
+    },
+    {
+      "encounterID": 3070,
+      "boss": "Lord Valthalak",
+      "kills": 2,
+      "fightSeconds": {
+        "n": 2,
+        "mean": 112.1,
+        "p10": 101.3,
+        "p50": 112.1,
+        "p90": 122.9,
+        "max": 125.6
+      },
+      "healersPerKill": {
+        "2": 2
+      },
+      "profiles": {
+        "group": {
+          "members": {
+            "n": 2,
+            "mean": 9,
+            "p10": 9,
+            "p50": 9,
+            "p90": 9,
+            "max": 9
+          },
+          "dtps": {
+            "n": 2,
+            "mean": 698.3,
+            "p10": 669.3,
+            "p50": 698.3,
+            "p90": 727.3,
+            "max": 734.6
+          },
+          "dtpsPerHealer": {
+            "n": 2,
+            "mean": 349.2,
+            "p10": 334.7,
+            "p50": 349.2,
+            "p90": 363.7,
+            "max": 367.3
+          },
+          "window5s": {
+            "n": 217,
+            "mean": 641.1,
+            "p10": 0,
+            "p50": 0,
+            "p90": 1761.4,
+            "p99": 3563.2,
+            "max": 4553
+          },
+          "biggestHit": {
+            "n": 2,
+            "mean": 2848,
+            "p10": 2696,
+            "p50": 2848,
+            "p90": 3000,
+            "max": 3038
+          },
+          "curve": [
+            97.8,
+            855.8,
+            570,
+            329.7,
+            0,
+            209.9,
+            58.3,
+            854.5,
+            668,
+            3339.3
+          ],
+          "maxHealth": {
+            "n": 18,
+            "mean": 4919.9,
+            "p10": 4025.2,
+            "p50": 4702.5,
+            "p90": 6311.8,
+            "max": 7019
+          },
+          "effectiveHPS": {
+            "n": 2,
+            "mean": 535.3,
+            "p10": 497.9,
+            "p50": 535.3,
+            "p90": 572.7,
+            "max": 582.1
+          },
+          "overhealFrac": 0.417,
+          "healersFrac": 0.828
+        },
+        "tank": {
+          "members": {
+            "n": 2,
+            "mean": 1,
+            "p10": 1,
+            "p50": 1,
+            "p90": 1,
+            "max": 1
+          },
+          "dtps": {
+            "n": 2,
+            "mean": 466,
+            "p10": 385.4,
+            "p50": 466,
+            "p90": 546.6,
+            "max": 566.8
+          },
+          "dtpsPerHealer": {
+            "n": 2,
+            "mean": 233,
+            "p10": 192.7,
+            "p50": 233,
+            "p90": 273.3,
+            "max": 283.4
+          },
+          "window5s": {
+            "n": 217,
+            "mean": 448.2,
+            "p10": 169.2,
+            "p50": 381.8,
+            "p90": 859.5,
+            "p99": 1223,
+            "max": 1573.2
+          },
+          "biggestHit": {
+            "n": 2,
+            "mean": 1757,
+            "p10": 1581.8,
+            "p50": 1757,
+            "p90": 1932.2,
+            "max": 1976
+          },
+          "curve": [
+            539.3,
+            457.7,
+            255.4,
+            155.2,
+            476.3,
+            281.8,
+            537.2,
+            476.7,
+            629.2,
+            851.6
+          ],
+          "maxHealth": {
+            "n": 2,
+            "mean": 8970.5,
+            "p10": 8240.5,
+            "p50": 8970.5,
+            "p90": 9700.5,
+            "max": 9883
+          },
+          "effectiveHPS": {
+            "n": 2,
+            "mean": 443.2,
+            "p10": 371,
+            "p50": 443.2,
+            "p90": 515.5,
+            "max": 533.6
+          },
+          "overhealFrac": 0.23,
+          "healersFrac": 0.922
+        }
+      },
+      "healers": {
+        "count": 4,
+        "effectiveHPS": {
+          "n": 4,
+          "mean": 424.7,
+          "p10": 367.3,
+          "p50": 426.5,
+          "p90": 480.6,
+          "max": 486.7
+        },
+        "tankShare": 0.476,
+        "overhealFrac": 0.346,
+        "manaStart": {
+          "n": 4,
+          "mean": 0.998,
+          "p10": 0.994,
+          "p50": 1,
+          "p90": 1,
+          "max": 1
+        },
+        "manaEnd": {
+          "n": 4,
+          "mean": 0.371,
+          "p10": 0.126,
+          "p50": 0.345,
+          "p90": 0.636,
+          "max": 0.692
+        },
+        "manaMin": {
+          "n": 4,
+          "mean": 0.193,
+          "p10": 0.123,
+          "p50": 0.196,
+          "p90": 0.26,
+          "max": 0.277
+        },
+        "manaMax": {
+          "n": 4,
+          "mean": 5951.5,
+          "p10": 5044.3,
+          "p50": 5990.5,
+          "p90": 6827.5,
+          "max": 7066
+        },
+        "manaSpentPerSec": {
+          "n": 4,
+          "mean": 114,
+          "p10": 107.9,
+          "p50": 114.8,
+          "p90": 119.5,
+          "max": 120.7
+        },
+        "healingPerMana": {
+          "n": 4,
+          "mean": 3.74,
+          "p10": 3.217,
+          "p50": 3.589,
+          "p90": 4.384,
+          "max": 4.606
+        },
+        "endedBelow10Pct": 0,
+        "noManaReading": 0
+      }
+    }
+  ],
+  "pooled": {
+    "boss": "all",
+    "kills": 46,
+    "fightSeconds": {
+      "n": 46,
+      "mean": 50.1,
+      "p10": 18.6,
+      "p50": 52.7,
+      "p90": 71.8,
+      "max": 125.6
+    },
+    "healersPerKill": {
+      "1": 1,
+      "2": 45
+    },
+    "profiles": {
+      "group": {
+        "members": {
+          "n": 46,
+          "mean": 8.8,
+          "p10": 8,
+          "p50": 9,
+          "p90": 9,
+          "max": 9
+        },
+        "dtps": {
+          "n": 46,
+          "mean": 490.8,
+          "p10": 165.7,
+          "p50": 465.7,
+          "p90": 745.7,
+          "max": 1410.4
+        },
+        "dtpsPerHealer": {
+          "n": 46,
+          "mean": 250.1,
+          "p10": 82.9,
+          "p50": 249.6,
+          "p90": 378.4,
+          "max": 705.2
+        },
+        "window5s": {
+          "n": 2150,
+          "mean": 506.1,
+          "p10": 0,
+          "p50": 230,
+          "p90": 1441.3,
+          "p99": 3188.4,
+          "max": 4553
+        },
+        "biggestHit": {
+          "n": 46,
+          "mean": 2003.8,
+          "p10": 1451.5,
+          "p50": 2080,
+          "p90": 2636.5,
+          "max": 3038
+        },
+        "curve": [
+          170.5,
+          359.2,
+          347,
+          687.9,
+          374.6,
+          366.4,
+          701.2,
+          373.4,
+          635.1,
+          892.3
+        ],
+        "maxHealth": {
+          "n": 403,
+          "mean": 4992.3,
+          "p10": 3943,
+          "p50": 4882,
+          "p90": 6220.2,
+          "p99": 8482.6,
+          "max": 9913
+        },
+        "effectiveHPS": {
+          "n": 46,
+          "mean": 391.2,
+          "p10": 157,
+          "p50": 347.1,
+          "p90": 664.2,
+          "max": 1072.1
+        },
+        "overhealFrac": 0.407,
+        "healersFrac": 0.917
+      },
+      "tank": {
+        "members": {
+          "n": 46,
+          "mean": 1,
+          "p10": 1,
+          "p50": 1,
+          "p90": 1,
+          "max": 1
+        },
+        "dtps": {
+          "n": 46,
+          "mean": 392.1,
+          "p10": 195,
+          "p50": 370.4,
+          "p90": 593.7,
+          "max": 677.9
+        },
+        "dtpsPerHealer": {
+          "n": 46,
+          "mean": 199.1,
+          "p10": 97.5,
+          "p50": 193.8,
+          "p90": 298.6,
+          "max": 339
+        },
+        "window5s": {
+          "n": 2150,
+          "mean": 405.5,
+          "p10": 0,
+          "p50": 343,
+          "p90": 837.9,
+          "p99": 1259.7,
+          "max": 1674.4
+        },
+        "biggestHit": {
+          "n": 46,
+          "mean": 1921.4,
+          "p10": 1077,
+          "p50": 2029,
+          "p90": 2602.5,
+          "max": 3451
+        },
+        "curve": [
+          231.1,
+          390.2,
+          458,
+          410.6,
+          389.7,
+          369.9,
+          375.9,
+          403.5,
+          421.1,
+          470.7
+        ],
+        "maxHealth": {
+          "n": 46,
+          "mean": 8118.3,
+          "p10": 6099,
+          "p50": 7990,
+          "p90": 10198,
+          "max": 10977
+        },
+        "effectiveHPS": {
+          "n": 46,
+          "mean": 357.5,
+          "p10": 172.8,
+          "p50": 373.2,
+          "p90": 534,
+          "max": 713.2
+        },
+        "overhealFrac": 0.193,
+        "healersFrac": 0.936
+      }
+    },
+    "healers": {
+      "count": 91,
+      "effectiveHPS": {
+        "n": 91,
+        "mean": 352.4,
+        "p10": 165.5,
+        "p50": 325.5,
+        "p90": 542.9,
+        "max": 914.4
+      },
+      "tankShare": 0.475,
+      "overhealFrac": 0.32,
+      "manaStart": {
+        "n": 91,
+        "mean": 0.874,
+        "p10": 0.662,
+        "p50": 0.959,
+        "p90": 1,
+        "max": 1
+      },
+      "manaEnd": {
+        "n": 91,
+        "mean": 0.459,
+        "p10": 0.101,
+        "p50": 0.446,
+        "p90": 0.768,
+        "max": 1
+      },
+      "manaMin": {
+        "n": 91,
+        "mean": 0.402,
+        "p10": 0.039,
+        "p50": 0.422,
+        "p90": 0.764,
+        "max": 0.919
+      },
+      "manaMax": {
+        "n": 91,
+        "mean": 5775.6,
+        "p10": 4759,
+        "p50": 5725,
+        "p90": 6586,
+        "max": 7066
+      },
+      "manaSpentPerSec": {
+        "n": 91,
+        "mean": 112.6,
+        "p10": 72.4,
+        "p50": 109.3,
+        "p90": 155.4,
+        "max": 232.8
+      },
+      "healingPerMana": {
+        "n": 91,
+        "mean": 3.159,
+        "p10": 1.974,
+        "p50": 3.1,
+        "p90": 4.358,
+        "max": 8.805
+      },
+      "endedBelow10Pct": 7,
+      "noManaReading": 0
+    }
+  }
+}
