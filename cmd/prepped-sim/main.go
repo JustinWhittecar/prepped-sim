@@ -306,8 +306,12 @@ func main() {
 			plan = append(plan, c.ID)
 		}
 		start := time.Now()
-		values = search.ConsumableValues(memo, out.Best, out.Enchants, plan)
-		fmt.Printf("consumable values (best set, full plan %.4f DPS; each a paired race without it, %s):\n", racer.BaselineDPS, time.Since(start).Round(time.Second))
+		// Rows of which upstream uses only the first (two defensive potions; in tank mode every potion) are each
+		// valued against their group empty (spec §5 step 7).
+		exclusive := profile.Exclusive(cons, int32(out.Best["main hand"]), tankProfile != nil)
+		values = search.ConsumableValues(memo, out.Best, out.Enchants, plan, exclusive)
+		fmt.Printf("consumable values (best set, full plan %.4f DPS; each a paired race without it, exclusive groups %v against the group empty, %s):\n",
+			racer.BaselineDPS, exclusive, time.Since(start).Round(time.Second))
 		for i, v := range values {
 			fmt.Printf("  %6d %-28s %-7s %+9.4f ± %.4f\n", v.ID, cons[i].Name, cons[i].Family, v.Value, v.PairedErr)
 		}

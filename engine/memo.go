@@ -128,8 +128,8 @@ func (m *Memo) RaceEnchanted(baseline search.Set, baseEnchants search.Enchants, 
 	})
 }
 
-func (m *Memo) RaceWithout(set search.Set, enchants search.Enchants, drop []int) []search.Result {
-	return ask(m, "without", []any{set, enchants, drop}, func() []search.Result { return m.Racer.RaceWithout(set, enchants, drop) })
+func (m *Memo) RacePlans(set search.Set, enchants search.Enchants, pairs []search.PlanPair) []search.Result {
+	return ask(m, "plans", []any{set, enchants, pairs}, func() []search.Result { return m.Racer.RacePlans(set, enchants, pairs) })
 }
 
 func (m *Memo) DPS(set search.Set, enchants search.Enchants) float64 {

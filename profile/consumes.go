@@ -36,52 +36,116 @@ func Consumes(picks []Consumable, mainHand int32) (*proto.ConsumesSpec, []Consum
 	weapon := core.GetItemByID(mainHand)
 	for _, p := range picks {
 		id := int32(p.ID)
-		c := core.GetConsumableByID(id)
-		if c.Id == 0 {
+		switch slot(p, weapon) {
+		case "":
 			skipped = append(skipped, p)
-			continue
-		}
-		switch p.Family {
 		case "flask":
 			first(&spec.FlaskId, id)
 		case "food":
 			first(&spec.FoodId, id)
+		case "elixir":
+			spec.ElixirIds = append(spec.ElixirIds, id)
 		case "extra":
 			spec.ExtraIds = append(spec.ExtraIds, id)
-		case "buff":
-			if c.Type == proto.ConsumableType_ConsumableTypeElixir {
-				spec.ElixirIds = append(spec.ElixirIds, id)
-			} else {
-				spec.ExtraIds = append(spec.ExtraIds, id)
-			}
-		case "weapon":
-			if weapon == nil || !c.TakesItem(proto.ItemSlot_ItemSlotMainHand, *weapon) {
-				continue
-			}
-			if c.Type == proto.ConsumableType_ConsumableTypeWeaponImbue {
-				first(&spec.MhWeaponImbueId, id)
-			} else {
-				first(&spec.MhImbueId, id)
-			}
-		case "potion":
-			classes := potionClasses()[id]
-			switch {
-			case c.Type == proto.ConsumableType_ConsumableTypeConjured:
-				first(&spec.ConjuredId, id)
-			case slices.Contains(classes, proto.PotionClass_PotionClassOffensive):
-				first(&spec.OffensivePotId, id)
-			case slices.Contains(classes, proto.PotionClass_PotionClassResource):
-				first(&spec.ResourcePotId, id)
-			case slices.Contains(classes, proto.PotionClass_PotionClassDefensive):
-				first(&spec.DefensivePotId, id)
-			default:
-				skipped = append(skipped, p)
-			}
-		default:
-			skipped = append(skipped, p)
+		case "mh weapon imbue":
+			first(&spec.MhWeaponImbueId, id)
+		case "mh imbue":
+			first(&spec.MhImbueId, id)
+		case "conjured":
+			first(&spec.ConjuredId, id)
+		case "offensive potion":
+			first(&spec.OffensivePotId, id)
+		case "resource potion":
+			first(&spec.ResourcePotId, id)
+		case "defensive potion":
+			first(&spec.DefensivePotId, id)
 		}
 	}
 	return spec, skipped
+}
+
+// notTaken: slot's answer for a weapon buff the main hand doesn't take: left out, not skipped.
+const notTaken = "-"
+
+// slot: where Consumes puts p for a set wielding weapon: a ConsumesSpec field's name ("flask", "mh imbue",
+// "defensive potion"...; "elixir" and "extra" are lists), notTaken, or "" for a row upstream doesn't have.
+func slot(p Consumable, weapon *core.Item) string {
+	id := int32(p.ID)
+	c := core.GetConsumableByID(id)
+	if c.Id == 0 {
+		return ""
+	}
+	switch p.Family {
+	case "flask", "food", "extra":
+		return p.Family
+	case "buff":
+		if c.Type == proto.ConsumableType_ConsumableTypeElixir {
+			return "elixir"
+		}
+		return "extra"
+	case "weapon":
+		if weapon == nil || !c.TakesItem(proto.ItemSlot_ItemSlotMainHand, *weapon) {
+			return notTaken
+		}
+		if c.Type == proto.ConsumableType_ConsumableTypeWeaponImbue {
+			return "mh weapon imbue"
+		}
+		return "mh imbue"
+	case "potion":
+		classes := potionClasses()[id]
+		switch {
+		case c.Type == proto.ConsumableType_ConsumableTypeConjured:
+			return "conjured"
+		case slices.Contains(classes, proto.PotionClass_PotionClassOffensive):
+			return "offensive potion"
+		case slices.Contains(classes, proto.PotionClass_PotionClassResource):
+			return "resource potion"
+		case slices.Contains(classes, proto.PotionClass_PotionClassDefensive):
+			return "defensive potion"
+		}
+	}
+	return ""
+}
+
+// Exclusive: the groups of picks (two or more each, IDs in plan order) of which a set wielding mainHand uses only
+// one, the first: rows that fill the same single slot of the ConsumesSpec (two defensive potions, two foods...),
+// and rows upstream keeps only the first of by its group key (elixirs of one kind). With potionsShare, every potion
+// slot is one group (tank mode: the tank APLs drink an offensive potion only when no defensive potion is picked,
+// and every potion shares one cooldown). Spec §5 step 7 values each member of a group against the group empty.
+func Exclusive(picks []Consumable, mainHand int32, potionsShare bool) [][]int {
+	weapon := core.GetItemByID(mainHand)
+	var keys []string
+	byKey := map[string][]int{}
+	for _, p := range picks {
+		key := slot(p, weapon)
+		switch key {
+		case "", notTaken:
+			continue
+		case "elixir", "extra":
+			g := core.GetConsumableByID(int32(p.ID)).GroupKey
+			if g == "" {
+				continue
+			}
+			key = "group " + g
+		case "offensive potion", "resource potion", "defensive potion":
+			if potionsShare {
+				key = "potion"
+			}
+		}
+		if !slices.Contains(byKey[key], p.ID) {
+			if byKey[key] == nil {
+				keys = append(keys, key)
+			}
+			byKey[key] = append(byKey[key], p.ID)
+		}
+	}
+	var out [][]int
+	for _, k := range keys {
+		if len(byKey[k]) > 1 {
+			out = append(out, byKey[k])
+		}
+	}
+	return out
 }
 
 func first(field *int32, id int32) {
