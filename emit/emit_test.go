@@ -231,6 +231,7 @@ func TestNearAlternativesListOnlyTheSlotsThatDiffer(t *testing.T) {
 		{Filters: [][]string{{"darkmoon"}}, Best: search.Set{"head": 102, "main hand": 501}, Near: []search.Near{
 			{Set: search.Set{"head": 103, "main hand": 502, "off hand": 552}, Delta: 0.04},
 			{Set: search.Set{"head": 104, "main hand": 503}, Delta: -2},
+			{Set: search.Set{"head": 105, "main hand": 504}, Delta: 1.4, PairedErr: 0.6},
 		}},
 	}
 	file := lua(t, r)
@@ -243,7 +244,8 @@ eq(n, 3, "slots swapped")
 eq(near[1].swap[3], 226790, "shoulder") eq(near[1].swap[8], 226794, "feet") eq(near[1].swap[9], 226788, "wrist")
 eq(R.cases[2].near, nil, "no near: no key")
 local c = R.cases[3].near
-eq(#c, 2, "case near")
+eq(#c, 3, "case near")
+eq(c[3].diff, 0, "a positive tie is listed at 0: near never beats best") eq(c[3].swap[1], 105, "third head")
 eq(c[1].diff, 0, "rounded, never -0") eq(c[1].swap[1], 103, "head") eq(c[1].swap[16], 502, "main hand")
 eq(c[1].swap[17], 552, "off hand")
 eq(c[2].diff, -2, "second") eq(c[2].swap[16], 503, "second main hand")
