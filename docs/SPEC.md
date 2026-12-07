@@ -63,12 +63,19 @@ Every ranking is made against one shared reference profile. CI never sees a play
 - **Filters:** the reference best set leaves out **PvP and profession-locked items** and keeps reputation and Darkmoon items
   (owner, 2026-12-04). Prepped's own defaults hide nothing, which made the reference a Grand Marshal set. See §5 step 6 for other filter states.
 - **Race:** one reference race per spec (the best racials, since every class is on both factions). Feral cat: **Tauren**
-  (owner, 2026-12-04). The **weapon slot only**
+  (owner, 2026-12-04). The other DPS specs (milestone 2, 2026-12-07) use upstream's own race **provisionally**, until the
+  owner picks: the race its preset sets (balance and elemental Windshaper Skyborne, hunters, warlocks and warriors Orc,
+  retribution and shadow Human, enhancement Dwarf), or the class's first race where no preset sets one (mage and rogue Human).
+  The **weapon slot only**
   is also run once per race that has a weapon-type racial. No Blood Elves; Skyborne races are on both factions.
 - **Professions:** none. Profession-locked items stay in the candidate list, tagged, and Prepped hides them unless
   the player has the profession.
 - **Spec map:** a pinned file mapping each Prepped spec to its upstream spec, talent string and APL. Upstream specs don't map one
-  to one; mage, for example, is a single `dps` spec with arcane, deepFire, ffb and frost APLs.
+  to one; mage, for example, is a single `dps` spec with arcane, deepFire, ffb and frost APLs. A row can name an upstream
+  setup (`settings`: a full `.siml` or a `.build.json`) for the player's spec options (a hunter's pet and ammo, a warlock's
+  demon and armor), reaction and channel-clip timings and distance; the row's own fields win, and gear, consumables, buffs
+  and professions stay the reference's. APLs are read as `.siml`, `.apl.json` or `.build.json`. Every Prepped DPS spec is
+  mapped (2026-12-07) except Priest SMITE: upstream has no Smite build or APL.
 - **Rotation and talents:** upstream's default APL and talents for each spec, pinned with the engine. `prepped-sim` can add
   an **override for a single spec**, but only with evidence (for example logs), recorded the same way ledger entries are.
 - **Enchants:** a default enchant per slot during the gear search, then a separate enchant pass (§5).
@@ -340,6 +347,10 @@ dependency, for healers and the estimated fallback. Credit wowsims/forever (MIT)
    Also: test whether the exhaustive check (§5 step 3) ever beats quick mode by more than the noise on cat. That decides whether
    quick mode is safe for milestone 2. The MythicSim cross-check is not in milestone 1 (§8).
 2. All DPS specs. They ship in **quick mode first** if the milestone 1 test shows the exhaustive check never beats quick mode by more than the noise on cat. The exhaustive run is added after. The MythicSim cross-check goes into CI here.
+   **Outcome (owner, 2026-12-07):** quick mode isn't safe (the exhaustive check moved cat's set by +3.06 DPS), so every DPS
+   spec ships from a full exhaustive run. Each spec was quick-checked locally first (K 3, no exhaustive, rows capped) to show
+   it races and emits sane rankings; a spec upstream can't model well (no APL, absurd DPS, most candidates estimated)
+   is flagged, not shipped.
 3. AoE encounter.
 4. Tanks (needs the upstream bulk TMI PR and the boss model checked against logs).
 5. Healers (after the healing-demand model is built from raid logs).
