@@ -35,9 +35,30 @@ type Racer struct {
 	Seed        int64
 	Iterations  int
 	Sims        atomic.Int64 // sims run, for the cost report
+	// Memo: each set's sim output, read before simming and written after (memo.go); nil: one of the racer's own,
+	// so a set is simmed once per process. A staged run shares one across its stages through memo files.
+	Memo *Memo
 
-	mu    sync.Mutex
-	cache map[string]SimOutput
+	once sync.Once
+}
+
+// memo: r.Memo, made on first use when none was given.
+func (r *Racer) memo() *Memo {
+	r.once.Do(func() {
+		if r.Memo == nil {
+			r.Memo = NewMemo()
+		}
+	})
+	return r.Memo
+}
+
+// dummies: the target dummies the profile heals: the tank profile one; the group profile its members less the
+// healer.
+func (r *Racer) dummies() int32 {
+	if r.Demand.Profile == "group" {
+		return int32(max(1, r.Demand.Targets-1))
+	}
+	return 1
 }
 
 // Request: the sim request for set wearing enchants against the demand: the reference raid's buffs (spec §4), the
@@ -54,10 +75,7 @@ func (r *Racer) Request(set search.Set, enchants search.Enchants) (*proto.RaidSi
 	} else {
 		p.Consumables = googleProto.Clone(r.Player.Consumables).(*proto.ConsumesSpec)
 	}
-	dummies := 1
-	if r.Demand.Profile == "group" {
-		dummies = max(1, r.Demand.Targets-1)
-	}
+	dummies := int(r.dummies())
 	req.Raid.TargetDummies = int32(dummies)
 	for len(req.Raid.Parties)*5 < 1+dummies {
 		req.Raid.Parties = append(req.Raid.Parties, &proto.Party{})
@@ -71,15 +89,14 @@ func (r *Racer) Request(set search.Set, enchants search.Enchants) (*proto.RaidSi
 	return req, nil
 }
 
-// Run: set's sim output, once per set and enchants (later calls read it back).
+// Run: set's sim output, once per set and enchants: later calls, and later stages through the memo, read it back.
 func (r *Racer) Run(set search.Set, enchants search.Enchants) SimOutput {
-	key := setKey(set, enchants)
-	r.mu.Lock()
-	if out, ok := r.cache[key]; ok {
-		r.mu.Unlock()
+	memo := r.memo()
+	key := r.key(set, enchants)
+	if out, ok := memo.get(key); ok {
+		memo.Hits.Add(1)
 		return out
 	}
-	r.mu.Unlock()
 	req, err := r.Request(set, enchants)
 	if err != nil {
 		panic(err)
@@ -114,12 +131,7 @@ func (r *Racer) Run(set search.Set, enchants search.Enchants) SimOutput {
 	if len(out.PerIteration) != r.Iterations {
 		panic(fmt.Sprintf("healer sim gave %d iteration values, want %d", len(out.PerIteration), r.Iterations))
 	}
-	r.mu.Lock()
-	if r.cache == nil {
-		r.cache = map[string]SimOutput{}
-	}
-	r.cache[key] = out
-	r.mu.Unlock()
+	memo.put(key, out)
 	return out
 }
 
