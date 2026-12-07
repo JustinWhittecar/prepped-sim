@@ -108,9 +108,10 @@ func TestSubsetsPerSetAreCappedLeastEstimatedLossFirst(t *testing.T) {
 	}
 }
 
-func TestAWinningAlternativeIsAMissEvenWithoutRows(t *testing.T) {
-	// Set 7: head 102 and feet 302 each lose 1 in place; together +3: +1, outside 3 x 0.1. The search missed it.
-	// Even a case without rows keeps its best set: the win is reported as a miss, never near.
+func TestAWinningAlternativeBecomesTheBestOfACaseWithoutRows(t *testing.T) {
+	// Set 7: head 102 and feet 302 each lose 1 in place; together +3: +1, outside 3 x 0.1. Without rows (an
+	// allowing or hiding case) the search missed it, so it becomes the best set and near is raced around it: the
+	// old pair 101 + 301 is now -1, but that is no set completion and nothing else is near.
 	cands := []search.Candidate{
 		{ID: 101, Slot: "head", WeightRank: 1}, {ID: 102, Slot: "head", WeightRank: 2, SetID: 7},
 		{ID: 301, Slot: "feet", WeightRank: 1}, {ID: 302, Slot: "feet", WeightRank: 2, SetID: 7},
@@ -120,11 +121,11 @@ func TestAWinningAlternativeIsAMissEvenWithoutRows(t *testing.T) {
 
 	out := search.Run(racer, cands, search.Options{K: 1, Near: true})
 
-	if out.Best["head"] != 101 || out.Best["feet"] != 301 {
-		t.Fatalf("best = %v, want 101 + 301 kept", out.Best)
+	if out.Best["head"] != 102 || out.Best["feet"] != 302 || out.BestDPS != 81 {
+		t.Fatalf("best = %v at %v, want the set 102 + 302 at 81", out.Best, out.BestDPS)
 	}
-	if out.Near != nil || len(out.Misses) != 1 || out.Misses[0].Delta != 1 || out.Misses[0].Set["head"] != 102 {
-		t.Fatalf("near %+v, misses %+v: want no near and 102 + 302 at +1 as a miss", out.Near, out.Misses)
+	if out.Near != nil || out.Misses != nil {
+		t.Fatalf("near %+v, misses %+v: want none", out.Near, out.Misses)
 	}
 }
 
@@ -289,10 +290,10 @@ func TestSwapListsThePositionsThatDiffer(t *testing.T) {
 	}
 }
 
-func TestAHidingCaseReportsAWinningAlternative(t *testing.T) {
+func TestAHidingCaseAdoptsAWinningAlternative(t *testing.T) {
 	// Best: head 101 (reputation) + feet 301. Hiding reputation reopens head: 102 (50) beats 103 (49). Set 7, head
-	// 103 + feet 302, is 49 + 29 + 4 = 82 against 80: a win its reopen missed (feet stays fixed). The case keeps its
-	// best set and reports the miss.
+	// 103 + feet 302, is 49 + 29 + 4 = 82 against 80: a win its reopen missed (feet stays fixed), so it becomes the
+	// case's best set.
 	cands := []search.Candidate{
 		{ID: 101, Slot: "head", WeightRank: 1, Filters: []string{"reputation"}},
 		{ID: 102, Slot: "head", WeightRank: 2}, {ID: 103, Slot: "head", WeightRank: 3, SetID: 7},
@@ -304,10 +305,10 @@ func TestAHidingCaseReportsAWinningAlternative(t *testing.T) {
 
 	cases := search.Cases(racer, cands, search.Run(racer, cands, opts).Best, opts)
 
-	if len(cases) != 1 || cases[0].Best["head"] != 102 || cases[0].Best["feet"] != 301 {
-		t.Fatalf("cases = %+v, want one wearing 102 + 301", cases)
+	if len(cases) != 1 || cases[0].Best["head"] != 103 || cases[0].Best["feet"] != 302 {
+		t.Fatalf("cases = %+v, want one wearing 103 + 302", cases)
 	}
-	if m := cases[0].Misses; cases[0].Near != nil || len(m) != 1 || m[0].Delta != 2 || m[0].Set["head"] != 103 || m[0].Set["feet"] != 302 {
-		t.Fatalf("near %+v, misses %+v: want 103 + 302 at +2 as a miss", cases[0].Near, m)
+	if cases[0].Near != nil || cases[0].Misses != nil {
+		t.Fatalf("near %+v, misses %+v: want none", cases[0].Near, cases[0].Misses)
 	}
 }

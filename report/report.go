@@ -67,8 +67,8 @@ type Run struct {
 	EnchantNames map[int]string
 	// Near: each filter case's near alternatives to its best set (search step 5b), by case in emit's order.
 	Near []Near `json:",omitempty"`
-	// Misses: alternatives that beat a case's best set outside the tie group (search step 5b): the search missed them
-	// and never adopted: a warning in the report, never shown to players.
+	// Misses: alternatives that beat a case's best set outside the tie group (search step 5b) and were not adopted
+	// (the reference keeps its best set): a warning in the report, never shown to players.
 	Misses []Near `json:",omitempty"`
 }
 
@@ -175,7 +175,7 @@ func section(md *strings.Builder, old []Run, n Run) (changelog []string) {
 func nearSection(md *strings.Builder, n Run) {
 	if len(n.Misses) > 0 {
 		md.WriteString("\n**Warning: the search missed a better set.** These alternatives beat the case's best set outside the " +
-			"tie group; each case keeps its best set:\n\n")
+			"tie group; the reference keeps its best set (its rows are raced against it):\n\n")
 		for _, a := range n.Misses {
 			n.nearLine(md, a)
 		}
