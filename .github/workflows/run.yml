@@ -259,9 +259,11 @@ jobs:
                   run="$RUNNER_TEMP/run"
                   mkdir -p "$run/parts" "$run/stages" "$run/memo"
                   shopt -s nullglob
-                  mv "$RUNNER_TEMP"/handoff-in/shard-*.json "$run/parts/"
-                  mv "$RUNNER_TEMP"/handoff-in/*.memo "$run/memo/"
-                  mv "$RUNNER_TEMP"/handoff-in/*.txt "$RUNNER_TEMP"/handoff-in/*.timing "$run/stages/"
+                  # Each kind may be missing (shards-1 has no shard files yet): move what there is.
+                  move() { local to="$1"; shift; if [ $# -gt 0 ]; then mv "$@" "$to"; fi; }
+                  move "$run/parts/" "$RUNNER_TEMP"/handoff-in/shard-*.json
+                  move "$run/memo/" "$RUNNER_TEMP"/handoff-in/*.memo
+                  move "$run/stages/" "$RUNNER_TEMP"/handoff-in/*.txt "$RUNNER_TEMP"/handoff-in/*.timing
                   ls -l "$run/parts" "$run/stages"
             - name: Race shard ${{ matrix.shard }}
               uses: ./prepped-sim/.github/actions/prepped-sim
