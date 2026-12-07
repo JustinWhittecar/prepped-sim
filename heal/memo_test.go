@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/JustinWhittecar/prepped-sim/heal"
+	"github.com/JustinWhittecar/prepped-sim/search"
 )
 
 // A later stage of a staged run replays a set's sim from an earlier stage's memo file instead of simming it again,
@@ -59,5 +60,14 @@ func TestMemoReplaysAnEarlierStagesSims(t *testing.T) {
 	group.Run(set, nil)
 	if group.Sims.Load() != 1 {
 		t.Errorf("the group profile: %d sims, want 1 (its fight has more dummies)", group.Sims.Load())
+	}
+}
+
+// A set raced twice at once (the baseline among its own challengers, or one set in two goroutines) is simmed once.
+func TestASetRacedTwiceAtOnceIsSimmedOnce(t *testing.T) {
+	r, set := priestRacer(t, "Priest HOLY", "tank", heal.CapThenHeadroom)
+	r.Race(set, []search.Set{set, set, set})
+	if r.Sims.Load() != 1 {
+		t.Errorf("%d sims, want 1", r.Sims.Load())
 	}
 }

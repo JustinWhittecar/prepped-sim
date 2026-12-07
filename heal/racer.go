@@ -91,12 +91,11 @@ func (r *Racer) Request(set search.Set, enchants search.Enchants) (*proto.RaidSi
 
 // Run: set's sim output, once per set and enchants: later calls, and later stages through the memo, read it back.
 func (r *Racer) Run(set search.Set, enchants search.Enchants) SimOutput {
-	memo := r.memo()
-	key := r.key(set, enchants)
-	if out, ok := memo.get(key); ok {
-		memo.Hits.Add(1)
-		return out
-	}
+	return r.memo().do(r.key(set, enchants), func() SimOutput { return r.sim(set, enchants) })
+}
+
+// sim: set's sim output, simmed.
+func (r *Racer) sim(set search.Set, enchants search.Enchants) SimOutput {
 	req, err := r.Request(set, enchants)
 	if err != nil {
 		panic(err)
@@ -131,7 +130,6 @@ func (r *Racer) Run(set search.Set, enchants search.Enchants) SimOutput {
 	if len(out.PerIteration) != r.Iterations {
 		panic(fmt.Sprintf("healer sim gave %d iteration values, want %d", len(out.PerIteration), r.Iterations))
 	}
-	memo.put(key, out)
 	return out
 }
 

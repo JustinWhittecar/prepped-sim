@@ -1,0 +1,138 @@
+//go:build with_db
+
+package main
+
+import (
+	"bytes"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/JustinWhittecar/prepped-sim/emit"
+	"github.com/JustinWhittecar/prepped-sim/heal"
+	"github.com/JustinWhittecar/prepped-sim/search"
+)
+
+// upstreamDir: the checkout at the pinned tag (CI's ../src/forever; PREPPED_UPSTREAM overrides it).
+func upstreamDir() string {
+	if u := os.Getenv("PREPPED_UPSTREAM"); u != "" {
+		return u
+	}
+	return filepath.Join("..", "..", "..", "src", "forever")
+}
+
+// holyCands: a few Holy Priest candidates from Prepped's export: three rings (one behind the reputation filter) and
+// three trinkets, so the pairs have a row each beyond the two the best set wears.
+func holyCands() []search.Candidate {
+	return []search.Candidate{
+		{ID: 14140, Name: "Mooncloth Circlet", Slot: "head", WeightRank: 1},
+		{ID: 18510, Name: "Hide of the Wild", Slot: "back", WeightRank: 1},
+		{ID: 812, Name: "Glowing Brightwood Staff", Slot: "main hand", WeightRank: 1, TwoHand: true},
+		{ID: 16058, Name: "Fordring's Seal", Slot: "finger", WeightRank: 1},
+		{ID: 275983, Name: "Warden's Signet of Resolve", Slot: "finger", WeightRank: 2, Filters: []string{"reputation"}},
+		{ID: 275979, Name: "Watcher's Signet of Resolve", Slot: "finger", WeightRank: 3, Filters: []string{"reputation"}},
+		{ID: 272439, Name: "Serenity Field", Slot: "trinket", WeightRank: 1},
+		{ID: 18469, Name: "Royal Seal of Eldre'Thalas", Slot: "trinket", WeightRank: 2},
+		{ID: 272438, Name: "Weakness Analyzer", Slot: "trinket", WeightRank: 3},
+	}
+}
+
+func holyInputs(t *testing.T, memo *heal.Memo) healerInputs {
+	t.Helper()
+	spec, err := heal.SpecFor("Priest HOLY")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return healerInputs{Spec: spec, Cands: holyCands(), Upstream: upstreamDir(), UpstreamTag: "v1.0.30",
+		Date: time.Date(2026, 12, 7, 0, 0, 0, 0, time.UTC), Seed: 7, Iterations: 60, K: 2, Rows: 15, Pct: 50, Memo: memo}
+}
+
+// Issues #4 and #5: a healer spec's run ranks against both demand profiles into one spec file (role, profile,
+// metric "hps", demand, class), rings and trinkets with rows like every other slot; a later stage replays every
+// sim from the earlier stage's memo and writes the same bytes.
+func TestAHealerRunRanksBothProfilesIntoOneFile(t *testing.T) {
+	first := heal.NewMemo()
+	res, err := healerRuns(holyInputs(t, first))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Sims == 0 {
+		t.Fatal("no sims")
+	}
+	if len(res.Runs) != 2 || res.Runs[0].Encounter != "tank" || res.Runs[1].Encounter != "group" {
+		t.Fatalf("runs: %d, want tank then group", len(res.Runs))
+	}
+	for _, r := range res.Runs {
+		if r.Spec != "HOLY" || r.Tier != "preraid" || r.Role != "healer" || r.Profile != r.Encounter || r.Class != "PRIEST" ||
+			r.EncounterName != r.Profile+" healer" || !strings.Contains(r.Demand, "UBRS boss kills") || !strings.Contains(r.Demand, " HPS") {
+			t.Errorf("%s: provenance %+v", r.Encounter, r.Provenance)
+		}
+		for _, slot := range []string{"finger", "trinket", "head", "back", "main hand"} {
+			if len(r.Outcome.Rows[slot]) == 0 {
+				t.Errorf("%s: no %s rows", r.Encounter, slot)
+			}
+		}
+		if n := len(r.Outcome.Rows["finger"]); n != 3 {
+			t.Errorf("%s: %d ring rows, want 3", r.Encounter, n)
+		}
+		if n := len(r.Outcome.Rows["trinket"]); n != 3 {
+			t.Errorf("%s: %d trinket rows, want 3", r.Encounter, n)
+		}
+		if r.Outcome.BestDPS <= 0 {
+			t.Errorf("%s: best set %v HPS", r.Encounter, r.Outcome.BestDPS)
+		}
+	}
+	file, err := emit.Lua(res.Runs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{`metric = "hps"`, `class = "PRIEST"`, "group = {", "tank = {", "[11] = {", "[13] = {"} {
+		if !bytes.Contains(file, []byte(want)) {
+			t.Errorf("the file has no %q:\n%s", want, file)
+		}
+	}
+
+	path := filepath.Join(t.TempDir(), "prepare.memo")
+	if err := first.Save(path); err != nil {
+		t.Fatal(err)
+	}
+	next := heal.NewMemo()
+	if err := next.Load(path); err != nil {
+		t.Fatal(err)
+	}
+	again, err := healerRuns(holyInputs(t, next))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again.Sims != 0 {
+		t.Errorf("the next stage simmed %d sets, want 0 (all replayed)", again.Sims)
+	}
+	file2, err := emit.Lua(again.Runs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(file, file2) {
+		t.Errorf("a replayed run wrote other bytes")
+	}
+}
+
+// Quick mode only (spec §6): the healer racer has no early culling, so the exhaustive check is refused, as are
+// shard jobs (a healer run never plans any), and a healer spec upstream can't sim.
+func TestAHealerRunRefusesWhatItCannotDo(t *testing.T) {
+	in := holyInputs(t, nil)
+	in.Exhaustive = true
+	if _, err := healerRuns(in); err == nil || !strings.Contains(err.Error(), "quick mode") {
+		t.Errorf("exhaustive: %v", err)
+	}
+	pal, err := heal.SpecFor("Paladin HOLY")
+	if err != nil {
+		t.Fatal(err)
+	}
+	in = holyInputs(t, nil)
+	in.Spec = pal
+	if _, err := healerRuns(in); err == nil || !strings.Contains(err.Error(), "can't sim") {
+		t.Errorf("Paladin HOLY: %v", err)
+	}
+}

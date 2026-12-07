@@ -23,13 +23,51 @@ import (
 // A memo file is JSON: { key: SimOutput }. engine.Memo's files hold DPS races and are another format; a run reads
 // only the memo files its own stages wrote.
 type Memo struct {
-	mu      sync.Mutex
-	answers map[string]SimOutput
-	Hits    atomic.Int64 // sims answered from the memo
+	mu       sync.Mutex
+	answers  map[string]SimOutput
+	inflight map[string]chan struct{} // sims running now, closed when their answer is in
+	Hits     atomic.Int64             // sims answered from the memo
 }
 
 // NewMemo: an empty memo.
-func NewMemo() *Memo { return &Memo{answers: map[string]SimOutput{}} }
+func NewMemo() *Memo {
+	return &Memo{answers: map[string]SimOutput{}, inflight: map[string]chan struct{}{}}
+}
+
+// do: key's answer, from the memo, or from sim (then remembered). A key already being simmed waits for that sim
+// instead of running its own, so a set raced twice at once is simmed once.
+func (m *Memo) do(key string, sim func() SimOutput) SimOutput {
+	for {
+		m.mu.Lock()
+		if out, ok := m.answers[key]; ok {
+			m.mu.Unlock()
+			m.Hits.Add(1)
+			return out
+		}
+		ch, running := m.inflight[key]
+		if !running {
+			ch = make(chan struct{})
+			m.inflight[key] = ch
+			m.mu.Unlock()
+			break
+		}
+		m.mu.Unlock()
+		<-ch
+	}
+	var out SimOutput
+	defer func() { // a sim that panics releases its waiters, which then sim it themselves
+		m.mu.Lock()
+		ch := m.inflight[key]
+		delete(m.inflight, key)
+		m.mu.Unlock()
+		close(ch)
+	}()
+	out = sim()
+	m.mu.Lock()
+	m.answers[key] = out
+	m.mu.Unlock()
+	return out
+}
 
 // Load adds the answers in the memo files at paths (written by Save).
 func (m *Memo) Load(paths ...string) error {
@@ -67,19 +105,6 @@ func (m *Memo) Len() int {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return len(m.answers)
-}
-
-func (m *Memo) get(key string) (SimOutput, bool) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	out, ok := m.answers[key]
-	return out, ok
-}
-
-func (m *Memo) put(key string, out SimOutput) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	m.answers[key] = out
 }
 
 // key: the memo key of set wearing enchants: a hash of every input of its sim. The player (talents, rotation,

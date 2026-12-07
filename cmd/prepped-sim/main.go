@@ -37,6 +37,7 @@ import (
 	"github.com/JustinWhittecar/prepped-sim/crosscheck"
 	"github.com/JustinWhittecar/prepped-sim/emit"
 	"github.com/JustinWhittecar/prepped-sim/engine"
+	"github.com/JustinWhittecar/prepped-sim/heal"
 	"github.com/JustinWhittecar/prepped-sim/ledger"
 	"github.com/JustinWhittecar/prepped-sim/profile"
 	"github.com/JustinWhittecar/prepped-sim/report"
@@ -67,6 +68,8 @@ func main() {
 	memoIn := flag.String("memo-in", "", "sharded: a directory of memo files (*.memo) earlier stages wrote: their races are replayed, not raced")
 	memoOut := flag.String("memo-out", "", "sharded: write every race's answer here, for the next stage")
 	slotsCap := flag.Int("exhaustive-slots", 0, "TEST ONLY: give only the first n slots a runner-up in step 3 (2^n - 1 combinations); 0: all")
+	iterations := flag.Int("iterations", 500, "healer specs (heal/specmap.json): fights per set")
+	demandPct := flag.Float64("demand-pct", 50, "healer specs: the demand's percentile of the kills (10, 50 or 90)")
 	flag.Parse()
 
 	begin := time.Now()
@@ -74,7 +77,7 @@ func main() {
 	// The last line, which the Run workflow reads for throughput: every bulk and lane run (gear search, enchant
 	// pass, cases, consumable values) and the wall time.
 	defer func() {
-		sims := int64(0)
+		sims := healerSims.Load()
 		if racer != nil {
 			sims = racer.Sims.Load()
 		}
@@ -104,6 +107,14 @@ func main() {
 	}
 	fmt.Printf("upstream: %s db.json + leftover_db.json (%d items); %d of %d candidates estimated (not in them)\n", dbPath, len(up), len(estimated), len(all))
 
+	// A healer spec (heal/specmap.json) runs on the healer racer against both demand profiles (healer.go).
+	if hs, err := heal.SpecFor(*spec); err == nil {
+		runHealer(healerFlags{Spec: hs, Upstream: *upstream, OutDir: *outDir, Previous: *previous, PlanIn: *planIn,
+			PlanOut: *planOut, MemoIn: *memoIn, MemoOut: *memoOut, EnchPath: *enchPath, Exhaustive: *exhaustive,
+			Seed: *seed, Iterations: *iterations, K: *k, Rows: *rows, Pct: *demandPct, Cands: cands, All: all,
+			Estimated: estimated, EstimatedRanks: estimatedRanks, ConsPath: *consPath, CandBytes: candBytes})
+		return
+	}
 	player, err := profile.SpecPlayer(*spec, *upstream)
 	must(err)
 	var cons []profile.Consumable
