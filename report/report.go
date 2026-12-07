@@ -65,6 +65,19 @@ type Run struct {
 	Enchants     map[string][]Row
 	NotSimmed    map[string][]int
 	EnchantNames map[int]string
+	// Near: each filter case's near alternatives to its best set (search step 5b), by case in emit's order.
+	Near []Near `json:",omitempty"`
+}
+
+// Near is one near alternative to a filter case's best set (search.Near): for the report only.
+type Near struct {
+	Case      string         // the case: "reference", or its first filter combination ("reputation+darkmoon")
+	Swap      map[string]int // set position -> the item it wears instead of the case's best (0: emptied)
+	Delta     float64        // its DPS against the case's best set
+	PairedErr float64
+	SetID     int    `json:",omitempty"` // the item set it completes (0: one of step 3's combinations)
+	SetName   string `json:",omitempty"`
+	Pieces    int    `json:",omitempty"` // how many of the set's pieces it wears
 }
 
 // Shown: the rows a player sees per slot, the top by weights (spec §10). Estimated items ranked below it are only
@@ -149,8 +162,37 @@ func section(md *strings.Builder, old []Run, n Run) (changelog []string) {
 		fmt.Fprintf(md, "\nEstimated (missing upstream): %s\n", list)
 	}
 	enchantSection(md, o, ok, n)
+	nearSection(md, n)
 	md.WriteString("\n")
 	return changelog
+}
+
+// nearSection: a line per near alternative: the case, what it swaps in, its DPS against the case's best set, and
+// the item set it completes.
+func nearSection(md *strings.Builder, n Run) {
+	if len(n.Near) == 0 {
+		return
+	}
+	md.WriteString("\n### Near alternatives (within 2 DPS)\n\n")
+	for _, a := range n.Near {
+		var items []string
+		for _, pos := range slices.Sorted(maps.Keys(a.Swap)) {
+			what := "empty"
+			if id := a.Swap[pos]; id != 0 {
+				what = n.name(id)
+			}
+			items = append(items, fmt.Sprintf("%s (%s)", what, pos))
+		}
+		fmt.Fprintf(md, "- %s: %s: %+.1f DPS ± %.1f", a.Case, strings.Join(items, ", "), a.Delta, a.PairedErr)
+		if a.SetID != 0 {
+			name := a.SetName
+			if name == "" {
+				name = fmt.Sprintf("set %d", a.SetID)
+			}
+			fmt.Fprintf(md, "; completes %s (%d pieces)", name, a.Pieces)
+		}
+		md.WriteString("\n")
+	}
 }
 
 // enchantSection: n's enchant values against o's (when ok), and the enchants not simmed. For the report only: the
