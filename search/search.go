@@ -3,6 +3,7 @@ package search
 
 import (
 	"fmt"
+	"maps"
 	"math"
 	"slices"
 	"sort"
@@ -57,8 +58,8 @@ type Outcome struct {
 
 	// Near: step 5b's near alternatives to Best (with Options.Near), best first; nil for none.
 	Near []Near
-	// Misses: step 5b's alternatives that beat Best outside the tie group: the search missed them. Reported, never
-	// adopted. Best first.
+	// Misses: step 5b's alternatives that beat Best outside the tie group, kept apart when Best has rows (the
+	// reference); a case without rows adopts them instead. Best first.
 	Misses []Near
 
 	// Pending: step 3 waits for shard jobs (Options.Checks has no partials for its check, now in its Pending).
@@ -147,6 +148,8 @@ func Run(r Racer, cands []Candidate, opts Options) Outcome {
 	}
 	// racing: step 4's enchants on a best set, and the race against it the rows use (enchanted when enchants are
 	// given).
+	var lastBest Set
+	var lastEnchants Enchants
 	racing := func(best Set) (Enchants, func(Set, []Set) []Result) {
 		if len(opts.Enchants) == 0 {
 			return nil, r.Race
@@ -155,7 +158,10 @@ func Run(r Racer, cands []Candidate, opts Options) Outcome {
 		if !ok {
 			panic("search: enchants given to a Racer that can't race them")
 		}
-		enchants := EnchantPass(er, best, opts.Enchants, opts.Exclude)
+		if lastBest == nil || !maps.Equal(lastBest, best) { // the pass once per best set
+			lastBest, lastEnchants = best, EnchantPass(er, best, opts.Enchants, opts.Exclude)
+		}
+		enchants := lastEnchants
 		bySlot := allowedBySlot(opts.Enchants, opts.Exclude)
 		return enchants, func(base Set, challengers []Set) []Result {
 			worn := make([]Enchants, len(challengers))
@@ -165,12 +171,15 @@ func Run(r Racer, cands []Candidate, opts Options) Outcome {
 			return er.RaceEnchanted(base, enchants, challengers, worn)
 		}
 	}
-	enchants, race := racing(best)
-	out := Outcome{Best: best, Enchants: enchants, BestDPS: r.DPS(best, enchants), Check: check}
+	var nears, misses []Near
 	if opts.Near {
-		// A winning alternative is a miss of the search: reported, never adopted.
-		out.Near, out.Misses = near(race, cands, best, finals)
+		// A case without rows adopts a missed alternative; the reference keeps its best set (its rows are raced
+		// against it) and reports the miss.
+		best, nears, misses = nearOrAdopt(func(b Set) func(Set, []Set) []Result { _, race := racing(b); return race },
+			cands, best, finals, opts.Rows == 0)
 	}
+	enchants, race := racing(best)
+	out := Outcome{Best: best, Enchants: enchants, BestDPS: r.DPS(best, enchants), Check: check, Near: nears, Misses: misses}
 	if opts.Rows > 0 {
 		out.Rows = rows(race, best, ranked(cands), opts.Rows)
 	}

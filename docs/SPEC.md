@@ -140,18 +140,19 @@ For each spec, tier and encounter:
    Kept: alternatives that swap in **two or more items** (one item is a row) and lose by **NearDPS = 2.0** DPS or less,
    once each, best first, **at most 8** per case. Prepped treats one like a tie: a worn near alternative wins (§10).
    **A win is a miss, not a near tie:** an alternative that beats the best set outside the tie group (3 paired SE and
-   0.05 DPS) means the search missed it. In every case it is reported, never adopted: the case keeps its best set, and
-   the miss is a warning in `report.md` and in `run.json` (`Misses`); it never goes to Prepped. A positive alternative
-   inside the tie group stays near, listed at diff 0.
-   Cost: one in-place race of the set pieces and one race of the alternatives per case; a
+   0.05 DPS) means the search missed it. A case without rows (allowing and hiding cases) adopts it as its best set and
+   races step 5b again around it (at most 5 times). The reference keeps its best set, since its rows are raced against
+   it, and the miss is a warning in `report.md`; it never goes to Prepped. A positive alternative inside the tie group
+   stays near, listed at diff 0.
+   Cost: one in-place race of the set pieces and one race of the alternatives per case (and again per adoption); a
    sharded run makes the reference's in `combine-1` and the other cases' in `combine-2`, as part of those cases (no new
    stage or shard).
    Seen first on cat (2026-12-06; K 5 quick run, local): the best set wears the Feralheart Cap only. Step 5b races
    2,172 Feralheart subsets down to 64; the one kept is Cap + Fists + Walkers + Bands at −1.0 ± 0.6
    (`near = { { diff = -1, swap = { [8] = 226794, [9] = 226788, [10] = 226793 } }, }`). Cap + Epaulets + Walkers + Bands
    is raced too but loses 3.8 ± 0.6 in that race (4.3 to 4.7 raced alone against the best set, enchanted or not), so it
-   is not near; a hand race had put it at −1.8 ± 0.3 (setup not recorded). The reputation hiding case's reopen
-   misses a Feralheart 4-piece (Cap + Epaulets + Walkers + Bands, +4.0 ± 0.6 over its set): a miss in the report.
+   is not near; a hand race had put it at −1.8 ± 0.3 (setup not recorded). The reputation hiding case adopts a missed
+   Feralheart 4-piece (+4.0 ± 0.6 over its reopened set).
 6. **Filter cases:** group the filter combinations by **which best-set items they remove**. Expect 2–5 distinct cases per spec,
    not 16. For each case, open up the slots that lost an item and the slots tied to them (other set pieces, or slots that carried
    hit-cap gear), keep everything else fixed, and race them. That takes minutes per case. A row that fits no case is tagged "estimated".

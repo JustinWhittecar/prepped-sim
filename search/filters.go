@@ -15,7 +15,7 @@ type Case struct {
 	// reference's exclusions, as Prepped's ticked filters (each sorted).
 	Combinations [][]string
 	Near         []Near // step 5b's near alternatives to Best (with Options.Near), raced unenchanted, best first
-	Misses       []Near // step 5b's alternatives that beat Best outside the tie group: reported, never adopted
+	Misses       []Near // winning alternatives left after MaxAdopt adoptions (normally none)
 }
 
 // Cases (step 6): group every combination of the filters the reference keeps by which of best's items it hides,
@@ -62,7 +62,8 @@ func Cases(r Racer, cands []Candidate, best Set, opts Options) []Case {
 		c := Case{Filters: filters, Removed: removed, Best: reopen(r, pool, best, removed, setOf, opts.K),
 			Combinations: served(hides, names, removed, opts.Exclude)}
 		if opts.Near {
-			c.Near, c.Misses = near(r.Race, pool, c.Best, nil)
+			// A hiding case has no rows: a missed alternative becomes its best set.
+			c.Best, c.Near, c.Misses = nearOrAdopt(func(Set) func(Set, []Set) []Result { return r.Race }, pool, c.Best, nil, true)
 		}
 		out = append(out, c)
 	}

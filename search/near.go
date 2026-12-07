@@ -81,6 +81,22 @@ func near(race func(Set, []Set) []Result, cands []Candidate, best Set, others []
 	return nears[:min(len(nears), MaxNear)], misses
 }
 
+// MaxAdopt: how many times a case without rows takes a missed alternative as its best set before it stops and
+// keeps the rest as misses.
+const MaxAdopt = 5
+
+// nearOrAdopt (step 5b): best's near alternatives; with adopt (a case without rows), a winning alternative becomes
+// the best set (re-raced with racing(best)) and near is raced again around it, at most MaxAdopt times.
+func nearOrAdopt(racing func(Set) func(Set, []Set) []Result, cands []Candidate, best Set, others []Set, adopt bool) (Set, []Near, []Near) {
+	for i := 0; ; i++ {
+		nears, misses := near(racing(best), cands, best, others)
+		if !adopt || len(misses) == 0 || i == MaxAdopt {
+			return best, nears, misses
+		}
+		best = misses[0].Set
+	}
+}
+
 type completion struct {
 	set           Set
 	setID, pieces int
