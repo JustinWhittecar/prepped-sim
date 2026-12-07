@@ -22,6 +22,7 @@ type Case struct {
 // Cases (step 6): group every combination of the filters the reference keeps by which of best's items it hides,
 // and for each group that hides any (in order of the items hidden), reopen the slots that lost an item, keep the rest of best, and race them.
 // A case races without anything any of its filters hides, so its set suits every combination in the group.
+// Each case is one task (opts.Tasks): one left to a shard job is missing from the result, and the run waits for it.
 func Cases(r Racer, cands []Candidate, best Set, opts Options) []Case {
 	setOf := map[int]int{}
 	for _, c := range cands {

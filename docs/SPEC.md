@@ -98,18 +98,27 @@ For each spec, tier and encounter:
    - The chunks' rows, best first, are cut to the **top 40** and raced together once more, against step 2's set. That race
      decides the check: its best row is the check's result, and it replaces the set only if it wins outside the tie group.
    - Upstream's racing is adaptive, so a lane's result depends on the field it runs in. That is why the chunk, not the shard,
-     is the unit: a shard job races whole chunks (chunk j of the run's plan goes to shard j mod n), so **any shard count,
-     1 included, makes the same race calls at the same seed and gives identical outputs**. The chunk size is part of the
+     is the unit: a shard job races whole chunks (the plan's chunks and tasks are dealt to the shards by cost, costliest
+     first, each to the least loaded; `search/tasks.go`), so **any shard count, 1 included, makes the same race calls at
+     the same seed and gives identical outputs**. The chunk size is part of the
      result (owner, 2026-12-06): 1024, top 5 per chunk and the best 40 re-raced are part of the check's definition, and
      runs are only compared at the same three. The workflow's default is 8 shards, leaving job slots for Prepped's CI.
      Tested in `search/shard_test.go` with a fake racer whose results depend on the batch.
    - The workflow: `prepare` exports and builds once, runs the search until step 3 needs combinations raced and writes them
      as a plan; `shards-1` race it; `combine-1` reruns the search from the start, replaying every race an earlier stage
      made from its memo file instead of racing it again (`engine.Memo`; the engine is deterministic at the seed, and the
-     memo's key holds the seed, precision and consumable plan), reads the shards' results and stops at the allowing cases'
-     checks (§5 step 6, each seeded from the reference's best set); `shards-2` race those; and `combine-2` finishes,
-     enchant values (step 4) included. A run with nothing to race (quick mode) finishes in `prepare`. A chunk missing
-     from a shard's results fails the run.
+     memo's key holds the seed, precision and consumable plan), reads the shards' results, finishes the reference's steps
+     3 and 4 and stops at the allowing cases' checks (§5 step 6, each seeded from the reference's best set); `shards-2`
+     race those, and the **tasks** `combine-1` left them (below); and `combine-2` finishes, racing the allowing cases'
+     ends. A chunk missing from a shard's results fails the run.
+   - **Tasks** (2026-12-07; `search/tasks.go`): the work that needs only the reference's final best set and enchants,
+     each a chain of races: the reference's step 5b, each slot's rows (step 5), each hiding case (its reopen and step
+     5b), the consumable values (step 7) and the enchant values (step 4). Every stage but the last runs each task against
+     its memo with deferring on: a task it can't replay goes to the plan, unraced, beside the chunks. A shard job races
+     its chunks, then reruns the search up to its tasks, replaying every earlier race from the memo files (a race it
+     would have to make outside its tasks fails the job), races its tasks whole and hands on its memo. A task is the same
+     race calls in the same order wherever it runs, so where it runs never changes a result. A run with no checks (quick
+     mode) leaves its tasks to `shards-1` and finishes in `combine-1`.
    - Test-only inputs keep a trial run short: `exhaustive_slots` (only the first n slots get a runner-up: 2^n − 1
      combinations) and `exhaustive_chunk`. A real run leaves them at 0 and 1024.
 4. **Enchant pass:** for each slot, race the enchants Prepped's rules make available (rep and pattern checks; Nexus
@@ -120,7 +129,7 @@ For each spec, tier and encounter:
    reputation), is raced in one race against **no enchant in that slot**, the other slots keeping step 4's enchants. Its
    gain is flagged **"≈"** by gear's rule: |gain| ≤ max(3 paired SE, 0.05 DPS), i.e. no gain the sim can tell from
    none. Rings are valued on the first ring. This runs after the consumable values, on the reference best set only; a
-   sharded run makes them in its last stage.
+   sharded run makes them in `shards-2`, as a task (step 3's tasks).
 5. **Per-slot rankings:** race each slot's alternatives with the best set as the **baseline**. Each row gets its delta and
    `paired_error_to_baseline`, and it is flagged **"≈"** when |delta| < 3 × that error. This is also the fallback order when a player filters an item out.
    **5b. Near alternatives** (decision: **near-ties within 2 DPS, user 2026-12-06**; `search/near.go`). The rows only swap one
@@ -144,9 +153,11 @@ For each spec, tier and encounter:
    races step 5b again around it (at most 5 times). The reference keeps its best set, since its rows are raced against
    it, and the miss is a warning in `report.md`; it never goes to Prepped. A positive alternative inside the tie group
    stays near, listed at diff 0.
-   Cost: one in-place race of the set pieces and one race of the alternatives per case (and again per adoption); a
-   sharded run makes the reference's in `combine-1` and the other cases' in `combine-2`, as part of those cases (no new
-   stage or shard).
+   Cost: one in-place race of the set pieces and one race of the alternatives per case (and again per adoption). Each
+   case's step 5b is a task (step 3's tasks): a sharded run races the reference's and the hiding cases' in `shards-2`,
+   and the allowing cases' in `combine-2`, since they follow those cases' checks (no new stage). The in-place race
+   lists its challengers by set ID and slot name, so the request, and its memo key, are the same in every job
+   (2026-12-07: they followed Go's map order, so each stage raced it again).
    Seen first on cat (2026-12-06; K 5 quick run, local): the best set wears the Feralheart Cap only. Step 5b races
    2,172 Feralheart subsets down to 64; the one kept is Cap + Fists + Walkers + Bands at −1.0 ± 0.6
    (`near = { { diff = -1, swap = { [8] = 226794, [9] = 226788, [10] = 226793 } }, }`). Cap + Epaulets + Walkers + Bands
