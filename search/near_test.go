@@ -201,3 +201,17 @@ func TestNoSetOffHandBesideATwoHander(t *testing.T) {
 		t.Fatalf("best %v, near %+v: want a two-hander alone and no near alternatives", out.Best, out.Near)
 	}
 }
+
+func TestSwapListsThePositionsThatDiffer(t *testing.T) {
+	best := search.Set{"head": 1, "main hand": 2, "off hand": 3, "feet": 4}
+	alt := search.Set{"head": 5, "main hand": 6, "feet": 4, "wrist": 7}
+
+	got := search.Swap(best, alt)
+
+	if len(got) != 4 || got["head"] != 5 || got["main hand"] != 6 || got["off hand"] != 0 || got["wrist"] != 7 {
+		t.Fatalf("swap = %v, want head 5, main hand 6, off hand 0 (emptied), wrist 7", got)
+	}
+	if _, ok := got["off hand"]; !ok {
+		t.Fatal("an emptied position must be listed, as 0")
+	}
+}

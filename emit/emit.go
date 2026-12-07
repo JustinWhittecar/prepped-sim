@@ -328,20 +328,12 @@ func nearList(best search.Set, near []search.Near) (string, error) {
 			return "", fmt.Errorf("near: no DPS difference (%v)", n.Delta)
 		}
 		swap := map[int]int{}
-		for pos, id := range n.Set {
-			if best[pos] != id {
-				swap[inventory[pos]] = id
-			}
-		}
-		for pos := range best {
-			if _, ok := n.Set[pos]; !ok {
-				swap[inventory[pos]] = 0
-			}
-		}
-		for pos := range n.Set {
-			if _, ok := inventory[pos]; !ok {
+		for pos, id := range search.Swap(best, n.Set) {
+			inv, ok := inventory[pos]
+			if !ok {
 				return "", fmt.Errorf("near: unknown position %q", pos)
 			}
+			swap[inv] = id
 		}
 		if len(swap) == 0 {
 			return "", fmt.Errorf("near: the best set itself")

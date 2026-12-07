@@ -237,3 +237,6 @@ func swapped(best, s Set) int {
 	}
 	return n
 }
+
+// Swap: the positions alt fills differently from best, with what it wears there (0: left empty).
+func Swap(best, alt Set) map[string]int { return diff(best, alt) }

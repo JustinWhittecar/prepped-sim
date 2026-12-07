@@ -146,3 +146,18 @@ func TestNatureSpellDamageIsNotCompared(t *testing.T) {
 		t.Fatalf("upstream's nature damage must not fail the run: %+v", rep.Mismatches)
 	}
 }
+
+func TestSetNamesByID(t *testing.T) {
+	db := `{"items": [
+		{"id": 226792, "name": "Feralheart Cap", "setName": "Feralheart Raiment", "setId": 1667},
+		{"id": 226790, "name": "Feralheart Epaulets", "setName": "Feralheart Raiment", "setId": 1667},
+		{"id": 13340, "name": "Cape of the Black Baron"}
+	]}`
+	names, err := crosscheck.LoadSetNames(strings.NewReader(db))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(names) != 1 || names[1667] != "Feralheart Raiment" {
+		t.Fatalf("set names = %v, want 1667 Feralheart Raiment alone", names)
+	}
+}
