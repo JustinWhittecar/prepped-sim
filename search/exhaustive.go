@@ -2,11 +2,12 @@ package search
 
 // exhaustive (step 3): race every combination of the top 2 per slot around the step-2 set, rings, trinkets and
 // the weapon setup counting as one slot each, and keep the best combination if it wins outside the tie group.
-// It also returns that best combination's race against the step-2 set (nil if no slot has a runner-up).
+// It also returns that best combination's race against the step-2 set (nil if no slot has a runner-up), and every
+// combination in the final race (for step 5b).
 // A slot's top 2 are what it wears and its runner-up in place: the move that does best raced against the set.
 // The combinations race in chunks, then the chunks' best rows race together (shard.go); with opts.Checks the
 // chunks' rows come from the store, raced by shard jobs, and pending is true if it has none yet.
-func exhaustive(r Racer, best Set, groups []group, opts Options) (_ Set, _ *Result, pending bool) {
+func exhaustive(r Racer, best Set, groups []group, opts Options) (_ Set, _ *Result, finals []Set, pending bool) {
 	n := 0 // slots
 	var challengers []Set
 	var owner []int // owner[i]: the slot challenger i is for
@@ -43,7 +44,7 @@ func exhaustive(r Racer, best Set, groups []group, opts Options) (_ Set, _ *Resu
 		}
 	}
 	if len(combos) == 1 {
-		return best, nil, false
+		return best, nil, nil, false
 	}
 	chunk := opts.ExhaustiveChunk
 	if chunk <= 0 {
@@ -56,7 +57,7 @@ func exhaustive(r Racer, best Set, groups []group, opts Options) (_ Set, _ *Resu
 	} else {
 		var ok bool
 		if parts, ok = opts.Checks.lookup(check); !ok {
-			return best, nil, true
+			return best, nil, nil, true
 		}
 	}
 	results := raceTop(r, best, finalists(parts), ChunkTop)
@@ -66,10 +67,13 @@ func exhaustive(r Racer, best Set, groups []group, opts Options) (_ Set, _ *Resu
 			top = &results[i]
 		}
 	}
-	if win, ok := winner(results); ok {
-		return win, top, false
+	for _, res := range results {
+		finals = append(finals, res.Set)
 	}
-	return best, top, false
+	if win, ok := winner(results); ok {
+		return win, top, finals, false
+	}
+	return best, top, finals, false
 }
 
 // diff: the move that turns a into b.

@@ -55,6 +55,9 @@ type Outcome struct {
 
 	Check *Result // step 3's best combination raced against step 2's set, kept or not; nil in quick mode
 
+	// Near: step 5b's near alternatives to Best (with Options.Near), best first; nil for none.
+	Near []Near
+
 	// Pending: step 3 waits for shard jobs (Options.Checks has no partials for its check, now in its Pending).
 	// Best is step 2's set and steps 3 to 5 did not run.
 	Pending bool
@@ -81,6 +84,10 @@ type Options struct {
 	// Enchants: the enchants Prepped's rules allow, for step 4 (the Racer must then be an EnchantRacer too); rows
 	// race on the enchanted best set. None: no enchant pass, rows unenchanted.
 	Enchants []Enchant
+
+	// Near: run step 5b, the near alternatives to the best set (set completions and step 3's near combinations),
+	// raced like the rows.
+	Near bool
 }
 
 // TieSE: a challenger replaces the baseline only when it wins by more than this many paired standard errors
@@ -128,9 +135,10 @@ func Run(r Racer, cands []Candidate, opts Options) Outcome {
 	}
 	best = improve(r, best, groups)
 	var check *Result
+	var finals []Set // step 3's final race, for step 5b
 	if opts.Exhaustive {
 		var pending bool
-		if best, check, pending = exhaustive(r, best, groups, opts); pending {
+		if best, check, finals, pending = exhaustive(r, best, groups, opts); pending {
 			return Outcome{Best: best, Pending: true}
 		}
 	}
@@ -152,6 +160,9 @@ func Run(r Racer, cands []Candidate, opts Options) Outcome {
 		}
 	}
 	out := Outcome{Best: best, Enchants: enchants, BestDPS: r.DPS(best, enchants), Check: check}
+	if opts.Near {
+		out.Near = near(race, cands, best, finals)
+	}
 	if opts.Rows > 0 {
 		out.Rows = rows(race, best, ranked(cands), opts.Rows)
 	}
