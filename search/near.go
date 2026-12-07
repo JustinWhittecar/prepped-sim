@@ -9,9 +9,11 @@ import (
 // user, 2026-12-06: treat a near tie like a tie, within 2 DPS). Prepped's tie rule then lets a worn one win.
 const NearDPS = 2.0
 
-// NearTMI: tank mode's near-tie window, in TMI (spec §6 "Tanks": provisional, pending the owner). See the SPEC for
-// how it was derived from the bear run's TMI noise and spread.
-const NearTMI = 25.0
+// NearTMI: tank mode's near-tie window, in TMI (spec §6 "Tanks": provisional, pending the owner). The first bear run
+// on CI (2026-12-07, precision 1%, best set 1405 TMI) raced its near alternatives to a paired SE of 6-7 TMI: an
+// alternative within TieSE of those (about 20) is one the tie rule can't tell from the best set. 20 is 1.4% of the
+// best set's TMI; rows in one slot spread over 60-180 TMI. NearDPS (2) would admit only the noise's own ties.
+const NearTMI = 20.0
 
 // NearWindow: how far behind the best set a near alternative may be, in the run's metric: NearDPS for DPS, NearTMI
 // in tank mode. A run sets it once, before the search (one spec, one role, per process).
