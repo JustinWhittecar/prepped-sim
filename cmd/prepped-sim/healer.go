@@ -13,6 +13,7 @@ package main
 
 import (
 	"encoding/json"
+	"flag"
 	"fmt"
 	"maps"
 	"os"
@@ -33,6 +34,12 @@ import (
 
 // healerSims: every healer sim the run made, for the "total:" line.
 var healerSims atomic.Int64
+
+// The healer specs' own flags, registered here so main's flag list is untouched.
+var (
+	healerIterations = flag.Int("iterations", 500, "healer specs (heal/specmap.json): fights per set")
+	healerDemandPct  = flag.Float64("demand-pct", 50, "healer specs: the demand's percentile of the kills (10, 50 or 90)")
+)
 
 // healerProfiles: the demand profiles a healer run ranks against, in the file's order.
 var healerProfiles = []string{"tank", "group"}

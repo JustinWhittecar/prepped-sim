@@ -68,8 +68,6 @@ func main() {
 	memoIn := flag.String("memo-in", "", "sharded: a directory of memo files (*.memo) earlier stages wrote: their races are replayed, not raced")
 	memoOut := flag.String("memo-out", "", "sharded: write every race's answer here, for the next stage")
 	slotsCap := flag.Int("exhaustive-slots", 0, "TEST ONLY: give only the first n slots a runner-up in step 3 (2^n - 1 combinations); 0: all")
-	iterations := flag.Int("iterations", 500, "healer specs (heal/specmap.json): fights per set")
-	demandPct := flag.Float64("demand-pct", 50, "healer specs: the demand's percentile of the kills (10, 50 or 90)")
 	flag.Parse()
 
 	begin := time.Now()
@@ -111,7 +109,7 @@ func main() {
 	if hs, err := heal.SpecFor(*spec); err == nil {
 		runHealer(healerFlags{Spec: hs, Upstream: *upstream, OutDir: *outDir, Previous: *previous, PlanIn: *planIn,
 			PlanOut: *planOut, MemoIn: *memoIn, MemoOut: *memoOut, EnchPath: *enchPath, Exhaustive: *exhaustive,
-			Seed: *seed, Iterations: *iterations, K: *k, Rows: *rows, Pct: *demandPct, Cands: cands, All: all,
+			Seed: *seed, Iterations: *healerIterations, K: *k, Rows: *rows, Pct: *healerDemandPct, Cands: cands, All: all,
 			Estimated: estimated, EstimatedRanks: estimatedRanks, ConsPath: *consPath, CandBytes: candBytes})
 		return
 	}
