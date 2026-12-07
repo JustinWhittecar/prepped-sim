@@ -3,8 +3,14 @@
 package crosscheck
 
 import (
+	"bytes"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"io"
+	"io/fs"
+	"os"
+	"path/filepath"
 	"sort"
 	"strconv"
 )
@@ -172,4 +178,35 @@ func LoadSetNames(r io.Reader) (map[int]string, error) {
 		}
 	}
 	return out, nil
+}
+
+// LoadUpstreamDir: the items and set names of upstream's database directory (assets/database): db.json and, when
+// present, leftover_db.json, the items upstream's "simmable" filters leave out of db.json, which its loader
+// (loader.go) merges into the engine's tables, so the engine races them too. db.json wins where both hold an item.
+func LoadUpstreamDir(dir string) (Upstream, map[int]string, error) {
+	up, names := Upstream{}, map[int]string{}
+	for _, name := range []string{"leftover_db.json", "db.json"} { // db.json last: it wins
+		b, err := os.ReadFile(filepath.Join(dir, name))
+		if errors.Is(err, fs.ErrNotExist) && name == "leftover_db.json" {
+			continue
+		}
+		if err != nil {
+			return nil, nil, err
+		}
+		items, err := LoadUpstream(bytes.NewReader(b))
+		if err != nil {
+			return nil, nil, fmt.Errorf("%s: %w", name, err)
+		}
+		sets, err := LoadSetNames(bytes.NewReader(b))
+		if err != nil {
+			return nil, nil, fmt.Errorf("%s: %w", name, err)
+		}
+		for id, s := range items {
+			up[id] = s
+		}
+		for id, n := range sets {
+			names[id] = n
+		}
+	}
+	return up, names, nil
 }

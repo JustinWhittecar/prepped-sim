@@ -1,6 +1,8 @@
 package crosscheck_test
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -159,5 +161,50 @@ func TestSetNamesByID(t *testing.T) {
 	}
 	if len(names) != 1 || names[1667] != "Feralheart Raiment" {
 		t.Fatalf("set names = %v, want 1667 Feralheart Raiment alone", names)
+	}
+}
+
+// Upstream keeps a second item database, leftover_db.json, of items its "simmable" filters leave out of db.json; its
+// loader (assets/database/loader.go) merges it in, so the engine races them. An item only there is upstream's, not
+// missing: Idol of Shifting Tides 263411, as v1.0.30 has it.
+func TestAnItemOnlyInLeftoverDBIsUpstreams(t *testing.T) {
+	dir := t.TempDir()
+	idol := `{"items":[{"id":263411,"name":"Idol of Shifting Tides","type":14,"rangedWeaponType":6,"setId":0,
+ "scalingOptions":{"0":{"randPropPoints":2,"ilvl":16}}}]}`
+	for name, db := range map[string]string{"db.json": capeDB, "leftover_db.json": idol} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(db), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	up, names, err := crosscheck.LoadUpstreamDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := up[263411]; !ok {
+		t.Fatal("263411, only in leftover_db.json, counts as missing upstream")
+	}
+	if _, ok := up[13340]; !ok {
+		t.Fatal("db.json's own item is gone")
+	}
+	if names == nil {
+		t.Fatal("no set names map")
+	}
+	// No leftover_db.json (an older tag): db.json alone.
+	if err := os.Remove(filepath.Join(dir, "leftover_db.json")); err != nil {
+		t.Fatal(err)
+	}
+	if up, _, err = crosscheck.LoadUpstreamDir(dir); err != nil || len(up) != 1 {
+		t.Fatalf("db.json alone: %d items, %v", len(up), err)
+	}
+}
+
+// The pinned checkout's own files: the idol is in leftover_db.json only, and LoadUpstreamDir has it.
+func TestPinnedUpstreamHasTheIdolOfShiftingTides(t *testing.T) {
+	up, _, err := crosscheck.LoadUpstreamDir(filepath.Join("..", "..", "src", "forever", "assets", "database"))
+	if err != nil {
+		t.Fatalf("the pinned upstream checkout: %v", err)
+	}
+	if _, ok := up[263411]; !ok {
+		t.Fatal("263411 missing from the pinned upstream's databases")
 	}
 }

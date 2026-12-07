@@ -18,7 +18,6 @@
 package main
 
 import (
-	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -88,12 +87,9 @@ func main() {
 	var all []search.Candidate
 	must(json.Unmarshal(candBytes, &all))
 	// Only items the engine has are raced (it refuses any other); the rest are "estimated": ranked by weights.
-	dbPath := filepath.Join(*upstream, "assets/database/db.json")
-	db, err := os.ReadFile(dbPath)
-	must(err)
-	up, err := crosscheck.LoadUpstream(bytes.NewReader(db))
-	must(err)
-	setNames, err := crosscheck.LoadSetNames(bytes.NewReader(db))
+	// Upstream's items are db.json's and leftover_db.json's: its loader merges both into the engine's tables.
+	dbPath := filepath.Join(*upstream, "assets/database")
+	up, setNames, err := crosscheck.LoadUpstreamDir(dbPath)
 	must(err)
 	var cands []search.Candidate
 	var estimated []int
@@ -106,7 +102,7 @@ func main() {
 			estimatedRanks[c.ID] = c.WeightRank
 		}
 	}
-	fmt.Printf("upstream: %s (%d items); %d of %d candidates estimated (not in it)\n", dbPath, len(up), len(estimated), len(all))
+	fmt.Printf("upstream: %s db.json + leftover_db.json (%d items); %d of %d candidates estimated (not in them)\n", dbPath, len(up), len(estimated), len(all))
 
 	player, err := profile.SpecPlayer(*spec, *upstream)
 	must(err)

@@ -1,6 +1,7 @@
 package engine_test
 
 import (
+	"math"
 	"path/filepath"
 	"testing"
 
@@ -118,4 +119,19 @@ func TestSimmedIsWhatUpstreamCanModel(t *testing.T) {
 			t.Errorf("Simmed(%d) = %v, want %v", id, got, want)
 		}
 	}
+}
+
+// An item only in upstream's leftover_db.json races like any other (its loader merges that database into the
+// engine's tables): Idol of Shifting Tides 263411 against no idol, a finite result.
+func TestAnItemOnlyInLeftoverDBRaces(t *testing.T) {
+	player, err := profile.SpecPlayer("Druid FERAL_CAT", filepath.Join("..", "..", "src", "forever"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := &engine.Racer{Player: player, Seed: 7, Precision: 1}
+	got := r.Race(search.Set{"main hand": 18420}, []search.Set{{"main hand": 18420, "ranged": 263411}})
+	if len(got) != 1 || math.IsInf(got[0].Delta, 0) || math.IsNaN(got[0].Delta) {
+		t.Fatalf("racing 263411: %+v", got)
+	}
+	t.Logf("Idol of Shifting Tides vs none: %+.3f ± %.3f DPS", got[0].Delta, got[0].PairedErr)
 }
