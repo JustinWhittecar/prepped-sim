@@ -5,6 +5,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
+	"strings"
 	"testing"
 	"time"
 
@@ -201,14 +203,62 @@ func TestRefusesWhatItCannotWrite(t *testing.T) {
 	unraced.Outcome.Rows = map[string][]search.Row{"head": {{ID: 103, Delta: math.Inf(-1)}}}
 	badKey := cat()
 	badKey.Tier = "pre-raid"
+	nearItself := cat()
+	nearItself.Outcome.Near = []search.Near{{Set: nearItself.Outcome.Best, Delta: -1}}
 	for name, runs := range map[string][]emit.Run{
 		"unknown position": {unknown},
 		"unraced row":      {unraced},
 		"same run twice":   {cat(), cat()},
 		"key not a name":   {badKey},
+		"near is best":     {nearItself},
 	} {
 		if b, err := emit.Lua(runs); err == nil {
 			t.Errorf("%s: no error; wrote\n%s", name, b)
 		}
 	}
+}
+
+func TestNearAlternativesListOnlyTheSlotsThatDiffer(t *testing.T) {
+	r := cat()
+	r.Outcome.Best["shoulder"], r.Outcome.Best["feet"], r.Outcome.Best["wrist"] = 271955, 12553, 270124
+	r.Outcome.Near = []search.Near{{
+		Set: search.Set{"head": 101, "finger 1": 301, "finger 2": 302, "trinket 1": 401, "trinket 2": 402,
+			"main hand": 501, "ranged": 601, "shoulder": 226790, "feet": 226794, "wrist": 226788},
+		Delta: -1.84, PairedErr: 0.3, SetID: 1667, Pieces: 4,
+	}}
+	r.Cases = []emit.Case{
+		{Filters: [][]string{{"reputation"}}, Best: search.Set{"head": 102, "main hand": 501}},
+		{Filters: [][]string{{"darkmoon"}}, Best: search.Set{"head": 102, "main hand": 501}, Near: []search.Near{
+			{Set: search.Set{"head": 103, "main hand": 502, "off hand": 552}, Delta: 0.04},
+			{Set: search.Set{"head": 104, "main hand": 503}, Delta: -2},
+			{Set: search.Set{"head": 105, "main hand": 504}, Delta: 1.4, PairedErr: 0.6},
+		}},
+	}
+	file := lua(t, r)
+	check(t, file, "FERAL_CAT.preraid.single", `
+local near = R.cases[1].near
+eq(#near, 1, "reference near")
+eq(near[1].diff, -1.8, "diff")
+local n = 0 for _ in pairs(near[1].swap) do n = n + 1 end
+eq(n, 3, "slots swapped")
+eq(near[1].swap[3], 226790, "shoulder") eq(near[1].swap[8], 226794, "feet") eq(near[1].swap[9], 226788, "wrist")
+eq(R.cases[2].near, nil, "no near: no key")
+local c = R.cases[3].near
+eq(#c, 3, "case near")
+eq(c[3].diff, 0, "a positive tie is listed at 0: near never beats best") eq(c[3].swap[1], 105, "third head")
+eq(c[1].diff, 0, "rounded, never -0") eq(c[1].swap[1], 103, "head") eq(c[1].swap[16], 502, "main hand")
+eq(c[1].swap[17], 552, "off hand")
+eq(c[2].diff, -2, "second") eq(c[2].swap[16], 503, "second main hand")
+`)
+	want := "{ filters = {...}, best = {...}, near = { { diff = -1.8, swap = { [3] = 226790, [8] = 226794, [9] = 226788 } }, }, },"
+	for _, line := range strings.Split(string(file), "\n") {
+		if strings.Contains(line, "226790") {
+			got := regexp.MustCompile(`filters = \{[^}]*\}, best = \{[^}]*\}`).ReplaceAllString(strings.TrimSpace(line), "filters = {...}, best = {...}")
+			if got != want {
+				t.Fatalf("reference case line:\n got %s\nwant %s", got, want)
+			}
+			return
+		}
+	}
+	t.Fatalf("no line with the near swap:\n%s", file)
 }

@@ -153,3 +153,23 @@ func Run(cands []Candidate, up Upstream, topK int) Report {
 	}
 	return rep
 }
+
+// LoadSetNames: the item set names in db.json, by set ID (setId and setName on each piece), for the report.
+func LoadSetNames(r io.Reader) (map[int]string, error) {
+	var db struct {
+		Items []struct {
+			SetID   int    `json:"setId"`
+			SetName string `json:"setName"`
+		} `json:"items"`
+	}
+	if err := json.NewDecoder(r).Decode(&db); err != nil {
+		return nil, err
+	}
+	out := map[int]string{}
+	for _, it := range db.Items {
+		if it.SetID != 0 {
+			out[it.SetID] = it.SetName
+		}
+	}
+	return out, nil
+}

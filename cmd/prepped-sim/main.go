@@ -18,6 +18,7 @@
 package main
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -88,9 +89,11 @@ func main() {
 	must(json.Unmarshal(candBytes, &all))
 	// Only items the engine has are raced (it refuses any other); the rest are "estimated": ranked by weights.
 	dbPath := filepath.Join(*upstream, "assets/database/db.json")
-	db, err := os.Open(dbPath)
+	db, err := os.ReadFile(dbPath)
 	must(err)
-	up, err := crosscheck.LoadUpstream(db)
+	up, err := crosscheck.LoadUpstream(bytes.NewReader(db))
+	must(err)
+	setNames, err := crosscheck.LoadSetNames(bytes.NewReader(db))
 	must(err)
 	var cands []search.Candidate
 	var estimated []int
@@ -181,7 +184,7 @@ func main() {
 	// The reference filters (spec §4, owner 2026-12-04): no PvP and no profession-locked items.
 	exclude := map[string]bool{"pvp": true, "profession": true}
 	opts := search.Options{K: *k, Rows: *rows, Exclude: exclude, Exhaustive: *exhaustive, Enchants: known,
-		Checks: store, ExhaustiveChunk: *chunk, ExhaustiveSlots: *slotsCap}
+		Near: true, Checks: store, ExhaustiveChunk: *chunk, ExhaustiveSlots: *slotsCap}
 	out := search.Run(memo, cands, opts)
 	if store != nil && stop() {
 		return
@@ -239,19 +242,48 @@ func main() {
 	if store != nil && stop() {
 		return
 	}
-	caseOpts := search.Options{K: *k, Exclude: exclude}
+	caseOpts := search.Options{K: *k, Exclude: exclude, Near: true}
 	refCombos := search.ReferenceCombinations(cands, out.Best, caseOpts)
 	var cases []emit.Case
+	caseMisses := [][]search.Near{out.Misses} // by case, the reference first, as emit orders them
 	for _, c := range search.Cases(memo, cands, out.Best, caseOpts) {
 		fmt.Printf("filter case %v (hides %v): %d positions differ\n", c.Filters, c.Removed, differ(out.Best, c.Best))
-		cases = append(cases, emit.Case{Filters: c.Combinations, Best: c.Best})
+		cases = append(cases, emit.Case{Filters: c.Combinations, Best: c.Best, Near: c.Near})
+		caseMisses = append(caseMisses, c.Misses)
 	}
 	for _, c := range allowing {
 		fmt.Printf("allowing case %v (ticked %v): %.4f DPS, %d positions differ\n", c.Allowed, c.Filters, c.Outcome.BestDPS, differ(out.Best, c.Outcome.Best))
-		cases = append(cases, emit.Case{Filters: [][]string{c.Filters}, Best: c.Outcome.Best})
+		cases = append(cases, emit.Case{Filters: [][]string{c.Filters}, Best: c.Outcome.Best, Near: c.Outcome.Near})
+		caseMisses = append(caseMisses, c.Outcome.Misses)
 	}
 	fmt.Printf("filter cases: %s\n", time.Since(start).Round(time.Second))
 
+	// Step 5b's near alternatives and misses, every case's (each case's search raced its own).
+	var nears, misses []report.Near
+	for i, c := range append([]emit.Case{{Filters: refCombos, Best: out.Best, Near: out.Near}}, cases...) {
+		label := "reference"
+		if i > 0 {
+			label = caseLabel(c.Filters)
+		}
+		list := func(kind string, from []search.Near, to *[]report.Near) {
+			for _, n := range from {
+				r := report.Near{Case: label, Swap: search.Swap(c.Best, n.Set), Delta: n.Delta, PairedErr: n.PairedErr,
+					SetID: n.SetID, SetName: setNames[n.SetID], Pieces: n.Pieces}
+				*to = append(*to, r)
+				var items []string
+				for _, pos := range slices.Sorted(maps.Keys(r.Swap)) {
+					items = append(items, fmt.Sprintf("%s %d %s", pos, r.Swap[pos], name[r.Swap[pos]]))
+				}
+				set := ""
+				if n.SetID != 0 {
+					set = fmt.Sprintf(" (%s, %d pieces)", setNames[n.SetID], n.Pieces)
+				}
+				fmt.Printf("%s (%s): %+.4f ± %.4f%s: %s\n", kind, label, n.Delta, n.PairedErr, set, strings.Join(items, ", "))
+			}
+		}
+		list("near", c.Near, &nears)
+		list("MISS: beats the best set", caseMisses[i], &misses)
+	}
 	var values []search.ConsumableValue
 	if len(cons) > 0 {
 		var plan []int
@@ -324,7 +356,7 @@ func main() {
 
 	next := report.Run{Spec: specKey, Tier: "preraid", Encounter: "single", Provenance: prov, Best: out.Best,
 		BestDPS: out.BestDPS, Rows: map[string][]report.Row{}, Names: name, Estimated: estimated,
-		WeightRanks: estimatedRanks}
+		WeightRanks: estimatedRanks, Near: nears, Misses: misses}
 	for slot, rs := range out.Rows {
 		for _, r := range rs {
 			next.Rows[slot] = append(next.Rows[slot], report.Row{ID: r.ID, Delta: r.Delta, PairedErr: r.PairedErr, Tie: r.Tie})
@@ -464,6 +496,21 @@ func differ(a, b search.Set) int {
 		}
 	}
 	return n
+}
+
+// caseLabel: a filter case named by its first combination's filters, sorted and joined by "+" ("none" for none).
+func caseLabel(combos [][]string) string {
+	var labels []string
+	for _, c := range combos {
+		c = slices.Clone(c)
+		slices.Sort(c)
+		labels = append(labels, strings.Join(c, "+"))
+	}
+	slices.Sort(labels)
+	if len(labels) == 0 || labels[0] == "" {
+		return "none"
+	}
+	return labels[0]
 }
 
 func pairName(p string) string { return strings.TrimSuffix(strings.TrimSuffix(p, " 1"), " 2") }

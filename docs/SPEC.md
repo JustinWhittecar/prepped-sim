@@ -123,6 +123,35 @@ For each spec, tier and encounter:
    sharded run makes them in its last stage.
 5. **Per-slot rankings:** race each slot's alternatives with the best set as the **baseline**. Each row gets its delta and
    `paired_error_to_baseline`, and it is flagged **"≈"** when |delta| < 3 × that error. This is also the fallback order when a player filters an item out.
+   **5b. Near alternatives** (decision: **near-ties within 2 DPS, user 2026-12-06**; `search/near.go`). The rows only swap one
+   slot, so a multi-slot alternative such as a set bonus never reaches Prepped. After each filter case's best set is final
+   (the reference's and each allowing case's after steps 3 and 4, each hiding case's after its reopen), its **near
+   alternatives** are raced against it in one race, with the same racer, seed, precision and enchants as its rows (the
+   reference and allowing cases enchanted, refit as the rows are; hiding cases unenchanted, as their search is), through the
+   memo like every race:
+   - **Set completions:** for each item set with pieces in two or more slots among the case's candidates (its filters
+     applied; each slot's top 15 by weights), every unworn piece is raced in place (a ring or trinket in either position, a
+     two-hander emptying the off hand; an off hand beside a two-hander can't be worn). Then **every subset** of the slots
+     the set wears no piece in, two or more of them, one piece each (each slot's 3 least-losing pieces at most), with the
+     pieces best already wears kept (coordinator, 2026-12-06: Prepped matches a worn alternative exactly, so the
+     combination a player wears must be raced). Per set, the **64** subsets whose in-place losses sum least are raced
+     (`MaxSubsets`; Feralheart on cat has about 2,000, and Cap + Epaulets + Walkers + Bands ranks about 17th).
+   - **Step 3's finalists:** every combination in the exhaustive check's final race (none in quick mode).
+   Kept: alternatives that swap in **two or more items** (one item is a row) and lose by **NearDPS = 2.0** DPS or less,
+   once each, best first, **at most 8** per case. Prepped treats one like a tie: a worn near alternative wins (§10).
+   **A win is a miss, not a near tie:** an alternative that beats the best set outside the tie group (3 paired SE and
+   0.05 DPS) means the search missed it. In every case it is reported, never adopted: the case keeps its best set, and
+   the miss is a warning in `report.md` and in `run.json` (`Misses`); it never goes to Prepped. A positive alternative
+   inside the tie group stays near, listed at diff 0.
+   Cost: one in-place race of the set pieces and one race of the alternatives per case; a
+   sharded run makes the reference's in `combine-1` and the other cases' in `combine-2`, as part of those cases (no new
+   stage or shard).
+   Seen first on cat (2026-12-06; K 5 quick run, local): the best set wears the Feralheart Cap only. Step 5b races
+   2,172 Feralheart subsets down to 64; the one kept is Cap + Fists + Walkers + Bands at −1.0 ± 0.6
+   (`near = { { diff = -1, swap = { [8] = 226794, [9] = 226788, [10] = 226793 } }, }`). Cap + Epaulets + Walkers + Bands
+   is raced too but loses 3.8 ± 0.6 in that race (4.3 to 4.7 raced alone against the best set, enchanted or not), so it
+   is not near; a hand race had put it at −1.8 ± 0.3 (setup not recorded). The reputation hiding case's reopen
+   misses a Feralheart 4-piece (Cap + Epaulets + Walkers + Bands, +4.0 ± 0.6 over its set): a miss in the report.
 6. **Filter cases:** group the filter combinations by **which best-set items they remove**. Expect 2–5 distinct cases per spec,
    not 16. For each case, open up the slots that lost an item and the slots tied to them (other set pieces, or slots that carried
    hit-cap gear), keep everything else fixed, and race them. That takes minutes per case. A row that fits no case is tagged "estimated".
@@ -244,6 +273,16 @@ The report also produces a **plain-language player changelog entry** for the rel
   Grand Inquisitor 7943, Cloak - Stealth 910, Boots - Speed 8737, Gloves - Lotus Claw 8695, Riding Skill 930, and the
   gathering and fishing gloves (844, 845, 846, 865, 906, 909, 8210). Haste-only enchants (Arcanum of Rapidity 2543,
   Gloves - Minor Haste 931) carry a pseudo-stat, so they are simmed.
+
+- **Near alternatives** (§5 step 5b; decision: near-ties within 2 DPS, user 2026-12-06): in each filter case, only when
+  it has any, `near = { { diff = -1.8, swap = { [3] = 226790, [8] = 226794, [9] = 226788 } }, }`: at most 8
+  alternatives to `best` that swap in two or more items and lose by 2 DPS or less, best first. `diff` is the DPS against
+  `best` at 0.1 precision, never above 0 (an alternative that wins is a miss, §5 step 5b; one ahead inside the noise is
+  0); `swap` uses `best`'s inventory slot numbers (rings 11/12, trinkets 13/14, weapons 16/17, relic
+  18) and lists only the slots that differ from `best` (0: the slot left empty, e.g. an off hand beside a two-hander).
+  Prepped applies its tie rule to them: a player wearing a near alternative keeps it, as a worn item wins a tie. They are
+  also in `run.json` (`Near`, per case) and in `report.md` ("Near alternatives": the swap's items, diff and the item set
+  it completes); misses are in `run.json` (`Misses`) and are a warning in `report.md`.
 
 **Display**
 - Store the difference, but **show it as % of the best set's DPS**, which matches the existing "% of BiS" wording. The tooltip adds the raw figure.

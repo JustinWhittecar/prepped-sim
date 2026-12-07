@@ -55,6 +55,12 @@ type Outcome struct {
 
 	Check *Result // step 3's best combination raced against step 2's set, kept or not; nil in quick mode
 
+	// Near: step 5b's near alternatives to Best (with Options.Near), best first; nil for none.
+	Near []Near
+	// Misses: step 5b's alternatives that beat Best outside the tie group: the search missed them. Reported, never
+	// adopted. Best first.
+	Misses []Near
+
 	// Pending: step 3 waits for shard jobs (Options.Checks has no partials for its check, now in its Pending).
 	// Best is step 2's set and steps 3 to 5 did not run.
 	Pending bool
@@ -81,6 +87,10 @@ type Options struct {
 	// Enchants: the enchants Prepped's rules allow, for step 4 (the Racer must then be an EnchantRacer too); rows
 	// race on the enchanted best set. None: no enchant pass, rows unenchanted.
 	Enchants []Enchant
+
+	// Near: run step 5b, the near alternatives to the best set (set completions and step 3's near combinations),
+	// raced like the rows.
+	Near bool
 }
 
 // TieSE: a challenger replaces the baseline only when it wins by more than this many paired standard errors
@@ -128,22 +138,26 @@ func Run(r Racer, cands []Candidate, opts Options) Outcome {
 	}
 	best = improve(r, best, groups)
 	var check *Result
+	var finals []Set // step 3's final race, for step 5b
 	if opts.Exhaustive {
 		var pending bool
-		if best, check, pending = exhaustive(r, best, groups, opts); pending {
+		if best, check, finals, pending = exhaustive(r, best, groups, opts); pending {
 			return Outcome{Best: best, Pending: true}
 		}
 	}
-	var enchants Enchants
-	race := r.Race
-	if len(opts.Enchants) > 0 {
+	// racing: step 4's enchants on a best set, and the race against it the rows use (enchanted when enchants are
+	// given).
+	racing := func(best Set) (Enchants, func(Set, []Set) []Result) {
+		if len(opts.Enchants) == 0 {
+			return nil, r.Race
+		}
 		er, ok := r.(EnchantRacer)
 		if !ok {
 			panic("search: enchants given to a Racer that can't race them")
 		}
-		enchants = EnchantPass(er, best, opts.Enchants, opts.Exclude)
+		enchants := EnchantPass(er, best, opts.Enchants, opts.Exclude)
 		bySlot := allowedBySlot(opts.Enchants, opts.Exclude)
-		race = func(base Set, challengers []Set) []Result {
+		return enchants, func(base Set, challengers []Set) []Result {
 			worn := make([]Enchants, len(challengers))
 			for i, c := range challengers {
 				worn[i] = refit(er, enchants, c, bySlot)
@@ -151,7 +165,12 @@ func Run(r Racer, cands []Candidate, opts Options) Outcome {
 			return er.RaceEnchanted(base, enchants, challengers, worn)
 		}
 	}
+	enchants, race := racing(best)
 	out := Outcome{Best: best, Enchants: enchants, BestDPS: r.DPS(best, enchants), Check: check}
+	if opts.Near {
+		// A winning alternative is a miss of the search: reported, never adopted.
+		out.Near, out.Misses = near(race, cands, best, finals)
+	}
 	if opts.Rows > 0 {
 		out.Rows = rows(race, best, ranked(cands), opts.Rows)
 	}
