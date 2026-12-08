@@ -22,7 +22,7 @@ Non-goals for now:
 | Pipeline repo | New **public** repo `prepped-sim`. Holds the pinned engine tag, the reference profile, the spec map (§4), the Forever facts ledger, the search code, the overrides and the GitHub Actions workflows. Public so the Actions minutes are free. |
 | Compute | GitHub Actions standard runners: 4 vCPU each, at most 6 h per job. The limit of 20 jobs at once is **per account**, so Prepped's own CI shares it. Each bulk race runs inside one process. The exhaustive check (§5 step 3) is split across a matrix of shard jobs (2026-12-06, `run.yml`): it races in chunks of a fixed size, each shard job races whole chunks and returns each chunk's top rows, and the next job re-races the best 40 of them together; see §5 step 3. All jobs share seeds and the build, so their results compare. |
 | Trigger | Manual `workflow_dispatch`, given an upstream tag. A weekly scheduled run is added once manual runs are reliable. GitHub disables scheduled workflows in a public repo after 60 days with no activity. |
-| Handoff | A passing run opens a **PR against Prepped** with the regenerated data files and a change report, using a fine-grained PAT or a GitHub App token scoped to Prepped's contents and pull requests (`GITHUB_TOKEN` can't open a PR in another repo). The token also lets Prepped's own CI run on that PR. **The maintainer** reviews, merges, and releases through Prepped's normal tag → `release.yml` flow. Built 2026-12-06 (`run.yml` job `handoff`, `.github/scripts/handoff.sh`): after whichever stage finished the run, it takes `data/SimRankings.lua` and `report.md` from the run's artifact. The token is the secret `PREPPED_TOKEN` (fine-grained PAT, Prepped only, Contents + Pull requests read/write), given to that one step; a missing or expired token fails the step with "PREPPED_TOKEN missing/expired". Each spec has one rolling branch, `sim/<SPEC>`, rebuilt from the base plus the new file and force-pushed every run, so a re-run updates its open PR instead of opening another. The base is the input `prepped_base`, defaulting to `prepped_ref` (`prepped-sim-export` until the sim display is on Prepped's main). A file byte-identical to the base's opens nothing. The PR body is the run's facts (run, upstream tag, seed, spec, K, exhaustive), the maintainer's checklist and report.md, cut at a line under GitHub's 65,536-character limit with a link to the artifact. A run that is not a full search (exhaustive off, or `exhaustive_slots` set) opens or turns the PR into a draft. The input `open_pr` (default on) skips the handoff for data-only runs. prepped-sim never merges or approves. |
+| Handoff | A passing run opens a **PR against Prepped** with the regenerated data files and a change report, using a fine-grained PAT or a GitHub App token scoped to Prepped's contents and pull requests (`GITHUB_TOKEN` can't open a PR in another repo). The token also lets Prepped's own CI run on that PR. **The maintainer** reviews, merges, and releases through Prepped's normal tag → `release.yml` flow. Built 2026-12-06 (`run.yml` job `handoff`, `.github/scripts/handoff.sh`, tested by `handoff_test.sh`): after whichever stage finished the run, it takes the spec's `data/sim/<SPEC>.lua` and `report.md` from the run's artifact, and commits **only that spec's file** (owner, 2026-12-07: one file per spec, §10). The token is the secret `PREPPED_TOKEN` (fine-grained PAT, Prepped only, Contents + Pull requests read/write), given to that one step; a missing or expired token fails the step with "PREPPED_TOKEN missing/expired". Each spec has one rolling branch, `sim/<SPEC>`, rebuilt from the base plus the new file and force-pushed every run, so a re-run updates its open PR instead of opening another. The base is the input `prepped_base`, defaulting to `prepped_ref`, which defaults to **`main`** (owner, 2026-12-07). A base whose `Prepped.toc` doesn't list the spec's file fails the handoff, since the addon would never load it. A file byte-identical to the base's opens nothing. The PR body is the run's facts (run, upstream tag, seed, spec, K, exhaustive), the maintainer's checklist and report.md, cut at a line under GitHub's 65,536-character limit with a link to the artifact. A run that is not a full search (exhaustive off, or `exhaustive_slots` set) opens or turns the PR into a draft. The input `open_pr` (default on) skips the handoff for data-only runs. prepped-sim never merges or approves. |
 | Delivery | Results ship inside Prepped's data files. No website. If a run fails, **the last good data stays in place** with its provenance stamp (§10). |
 | Reproducibility | Every run uses a **fixed RNG seed** (`fixed_rng_seed`; the CLI picks a random seed unless one is set). The same seed, tag and inputs give identical results at any thread count (checked 2026-12-04: 502.12259431559335 DPS at GOMAXPROCS 1, 4 and 20). The change report records the seed, upstream tag, Go version and runner image. |
 
@@ -63,12 +63,19 @@ Every ranking is made against one shared reference profile. CI never sees a play
 - **Filters:** the reference best set leaves out **PvP and profession-locked items** and keeps reputation and Darkmoon items
   (owner, 2026-12-04). Prepped's own defaults hide nothing, which made the reference a Grand Marshal set. See §5 step 6 for other filter states.
 - **Race:** one reference race per spec (the best racials, since every class is on both factions). Feral cat: **Tauren**
-  (owner, 2026-12-04). The **weapon slot only**
+  (owner, 2026-12-04). The other DPS specs (milestone 2, 2026-12-07) use upstream's own race **provisionally**, until the
+  owner picks: the race its preset sets (balance and elemental Windshaper Skyborne, hunters, warlocks and warriors Orc,
+  retribution and shadow Human, enhancement Dwarf), or the class's first race where no preset sets one (mage and rogue Human).
+  The **weapon slot only**
   is also run once per race that has a weapon-type racial. No Blood Elves; Skyborne races are on both factions.
 - **Professions:** none. Profession-locked items stay in the candidate list, tagged, and Prepped hides them unless
   the player has the profession.
 - **Spec map:** a pinned file mapping each Prepped spec to its upstream spec, talent string and APL. Upstream specs don't map one
-  to one; mage, for example, is a single `dps` spec with arcane, deepFire, ffb and frost APLs.
+  to one; mage, for example, is a single `dps` spec with arcane, deepFire, ffb and frost APLs. A row can name an upstream
+  setup (`settings`: a full `.siml` or a `.build.json`) for the player's spec options (a hunter's pet and ammo, a warlock's
+  demon and armor), reaction and channel-clip timings and distance; the row's own fields win, and gear, consumables, buffs
+  and professions stay the reference's. APLs are read as `.siml`, `.apl.json` or `.build.json`. Every Prepped DPS spec is
+  mapped (2026-12-07) except Priest SMITE: upstream has no Smite build or APL.
 - **Rotation and talents:** upstream's default APL and talents for each spec, pinned with the engine. `prepped-sim` can add
   an **override for a single spec**, but only with evidence (for example logs), recorded the same way ledger entries are.
 - **Enchants:** a default enchant per slot during the gear search, then a separate enchant pass (§5).
@@ -490,6 +497,11 @@ The report also produces a **plain-language player changelog entry** for the rel
 ## 10. Prepped changes
 
 **Data**
+- **One file per spec** (owner, 2026-12-07): `Prepped/data/sim/<SPEC>.lua` (`emit.Path`), generated by prepped-sim and
+  never edited by hand. Each sets `ns.SimRankings[SPEC]` and leaves the other specs' entries alone, so one spec's run never
+  rewrites another's. `Prepped/data/SimRankings.lua` is a hand-written index that makes the empty table; `Prepped.toc`
+  lists it and then every DPS spec's file, a stub (no data) until that spec's first run. The handoff commits only its spec's
+  file and refuses a spec the toc doesn't list.
 - The best set per spec, tier, encounter and filter case, plus per-slot rankings. Each row carries its **DPS/TMI/HPS difference
   within the slot**, measured against the best set with the rest of that set equipped, plus an **"≈" flag**.
 - Keep the top 15 per slot, at 0.1 precision. That is about 5.5 KB per spec, tier and encounter, and about 300 KB per tier for all DPS specs and both encounters (`data/` is 336 KB today).
@@ -574,6 +586,10 @@ dependency, for healers and the estimated fallback. Credit wowsims/forever (MIT)
    Also: test whether the exhaustive check (§5 step 3) ever beats quick mode by more than the noise on cat. That decides whether
    quick mode is safe for milestone 2. The MythicSim cross-check is not in milestone 1 (§8).
 2. All DPS specs. They ship in **quick mode first** if the milestone 1 test shows the exhaustive check never beats quick mode by more than the noise on cat. The exhaustive run is added after. The MythicSim cross-check goes into CI here.
+   **Outcome (owner, 2026-12-07):** quick mode isn't safe (the exhaustive check moved cat's set by +3.06 DPS), so every DPS
+   spec ships from a full exhaustive run. Each spec was quick-checked locally first (K 3, no exhaustive, rows capped) to show
+   it races and emits sane rankings; a spec upstream can't model well (no APL, absurd DPS, most candidates estimated)
+   is flagged, not shipped.
 3. AoE encounter.
 4. Tanks (§6 "Tanks"): boss model calibrated from the maintainer's UBRS logs and checked against them, TMI ranking in `prepped-sim`
    among sets at or above the threat floor (no upstream PR, owner 2026-12-07), Feral bear first, then Protection warrior and

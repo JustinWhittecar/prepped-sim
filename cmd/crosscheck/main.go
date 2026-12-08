@@ -10,6 +10,7 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"path/filepath"
 
 	"github.com/JustinWhittecar/prepped-sim/crosscheck"
 )
@@ -22,9 +23,8 @@ func main() {
 
 	var cands []crosscheck.Candidate
 	must(readJSON(*candPath, &cands))
-	f, err := os.Open(*dbPath)
-	must(err)
-	up, err := crosscheck.LoadUpstream(f)
+	// db.json's directory: leftover_db.json beside it holds items the engine races too.
+	up, _, err := crosscheck.LoadUpstreamDir(filepath.Dir(*dbPath))
 	must(err)
 	fmt.Printf("candidates: %s (%d); upstream: %s (%d items); K=%d\n", *candPath, len(cands), *dbPath, len(up), *k)
 

@@ -162,16 +162,50 @@ eq(R.cases[3].best[16], 502, "pvp case main hand")
 `)
 }
 
-func TestNestsRunsBySpecTierAndEncounter(t *testing.T) {
+func TestNestsRunsByTierAndEncounter(t *testing.T) {
 	aoe := cat()
 	aoe.Encounter, aoe.EncounterName = "aoe", "4 targets"
-	bear := cat()
-	bear.Spec, bear.Outcome.BestDPS = "FERAL_BEAR", 300
-	check(t, lua(t, cat(), bear, aoe), "FERAL_CAT.preraid", `
+	check(t, lua(t, cat(), aoe), "FERAL_CAT.preraid", `
 eq(R.single.encounter, "single target", "single")
 eq(R.aoe.encounter, "4 targets", "aoe")
-eq(ns.SimRankings.FERAL_BEAR.preraid.single.dps, 300, "bear")
 `)
+}
+
+// One file per spec (owner, 2026-12-07): a spec's run regenerates only data/sim/<SPEC>.lua, which adds its spec to
+// ns.SimRankings beside the others' files, as the addon loads them (its index first, then each spec's file).
+func TestEachSpecIsItsOwnFileThatAddsToTheOthers(t *testing.T) {
+	if got := emit.Path("FERAL_CAT"); got != "data/sim/FERAL_CAT.lua" {
+		t.Fatalf("Path = %q, want data/sim/FERAL_CAT.lua", got)
+	}
+	bear := cat()
+	bear.Spec, bear.Outcome.BestDPS = "FERAL_BEAR", 300
+	dir := t.TempDir()
+	for name, b := range map[string][]byte{"cat.lua": lua(t, cat()), "bear.lua": lua(t, bear)} {
+		if err := os.WriteFile(filepath.Join(dir, name), b, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	script := filepath.Join(dir, "check.lua")
+	src := `
+local ns = { SimRankings = { OTHER = { kept = true } } }
+assert(loadfile(arg[1]))("Prepped", ns)
+assert(loadfile(arg[2]))("Prepped", ns)
+assert(ns.SimRankings.OTHER.kept, "another spec's data is kept")
+assert(ns.SimRankings.FERAL_CAT.preraid.single.dps == 612.3, "cat")
+assert(ns.SimRankings.FERAL_BEAR.preraid.single.dps == 300, "bear")
+local fresh = {}
+assert(loadfile(arg[1]))("Prepped", fresh)
+assert(fresh.SimRankings.FERAL_CAT, "loaded alone, it makes the table")
+`
+	if err := os.WriteFile(script, []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := exec.Command("luajit", script, filepath.Join(dir, "cat.lua"), filepath.Join(dir, "bear.lua")).CombinedOutput(); err != nil {
+		t.Fatalf("luajit: %v\n%s", err, out)
+	}
+	if b, err := emit.Lua([]emit.Run{cat(), bear}); err == nil {
+		t.Fatalf("two specs in one file: no error; wrote\n%s", b)
+	}
 }
 
 func TestSameResultsGiveIdenticalBytes(t *testing.T) {
@@ -186,11 +220,11 @@ func TestSameResultsGiveIdenticalBytes(t *testing.T) {
 		r.Reference = [][]string{{"pvp", "profession"}, {"darkmoon", "profession", "pvp"}}
 		return r
 	}
-	bear := full()
-	bear.Spec = "FERAL_BEAR"
-	first := string(lua(t, full(), bear))
+	aoe := full()
+	aoe.Encounter = "aoe"
+	first := string(lua(t, full(), aoe))
 	for range 20 {
-		if again := string(lua(t, bear, full())); again != first {
+		if again := string(lua(t, aoe, full())); again != first {
 			t.Fatalf("output changed between runs:\n%s\n---\n%s", first, again)
 		}
 	}

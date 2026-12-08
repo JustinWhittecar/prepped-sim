@@ -18,7 +18,6 @@
 package main
 
 import (
-	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -58,7 +57,7 @@ func main() {
 	seed := flag.Int64("seed", 20261204, "the fixed RNG seed")
 	precision := flag.Float64("precision", 0.2, "target error, percent of the mean")
 	exhaustive := flag.Bool("exhaustive", false, "run §5 step 3, the exhaustive check around step 2's set")
-	outDir := flag.String("out", "", "write data/SimRankings.lua, report.md, changelog.txt and run.json here")
+	outDir := flag.String("out", "", "write data/sim/<SPEC>.lua, report.md, changelog.txt and run.json here")
 	previous := flag.String("previous", "", "the previous run's run.json, for the change report; none: first run")
 	planOut := flag.String("plan-out", "", "sharded: write step 3's pending combinations here and stop (an empty plan: the run finished)")
 	partials := flag.String("partials", "", "sharded: a directory of shard files (*.json) earlier shard jobs wrote")
@@ -92,12 +91,9 @@ func main() {
 	var all []search.Candidate
 	must(json.Unmarshal(candBytes, &all))
 	// Only items the engine has are raced (it refuses any other); the rest are "estimated": ranked by weights.
-	dbPath := filepath.Join(*upstream, "assets/database/db.json")
-	db, err := os.ReadFile(dbPath)
-	must(err)
-	up, err := crosscheck.LoadUpstream(bytes.NewReader(db))
-	must(err)
-	setNames, err := crosscheck.LoadSetNames(bytes.NewReader(db))
+	// Upstream's items are db.json's and leftover_db.json's: its loader merges both into the engine's tables.
+	dbPath := filepath.Join(*upstream, "assets/database")
+	up, setNames, err := crosscheck.LoadUpstreamDir(dbPath)
 	must(err)
 	var cands []search.Candidate
 	var estimated []int
@@ -110,7 +106,7 @@ func main() {
 			estimatedRanks[c.ID] = c.WeightRank
 		}
 	}
-	fmt.Printf("upstream: %s (%d items); %d of %d candidates estimated (not in it)\n", dbPath, len(up), len(estimated), len(all))
+	fmt.Printf("upstream: %s db.json + leftover_db.json (%d items); %d of %d candidates estimated (not in them)\n", dbPath, len(up), len(estimated), len(all))
 
 	var player *proto.Player
 	var tankProfile *tank.Profile
@@ -371,8 +367,9 @@ func main() {
 	}
 	lua, err := emit.Lua([]emit.Run{run})
 	must(err)
-	must(os.MkdirAll(filepath.Join(*outDir, "data"), 0o755))
-	must(os.WriteFile(filepath.Join(*outDir, "data", "SimRankings.lua"), lua, 0o644))
+	dataPath := filepath.Join(*outDir, filepath.FromSlash(emit.Path(specKey)))
+	must(os.MkdirAll(filepath.Dir(dataPath), 0o755))
+	must(os.WriteFile(dataPath, lua, 0o644))
 
 	next := report.Run{Spec: specKey, Tier: "preraid", Encounter: "single", Provenance: prov, Best: out.Best,
 		BestDPS: out.BestDPS, Rows: map[string][]report.Row{}, Names: name, Estimated: estimated,
@@ -407,7 +404,7 @@ func main() {
 	b, err := json.MarshalIndent([]report.Run{next}, "", " ")
 	must(err)
 	must(os.WriteFile(filepath.Join(*outDir, "run.json"), b, 0o644))
-	fmt.Printf("wrote %s: data/SimRankings.lua, report.md, changelog.txt, run.json\n", *outDir)
+	fmt.Printf("wrote %s: %s, report.md, changelog.txt, run.json\n", *outDir, emit.Path(specKey))
 }
 
 // shardFile: what a shard job writes: its results and its cost.
