@@ -100,8 +100,8 @@ var roguePlan = []profile.Consumable{
 // prepped-sim#19: the off hand had no stone and no poison. Each hand takes the first stone that fits it, and the
 // poisons go one to a hand in plan order, as upstream's default Rogue consumables put them.
 func TestBothHandsGetAStoneAndAPoison(t *testing.T) {
-	// 18392 and 18323, daggers (upstream's muti gear set): the sharpening stone fits both.
-	spec, _ := profile.Consumes(roguePlan, 18392, 18323)
+	// 12590 Felstriker and 18392 Distracting Dagger (upstream's muti gear set): the sharpening stone fits both.
+	spec, _ := profile.Consumes(roguePlan, 12590, 18392)
 	if spec.GetMhImbueId() != 12404 || spec.GetOhImbueId() != 12404 {
 		t.Errorf("stones: main hand %d, off hand %d; want Dense Sharpening Stone 12404 on both daggers",
 			spec.GetMhImbueId(), spec.GetOhImbueId())
@@ -119,7 +119,7 @@ func TestBothHandsGetAStoneAndAPoison(t *testing.T) {
 
 // With both hands filled, the two poisons are both used: neither is exclusive of the other.
 func TestTwoPoisonsOnTwoHandsAreNotExclusive(t *testing.T) {
-	if got := profile.Exclusive(roguePlan, 18392, 18323, false); len(got) != 0 {
+	if got := profile.Exclusive(roguePlan, 12590, 18392, false); len(got) != 0 {
 		t.Errorf("exclusive %v, want none", got)
 	}
 }
