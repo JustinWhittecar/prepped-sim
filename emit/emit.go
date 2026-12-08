@@ -22,7 +22,8 @@ type Provenance struct {
 	Seed          int64
 	TierName      string // "Pre-raid"
 	EncounterName string // "single target"
-	// Role: "healer" for a healer run (milestone 5); empty for DPS, written as before. A healer run's encounter key
+	// Role: "healer" for a healer run (milestone 5), RoleTank for a tank run (milestone 4, tank.go); empty for DPS,
+	// written as before. A healer run's encounter key
 	// is its Profile ("tank" or "group", the healing-demand profile it was ranked against), its numbers effective
 	// HPS, and Demand says which measured demand that was.
 	Role    string
@@ -51,6 +52,8 @@ type Run struct {
 	Estimated []int
 	// EnchantValues: each enchant's gain against no enchant in its slot, by export slot (search.EnchantValues).
 	EnchantValues map[string][]search.EnchantValue
+	// Tank: a tank run's figures (Provenance.Role RoleTank, milestone 4, tank.go).
+	Tank *Tank
 }
 
 // Case is one filter case (spec §5 step 6): the combinations of Prepped filters ("pvp", "profession",
@@ -183,9 +186,14 @@ func writeRun(w *bytes.Buffer, r Run) error {
 	fmt.Fprintf(w, "      %s = {\n", r.Encounter)
 	fmt.Fprintf(w, "        upstream = %s, run = %s, seed = %d, tier = %s, encounter = %s,\n",
 		str(r.Upstream), str(r.Date.UTC().Format(time.DateOnly)), r.Seed, str(r.TierName), str(r.EncounterName))
-	if r.Role == "" {
+	switch r.Role {
+	case "":
 		fmt.Fprintf(w, "        dps = %s,\n", num(r.Outcome.BestDPS))
-	} else {
+	case RoleTank:
+		if err := writeTank(w, r); err != nil {
+			return err
+		}
+	default:
 		fmt.Fprintf(w, "        role = %s, profile = %s, metric = \"hps\", demand = %s,\n", str(r.Role), str(r.Profile), str(r.Demand))
 		fmt.Fprintf(w, "        hps = %s,\n", num(r.Outcome.BestDPS))
 	}
@@ -214,9 +222,11 @@ func writeRun(w *bytes.Buffer, r Run) error {
 		w.WriteString(" },\n")
 	}
 	w.WriteString("        },\n")
-	if err := writeRows(w, r.Outcome.Rows); err != nil {
+	below, err := writeRows(w, r.Outcome.Rows)
+	if err != nil {
 		return err
 	}
+	writeBelowFloor(w, below)
 	if err := writeEnchants(w, r.EnchantValues); err != nil {
 		return err
 	}
@@ -240,23 +250,33 @@ func writeRun(w *bytes.Buffer, r Run) error {
 	return nil
 }
 
-// writeRows: each slot's top rows, by inventory slot.
-func writeRows(w *bytes.Buffer, rows map[string][]search.Row) error {
+// writeRows: each slot's top rows, by inventory slot; a tank row under the threat floor is left out and returned
+// (search.IsBelowFloor).
+func writeRows(w *bytes.Buffer, rows map[string][]search.Row) ([]int, error) {
 	bySlot := map[int][]search.Row{}
+	var below []int
 	for slot, list := range rows {
 		inv, ok := slotOf(slot)
 		if !ok {
-			return fmt.Errorf("rows: unknown slot %q", slot)
+			return nil, fmt.Errorf("rows: unknown slot %q", slot)
 		}
-		bySlot[inv] = list[:min(len(list), Rows)]
+		var kept []search.Row
+		for _, row := range list {
+			if math.IsInf(row.Delta, 0) || math.IsNaN(row.Delta) {
+				return nil, fmt.Errorf("rows: item %d has no DPS difference (%v)", row.ID, row.Delta)
+			}
+			if search.IsBelowFloor(row.Delta) {
+				below = append(below, row.ID)
+				continue
+			}
+			kept = append(kept, row)
+		}
+		bySlot[inv] = kept[:min(len(kept), Rows)]
 	}
 	w.WriteString("        slots = {\n")
 	for _, inv := range sortedKeys(bySlot) {
 		fmt.Fprintf(w, "          [%d] = {", inv)
 		for _, row := range bySlot[inv] {
-			if math.IsInf(row.Delta, 0) || math.IsNaN(row.Delta) {
-				return fmt.Errorf("rows: item %d has no DPS difference (%v)", row.ID, row.Delta)
-			}
 			fmt.Fprintf(w, " { %d, %s", row.ID, num(row.Delta))
 			switch {
 			case row.Tie:
@@ -272,7 +292,7 @@ func writeRows(w *bytes.Buffer, rows map[string][]search.Row) error {
 		w.WriteString(" },\n")
 	}
 	w.WriteString("        },\n")
-	return nil
+	return below, nil
 }
 
 // writeEnchants: each slot's enchant values, by inventory slot, best gain first.
