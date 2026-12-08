@@ -145,7 +145,12 @@ func main() {
 		must(err)
 		consHash = hash(b)
 		must(json.Unmarshal(b, &cons))
-		_, skipped := profile.Consumes(cons, 0)
+		// The spec map's own rows (a Rogue's poisons, which Prepped's plan has none of: prepped-sim#19). A healer or
+		// tank key isn't in the DPS spec map: nothing added.
+		if extra, err := profile.SpecConsumables(*spec); err == nil {
+			cons = append(cons, extra...)
+		}
+		_, skipped := profile.Consumes(cons, 0, 0)
 		for _, c := range skipped {
 			if c.Family != "weapon" { // weapon buffs are fitted per set, not skipped
 				fmt.Printf("consumable not simmed (upstream lacks it): %d %s\n", c.ID, c.Name)
@@ -320,7 +325,7 @@ func main() {
 		start := time.Now()
 		// Rows of which upstream uses only the first (two defensive potions; in tank mode every potion) are each
 		// valued against their group empty (spec §5 step 7).
-		exclusive := profile.Exclusive(cons, int32(out.Best["main hand"]), tankProfile != nil)
+		exclusive := profile.Exclusive(cons, int32(out.Best["main hand"]), int32(out.Best["off hand"]), tankProfile != nil)
 		tasks.Do(memo, "consumable values", search.CostValues, func() {
 			values = search.ConsumableValues(memo, out.Best, out.Enchants, plan, exclusive)
 		})

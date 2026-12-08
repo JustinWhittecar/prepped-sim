@@ -28,7 +28,7 @@ var catPlan = []profile.Consumable{
 
 func TestPreppedsPlanFillsUpstreamsConsumableSlots(t *testing.T) {
 	// 19323 The Unstoppable Force, a two-handed mace: the weightstone takes it (mask 9264), the sharpening stone doesn't.
-	spec, skipped := profile.Consumes(catPlan, 19323)
+	spec, skipped := profile.Consumes(catPlan, 19323, 0)
 
 	if spec.GetFoodId() != 250072 || !slices.Equal(spec.GetExtraIds(), []int32{12217}) {
 		t.Errorf("food %d, extras %v; want steak 250072 and chili 12217 as an extra", spec.GetFoodId(), spec.GetExtraIds())
@@ -51,7 +51,7 @@ func TestPreppedsPlanFillsUpstreamsConsumableSlots(t *testing.T) {
 
 func TestTheStoneFollowsTheMainHand(t *testing.T) {
 	// 19106 Ice Barbed Spear, a polearm: the sharpening stone takes it (mask 33219).
-	spec, _ := profile.Consumes(catPlan, 19106)
+	spec, _ := profile.Consumes(catPlan, 19106, 0)
 	if spec.GetMhImbueId() != 12404 {
 		t.Fatalf("main hand imbue %d, want Dense Sharpening Stone 12404 on a polearm", spec.GetMhImbueId())
 	}
@@ -68,11 +68,11 @@ var bearPotions = []profile.Consumable{
 // Two defensive potions fill one slot, so only the first is drunk: they're one exclusive group (spec §5 step 7).
 // Mighty Rage (offensive) has its own slot, unless potions share (tank mode). Free Action isn't upstream's.
 func TestPotionsSharingASlotAreExclusive(t *testing.T) {
-	got := profile.Exclusive(bearPotions, 0, false)
+	got := profile.Exclusive(bearPotions, 0, 0, false)
 	if len(got) != 1 || !slices.Equal(got[0], []int{13446, 13455}) {
 		t.Errorf("exclusive %v, want [[13446 13455]] (the defensive potions)", got)
 	}
-	got = profile.Exclusive(bearPotions, 0, true)
+	got = profile.Exclusive(bearPotions, 0, 0, true)
 	if len(got) != 1 || !slices.Equal(got[0], []int{13446, 13442, 13455}) {
 		t.Errorf("exclusive, potions sharing, %v, want [[13446 13442 13455]]", got)
 	}
@@ -82,8 +82,44 @@ func TestPotionsSharingASlotAreExclusive(t *testing.T) {
 // are raced as before. On a mace only the weightstone takes the main hand.
 func TestCatsPlanHasNoExclusiveGroups(t *testing.T) {
 	for _, mh := range []int32{19323, 19106} {
-		if got := profile.Exclusive(catPlan, mh, false); len(got) != 0 {
+		if got := profile.Exclusive(catPlan, mh, 0, false); len(got) != 0 {
 			t.Errorf("main hand %d: exclusive %v, want none", mh, got)
 		}
+	}
+}
+
+// A Rogue plan as the run sees it: Prepped's two stones, then the spec map's poisons (upstream's default Rogue
+// consumables: Instant Poison VI on the main hand, Deadly Poison IV on the off hand).
+var roguePlan = []profile.Consumable{
+	{ID: 12404, Name: "Dense Sharpening Stone", Family: "weapon"},
+	{ID: 12643, Name: "Dense Weightstone", Family: "weapon"},
+	{ID: 8928, Name: "Instant Poison VI", Family: "weapon"},
+	{ID: 8985, Name: "Deadly Poison IV", Family: "weapon"},
+}
+
+// prepped-sim#19: the off hand had no stone and no poison. Each hand takes the first stone that fits it, and the
+// poisons go one to a hand in plan order, as upstream's default Rogue consumables put them.
+func TestBothHandsGetAStoneAndAPoison(t *testing.T) {
+	// 18392 and 18323, daggers (upstream's muti gear set): the sharpening stone fits both.
+	spec, _ := profile.Consumes(roguePlan, 18392, 18323)
+	if spec.GetMhImbueId() != 12404 || spec.GetOhImbueId() != 12404 {
+		t.Errorf("stones: main hand %d, off hand %d; want Dense Sharpening Stone 12404 on both daggers",
+			spec.GetMhImbueId(), spec.GetOhImbueId())
+	}
+	if spec.GetMhWeaponImbueId() != 8928 || spec.GetOhWeaponImbueId() != 8985 {
+		t.Errorf("poisons: main hand %d, off hand %d; want Instant Poison VI 8928, Deadly Poison IV 8985",
+			spec.GetMhWeaponImbueId(), spec.GetOhWeaponImbueId())
+	}
+	// 22384 Persuader, a mace, in both hands: the weightstone on each.
+	spec, _ = profile.Consumes(roguePlan, 22384, 22384)
+	if spec.GetMhImbueId() != 12643 || spec.GetOhImbueId() != 12643 {
+		t.Errorf("stones on maces: %d, %d; want Dense Weightstone 12643 on both", spec.GetMhImbueId(), spec.GetOhImbueId())
+	}
+}
+
+// With both hands filled, the two poisons are both used: neither is exclusive of the other.
+func TestTwoPoisonsOnTwoHandsAreNotExclusive(t *testing.T) {
+	if got := profile.Exclusive(roguePlan, 18392, 18323, false); len(got) != 0 {
+		t.Errorf("exclusive %v, want none", got)
 	}
 }

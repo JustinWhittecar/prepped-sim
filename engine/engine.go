@@ -81,7 +81,7 @@ func (r *Racer) race(baseline search.Set, baseEnchants search.Enchants, challeng
 	}
 	base.SimOptions.Precision = &proto.SimPrecision{TargetErrorPct: r.Precision}
 	// Each challenger's lane fits the Dense stones to its own weapons (upstream's adjustCandidateImbues).
-	base.Raid.Parties[0].Players[0].Consumables, _ = profile.Consumes(r.Consumables, int32(baseline["main hand"]))
+	base.Raid.Parties[0].Players[0].Consumables, _ = profile.Consumes(r.Consumables, int32(baseline["main hand"]), int32(baseline["off hand"]))
 	req := &proto.BulkSimRequest{BaseRequest: base, AllResults: top == 0, TopResults: int32(top)}
 	for i, c := range challengers {
 		cr, err := profile.Build(r.Player, c, enchants[i], r.Seed)

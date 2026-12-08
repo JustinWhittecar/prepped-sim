@@ -40,7 +40,7 @@ func tankMode(spec, upstream, calPath string, floor float64, seed int64) (*proto
 // Prepped's plan lists Major Healing Potion before Greater Stoneshield; Stoneshield takes far more off.
 func tankPlan(r *engine.Racer, cands []search.Candidate, cons []profile.Consumable) []profile.Consumable {
 	set := search.Run(noRace{}, cands, search.Options{K: 1, Exclude: referenceFilters()}).Best
-	exclusive := profile.Exclusive(cons, int32(set["main hand"]), true)
+	exclusive := profile.Exclusive(cons, int32(set["main hand"]), int32(set["off hand"]), true)
 	if len(exclusive) == 0 {
 		return cons
 	}
