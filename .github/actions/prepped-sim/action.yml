@@ -43,6 +43,10 @@ inputs:
     slug:
         description: The run's artifact slug (class_spec).
         required: true
+    tank-hit-scale:
+        description: 'EXPERIMENT, tank specs only: every boss swing this many times the fitted size (1: as fitted).'
+        required: false
+        default: '1'
 outputs:
     pending:
         description: 'Stage: true if step 3 or a task waits for a round of shards.'
@@ -71,6 +75,7 @@ runs:
               SHARDS: ${{ inputs.shards }}
               SHARD: ${{ inputs.shard }}
               FINAL: ${{ inputs.final }}
+              HIT_SCALE: ${{ inputs.tank-hit-scale }}
           run: |
               set -o pipefail
               RUN="$RUNNER_TEMP/run"
@@ -84,6 +89,10 @@ runs:
               # the specs marked ship run on CI (Feral bear, owner 2026-12-07), and in quick mode: tank races cull
               # nothing, so the exhaustive check would race its whole field.
               tank="$(jq -r --arg s "$SPEC" '.specs[] | select(.prepped == $s) | if .ship then "ship" else "hold" end' tank/specs.json)"
+              if [ -z "$tank" ] && [ "$HIT_SCALE" != 1 ]; then
+                  echo "::error::tank_hit_scale is for tank specs; $SPEC is not one"
+                  exit 1
+              fi
               case "$tank" in
                   hold)
                       echo "::error::$SPEC: tank rankings ship for Feral bear only (owner 2026-12-07); the others stay on weights"
@@ -99,7 +108,10 @@ runs:
                           echo "::error::$SPEC is a tank: dispatch with k 8 or more (spec §6 \"Tanks\"), not $K"
                           exit 1
                       fi
-                      args+=(-tank calibration/ubrs.json) ;;
+                      args+=(-tank calibration/ubrs.json -tank-hit-scale "$HIT_SCALE")
+                      if [ "$HIT_SCALE" != 1 ]; then
+                          echo "::warning::EXPERIMENT: the ranking boss's hits are $HIT_SCALE times the fitted size"
+                      fi ;;
               esac
               if [ "$EXHAUSTIVE" = true ]; then args+=(-exhaustive); fi
               # Earlier jobs' chunk rows and races, replayed instead of raced again.

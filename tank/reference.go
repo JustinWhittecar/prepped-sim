@@ -23,8 +23,10 @@ var classOf = map[string]string{"Druid FERAL_BEAR": tanklog.Bear, "Warrior PROTE
 
 // Reference: spec's tank profile against the ranking boss: the pooled model tuned against player, healing at
 // the logged healing per second on that class's tanks of those bosses (every tank's when the class has none), the
-// spec's healing model otherwise, and the calibration's threat floor (floor > 0 overrides it).
-func Reference(cal tanklog.Calibration, spec string, player *proto.Player, healing *proto.HealingModel, floor float64, seed int64) (*Profile, error) {
+// spec's healing model otherwise, and the calibration's threat floor (floor > 0 overrides it). hitScale (an
+// experiment; 1: the fitted boss) makes every swing that many times the size (Model.ScaleHits) and the healing on the
+// tank follow its intake (IntakeScale).
+func Reference(cal tanklog.Calibration, spec string, player *proto.Player, healing *proto.HealingModel, floor, hitScale float64, seed int64) (*Profile, error) {
 	var bosses []tanklog.Boss
 	for _, enc := range RefBosses {
 		for _, b := range cal.Bosses {
@@ -43,11 +45,19 @@ func Reference(cal tanklog.Calibration, spec string, player *proto.Player, heali
 	if m, err = m.Tune(player, 200, seed); err != nil {
 		return nil, err
 	}
+	if hitScale <= 0 {
+		return nil, fmt.Errorf("hit scale %v: want more than 0 (1: the fitted boss)", hitScale)
+	}
+	scaled := m.ScaleHits(hitScale)
 	h := googleProto.Clone(healing).(*proto.HealingModel)
 	h.Hps = healed(bosses, classOf[spec])
 	if h.Hps == 0 {
 		h.Hps = healed(bosses, "")
 	}
+	if hitScale != 1 {
+		h.Hps *= IntakeScale(m, scaled)
+	}
+	m = scaled
 	if floor <= 0 {
 		floor = cal.Threat.Floor
 	}

@@ -18,15 +18,16 @@ import (
 const tankPrecision = 1.0
 
 // tankMode: tank mode's player (the tank spec map's) and profile (spec §6): the ranking boss from the calibration
-// at calPath, its healing and its threat floor (floor > 0 overrides the calibration's).
-func tankMode(spec, upstream, calPath string, floor float64, seed int64) (*proto.Player, *tank.Profile) {
+// at calPath, its healing and its threat floor (floor > 0 overrides the calibration's), its hits hitScale times the
+// fitted size (an experiment; 1: as fitted).
+func tankMode(spec, upstream, calPath string, floor, hitScale float64, seed int64) (*proto.Player, *tank.Profile) {
 	player, healing, err := tank.Player(spec, upstream)
 	must(err)
 	b, err := os.ReadFile(calPath)
 	must(err)
 	var cal tanklog.Calibration
 	must(json.Unmarshal(b, &cal))
-	p, err := tank.Reference(cal, spec, player, healing, floor, seed)
+	p, err := tank.Reference(cal, spec, player, healing, floor, hitScale, seed)
 	must(err)
 	fmt.Printf("tank mode: %s (%d kills %s to %s); boss %+v; healing %.0f HPS; threat floor %.1f TPS\n",
 		calPath, cal.Source.Kills, cal.Source.From, cal.Source.To, p.Boss, p.Healing.Hps, p.Floor)
