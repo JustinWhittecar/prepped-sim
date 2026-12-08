@@ -146,6 +146,30 @@ func Pool(name string, level int32, bosses ...tanklog.Boss) (Model, error) {
 	return m, nil
 }
 
+// ScaleHits: the model with every swing k times the size (an experiment, -tank-hit-scale: a raid boss's hits on the
+// same swing timer and spread). The specials are folded into the swings, so they scale with them; the magic spell
+// doesn't. k = 1 is the model unchanged.
+func (m Model) ScaleHits(k float64) Model {
+	if k == 1 {
+		return m
+	}
+	m.Name = fmt.Sprintf("%s, hits x%g", m.Name, k)
+	m.MinBaseDamage = round(m.MinBaseDamage*k, 1)
+	m.MeleeBasePerSecond = round(m.MeleeBasePerSecond*k, 2)
+	m.SpecialBasePerSecond = round(m.SpecialBasePerSecond*k, 2)
+	return m
+}
+
+// IntakeScale: how many times the tank's intake before mitigation (melee and specials, plus the spell) scaled is of
+// fitted's: what the healing on the tank scales by with the hits, so the healers keep up as they do in the logs.
+func IntakeScale(fitted, scaled Model) float64 {
+	before := fitted.MeleeBasePerSecond + fitted.MagicBasePerSecond
+	if before <= 0 {
+		return 1
+	}
+	return (scaled.MeleeBasePerSecond + scaled.MagicBasePerSecond) / before
+}
+
 // uniform: the even distribution [min, min × (1 + spread)] with this mean and standard deviation.
 func uniform(mean, sd float64) (min, spread float64) {
 	w := sd * math.Sqrt(12)

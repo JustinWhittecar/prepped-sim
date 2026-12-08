@@ -47,6 +47,10 @@ on:
                 description: Run ID the change report compares against (empty = the last successful run of this spec on this branch)
                 type: string
                 default: ''
+            tank_hit_scale:
+                description: EXPERIMENT, tank specs only - every ranking-boss swing this many times the fitted size, healing scaled with intake (1 = as fitted)
+                type: string
+                default: '1'
 permissions:
     contents: read
 concurrency:
@@ -212,6 +216,7 @@ jobs:
                   exhaustive-slots: ${{ inputs.exhaustive_slots }}
                   shards: ${{ inputs.shards }}
                   slug: ${{ steps.names.outputs.slug }}
+                  tank-hit-scale: ${{ inputs.tank_hit_scale }}
 
     shards-1:
         needs: prepare
@@ -278,6 +283,7 @@ jobs:
                   exhaustive-chunk: ${{ inputs.exhaustive_chunk }}
                   exhaustive-slots: ${{ inputs.exhaustive_slots }}
                   slug: ${{ needs.prepare.outputs.slug }}
+                  tank-hit-scale: ${{ inputs.tank_hit_scale }}
 
     combine-1:
         needs: [prepare, shards-1]
@@ -307,6 +313,7 @@ jobs:
                   exhaustive-slots: ${{ inputs.exhaustive_slots }}
                   shards: ${{ inputs.shards }}
                   slug: ${{ needs.prepare.outputs.slug }}
+                  tank-hit-scale: ${{ inputs.tank_hit_scale }}
 
     shards-2:
         needs: [prepare, combine-1]
@@ -340,6 +347,7 @@ jobs:
                   exhaustive-chunk: ${{ inputs.exhaustive_chunk }}
                   exhaustive-slots: ${{ inputs.exhaustive_slots }}
                   slug: ${{ needs.prepare.outputs.slug }}
+                  tank-hit-scale: ${{ inputs.tank_hit_scale }}
 
     # Two rounds are enough: the reference's check, then the allowing cases' (each seeded from the reference's best
     # set, so they wait for it, but not for each other). A third round would be a change to the search: fail.
@@ -367,6 +375,7 @@ jobs:
                   exhaustive-slots: ${{ inputs.exhaustive_slots }}
                   shards: ${{ inputs.shards }}
                   slug: ${{ needs.prepare.outputs.slug }}
+                  tank-hit-scale: ${{ inputs.tank_hit_scale }}
 
     # Spec §2 Handoff: after whichever stage finished the run, open (or update) a PR against Prepped's main with the
     # run's data/sim/<SPEC>.lua (that spec's file only) and report.md, from the run's artifact (.github/scripts/handoff.sh). GITHUB_TOKEN can't open a

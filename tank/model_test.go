@@ -2,6 +2,7 @@ package tank_test
 
 import (
 	"math"
+	"reflect"
 	"testing"
 
 	"github.com/JustinWhittecar/prepped-sim/tank"
@@ -73,5 +74,43 @@ func TestEverySpecLoads(t *testing.T) {
 		if p.Rotation == nil || h.BurstWindow != 6 || p.Race == proto.Race_RaceUnknown || p.Race == proto.Race_RaceBloodElf {
 			t.Errorf("%s: player %v healing %v, want a rotation, a race and the TMI window", key, p.Race, h)
 		}
+	}
+}
+
+// The hit-size experiment (-tank-hit-scale): scale 1 is the fitted model unchanged; scale k makes every swing, and so
+// the specials folded into them, k times the size, at the same rate and spread, and leaves the magic spell alone.
+func TestScaleHitsMultipliesTheSwingsOnly(t *testing.T) {
+	m, _ := tank.FromBoss(madeUp())
+	if got := m.ScaleHits(1); !reflect.DeepEqual(got, m) {
+		t.Errorf("scale 1 changed the model: %+v, want %+v", got, m)
+	}
+	s := m.ScaleHits(1.5)
+	if math.Abs(s.MinBaseDamage-1.5*m.MinBaseDamage) > 0.1 || s.DamageSpread != m.DamageSpread || s.SwingSpeed != m.SwingSpeed ||
+		s.MeleeRate != m.MeleeRate {
+		t.Errorf("scale 1.5: swing min %.1f spread %.4f speed %.3f; want %.1f, %.4f, %.3f", s.MinBaseDamage, s.DamageSpread,
+			s.SwingSpeed, 1.5*m.MinBaseDamage, m.DamageSpread, m.SwingSpeed)
+	}
+	if math.Abs(s.MeleeBasePerSecond-1.5*m.MeleeBasePerSecond) > 0.01 || math.Abs(s.SpecialBasePerSecond-1.5*m.SpecialBasePerSecond) > 0.01 {
+		t.Errorf("scale 1.5: melee %.2f/s specials %.2f/s, want 1.5 times %.2f and %.2f", s.MeleeBasePerSecond,
+			s.SpecialBasePerSecond, m.MeleeBasePerSecond, m.SpecialBasePerSecond)
+	}
+	if s.MagicMin != m.MagicMin || s.MagicMax != m.MagicMax || s.MagicBasePerSecond != m.MagicBasePerSecond || s.MagicCD != m.MagicCD {
+		t.Errorf("scale 1.5 changed the magic spell: %+v", s)
+	}
+	if s.Name == m.Name {
+		t.Errorf("a scaled model keeps its name %q; the run's boss must show the scale", s.Name)
+	}
+}
+
+// Healing on the tank follows its intake before mitigation: the scaled swings plus the unscaled spell, over the fitted
+// model's; scale 1 leaves it alone.
+func TestIntakeScale(t *testing.T) {
+	m, _ := tank.FromBoss(madeUp())
+	if f := tank.IntakeScale(m, m.ScaleHits(1)); f != 1 {
+		t.Errorf("scale 1: healing times %v, want 1", f)
+	}
+	want := (2*m.MeleeBasePerSecond + m.MagicBasePerSecond) / (m.MeleeBasePerSecond + m.MagicBasePerSecond)
+	if f := tank.IntakeScale(m, m.ScaleHits(2)); math.Abs(f-want) > 1e-3 {
+		t.Errorf("scale 2: healing times %.4f, want %.4f", f, want)
 	}
 }
