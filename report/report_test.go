@@ -154,7 +154,7 @@ func TestItemsMissingUpstreamAreListedAsEstimated(t *testing.T) {
 
 	md, _ := report.Diff([]report.Run{r}, []report.Run{r})
 
-	if want := "Estimated (missing upstream): Feralheart Cowl (226815), item 226816\n"; !strings.Contains(md, want) {
+	if want := "Estimated (missing upstream, or a trinket effect it has no code for): Feralheart Cowl (226815), item 226816\n"; !strings.Contains(md, want) {
 		t.Errorf("want %q in\n%s", want, md)
 	}
 }
@@ -168,7 +168,7 @@ func TestOnlyEstimatedItemsAPlayerCouldBeShownAreListed(t *testing.T) {
 
 	md, _ := report.Diff([]report.Run{r}, []report.Run{r})
 
-	if want := "Estimated (missing upstream): Cowl (301), Mask (303); +2 more lower-ranked items\n"; !strings.Contains(md, want) {
+	if want := "Estimated (missing upstream, or a trinket effect it has no code for): Cowl (301), Mask (303); +2 more lower-ranked items\n"; !strings.Contains(md, want) {
 		t.Errorf("want %q in\n%s", want, md)
 	}
 }

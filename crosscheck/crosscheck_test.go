@@ -218,3 +218,62 @@ func upstreamDir() string {
 	}
 	return filepath.Join("..", "..", "src", "forever")
 }
+
+// Trinkets whose value is an effect the engine has no code for (owner 2026-12-08): db.json's itemEffects say what a
+// trinket does beyond its stats; registered says whether upstream has code for the item (core.HasItemEffect).
+// Shapes as wowsims/forever v1.0.30 has them: Smotts' Compass (on-use), Hand of Justice (proc, modelled), Royal Seal
+// of Eldre'Thalas (an equip aura with stats its item stats lack), Briarwood Reed (a bare equip aura: its stats are
+// the item's own), a stat-only trinket, a neck with no effect, and a head piece with an on-use. leftover_db.json has no effect data
+// at all: its trinkets are gadgets (Gnomish Death Ray) whose only value is the use.
+func TestUnmodelledTrinkets(t *testing.T) {
+	dir := t.TempDir()
+	db := `{"items":[
+ {"id":4130,"name":"Smotts' Compass","type":12,"scalingOptions":{"0":{"stats":{"2":10}}},
+  "itemEffects":[{"buffId":1293340,"onUse":{"cooldownMs":120000}}]},
+ {"id":11815,"name":"Hand of Justice","type":12,"scalingOptions":{"0":{"stats":{"14":12,"15":12}}},
+  "itemEffects":[{"buffId":15601,"proc":{"icdMs":2000,"procChance":0.03}}]},
+ {"id":273840,"name":"Cursed Murloc Eye","type":12,"itemEffects":[{"buffId":1,"proc":{}}]},
+ {"id":18469,"name":"Royal Seal of Eldre'Thalas","type":12,"scalingOptions":{"0":{"stats":{"4":22}}},
+  "itemEffects":[{"buffId":1318480,"effectDurationMs":-1,"scalingOptions":{"0":{"stats":{"13":16}}}}]},
+ {"id":12930,"name":"Briarwood Reed","type":12,"scalingOptions":{"0":{"stats":{"4":15,"5":15}}},
+  "itemEffects":[{"buffId":1301707}]},
+ {"id":15411,"name":"Mark of Fordring","type":2,"scalingOptions":{"0":{"stats":{"18":14}}}},
+ {"id":90001,"name":"A stat-only trinket","type":12,"scalingOptions":{"0":{"stats":{"0":10}}}},
+ {"id":226801,"name":"Head with a use","type":1,"itemEffects":[{"buffId":2,"onUse":{}}]}]}`
+	leftover := `{"items":[{"id":10645,"name":"Gnomish Death Ray","type":12,"scalingOptions":{"0":{"ilvl":48}}},
+ {"id":25,"name":"Worn Shortsword","type":13}]}`
+	for name, s := range map[string]string{"db.json": db, "leftover_db.json": leftover} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(s), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	trinkets, err := crosscheck.LoadTrinketsDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	registered := func(id int32) bool { return id == 11815 }
+	got := crosscheck.Unmodelled(trinkets, registered)
+	want := map[int]string{4130: "on-use", 273840: "proc", 18469: "stat aura", 10645: "no effect data (leftover_db.json)"}
+	if len(got) != len(want) {
+		t.Errorf("unmodelled %v, want %v", got, want)
+	}
+	for id, why := range want {
+		if got[id] != why {
+			t.Errorf("%d: %q, want %q", id, got[id], why)
+		}
+	}
+	// Registered: the engine models it, whatever the client data says.
+	if _, ok := got[11815]; ok {
+		t.Error("Hand of Justice has upstream code and is raced")
+	}
+	// Without any leftover_db.json (an older tag): db.json alone.
+	if err := os.Remove(filepath.Join(dir, "leftover_db.json")); err != nil {
+		t.Fatal(err)
+	}
+	if trinkets, err = crosscheck.LoadTrinketsDir(dir); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := crosscheck.Unmodelled(trinkets, registered)[10645]; ok {
+		t.Error("no leftover_db.json, yet its gadget is listed")
+	}
+}

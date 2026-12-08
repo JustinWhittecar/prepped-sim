@@ -102,18 +102,20 @@ func main() {
 	dbPath := filepath.Join(*upstream, "assets/database")
 	up, setNames, err := crosscheck.LoadUpstreamDir(dbPath)
 	must(err)
-	var cands []search.Candidate
-	var estimated []int
-	estimatedRanks := map[int]int{}
+	// So is a trinket whose value is an effect the engine has no code for (owner 2026-12-08): raced, it would count
+	// its stats alone. engine's init registered upstream's item effects (sim.RegisterAll), so HasItemEffect knows.
+	trinkets, err := crosscheck.LoadTrinketsDir(dbPath)
+	must(err)
+	unmodelled := crosscheck.Unmodelled(trinkets, core.HasItemEffect)
+	cands, estimated, estimatedRanks := splitCandidates(all, up, unmodelled)
+	fmt.Printf("upstream: %s db.json + leftover_db.json (%d items); %d of %d candidates estimated (not in them, or a trinket whose effect upstream has no code for)\n", dbPath, len(up), len(estimated), len(all))
 	for _, c := range all {
-		if _, ok := up[c.ID]; ok {
-			cands = append(cands, c)
-		} else {
-			estimated = append(estimated, c.ID)
-			estimatedRanks[c.ID] = c.WeightRank
+		if why, ok := unmodelled[c.ID]; ok && c.Slot == "trinket" {
+			if _, in := up[c.ID]; in {
+				fmt.Printf("trinket estimated (upstream has no code for its effect: %s): %d %s\n", why, c.ID, c.Name)
+			}
 		}
 	}
-	fmt.Printf("upstream: %s db.json + leftover_db.json (%d items); %d of %d candidates estimated (not in them)\n", dbPath, len(up), len(estimated), len(all))
 
 	// A healer spec (heal/specmap.json) runs on the healer racer against both demand profiles (healer.go).
 	if hs, err := heal.SpecFor(*spec); err == nil {
@@ -633,4 +635,24 @@ func (noRace) Race(_ search.Set, cs []search.Set) []search.Result {
 		out[i] = search.Result{Set: c, Delta: -1, PairedErr: 1}
 	}
 	return out
+}
+
+// splitCandidates: the candidates the engine races, and the "estimated" ones Prepped ranks by weights (their IDs in
+// candidate order, with each one's rank by weights in its slot): those missing from upstream's items (up), and the
+// trinkets whose effect upstream has no code for (unmodelled, crosscheck.Unmodelled).
+func splitCandidates(all []search.Candidate, up crosscheck.Upstream, unmodelled map[int]string) ([]search.Candidate, []int, map[int]int) {
+	var raced []search.Candidate
+	var estimated []int
+	ranks := map[int]int{}
+	for _, c := range all {
+		_, have := up[c.ID]
+		_, effect := unmodelled[c.ID]
+		if have && !effect {
+			raced = append(raced, c)
+			continue
+		}
+		estimated = append(estimated, c.ID)
+		ranks[c.ID] = c.WeightRank
+	}
+	return raced, estimated, ranks
 }

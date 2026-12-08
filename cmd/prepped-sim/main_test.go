@@ -1,6 +1,14 @@
 package main
 
-import "testing"
+import (
+	"path/filepath"
+	"slices"
+	"testing"
+
+	"github.com/JustinWhittecar/prepped-sim/crosscheck"
+	"github.com/JustinWhittecar/prepped-sim/search"
+	"github.com/wowsims/forever/sim/core"
+)
 
 func TestTheRunnerImageIsGitHubsImageOSAndVersion(t *testing.T) {
 	cases := []struct {
@@ -19,5 +27,58 @@ func TestTheRunnerImageIsGitHubsImageOSAndVersion(t *testing.T) {
 				t.Errorf("runnerImage = %q, want %q", got, c.want)
 			}
 		})
+	}
+}
+
+// splitCandidates: an item upstream's data lacks is estimated, and so is a trinket whose value is an effect the engine
+// has no code for (crosscheck.Unmodelled, owner 2026-12-08); every other candidate is raced.
+func TestUnmodelledTrinketsAreEstimated(t *testing.T) {
+	all := []search.Candidate{
+		{ID: 17904, Slot: "trinket", WeightRank: 1}, // raced
+		{ID: 4130, Slot: "trinket", WeightRank: 2},  // Smotts' Compass: its on-use has no upstream code
+		{ID: 226822, Slot: "waist", WeightRank: 3},  // not in upstream's data
+		{ID: 226801, Slot: "head", WeightRank: 1},   // raced
+	}
+	up := crosscheck.Upstream{17904: {}, 4130: {}, 226801: {}}
+	unmodelled := map[int]string{4130: "on-use"}
+	raced, estimated, ranks := splitCandidates(all, up, unmodelled)
+	var ids []int
+	for _, c := range raced {
+		ids = append(ids, c.ID)
+	}
+	if !slices.Equal(ids, []int{17904, 226801}) {
+		t.Errorf("raced %v, want [17904 226801]", ids)
+	}
+	if !slices.Equal(estimated, []int{4130, 226822}) {
+		t.Errorf("estimated %v, want [4130 226822]", estimated)
+	}
+	if ranks[4130] != 2 || ranks[226822] != 3 || len(ranks) != 2 {
+		t.Errorf("weight ranks %v, want 4130:2 226822:3", ranks)
+	}
+}
+
+// The pinned upstream's own data and code (engine's init registers its item effects): the trinkets the owner asked
+// about on 2026-12-08 all have upstream code, so they stay raced; on TMI a damage effect is worth nothing, and that is
+// the sim's answer, not a gap. Smotts' Compass (an on-use), Royal Seal of Eldre'Thalas (a stat aura) and the Gnomish
+// Death Ray (leftover_db.json, no effect data) have none.
+func TestPinnedUpstreamsUnmodelledTrinkets(t *testing.T) {
+	trinkets, err := crosscheck.LoadTrinketsDir(filepath.Join(upstreamDir(), "assets", "database"))
+	if err != nil {
+		t.Fatalf("the pinned upstream checkout: %v", err)
+	}
+	if len(trinkets) < 200 {
+		t.Fatalf("%d trinkets in the pinned upstream's databases, want 200 or more", len(trinkets))
+	}
+	got := crosscheck.Unmodelled(trinkets, core.HasItemEffect)
+	for id, why := range map[int]string{4130: "on-use", 18469: "stat aura", 10645: "no effect data (leftover_db.json)"} {
+		if got[id] != why {
+			t.Errorf("%d: %q, want %q", id, got[id], why)
+		}
+	}
+	for id, name := range map[int]string{11815: "Hand of Justice", 13965: "Blackhand's Breadth",
+		272437: "Adaptive Combat Assistant", 22321: "Heart of Wyrmthalak", 10455: "Chained Essence of Eranikus"} {
+		if why, ok := got[id]; ok {
+			t.Errorf("%s %d estimated (%s), but upstream has code for it", name, id, why)
+		}
 	}
 }
