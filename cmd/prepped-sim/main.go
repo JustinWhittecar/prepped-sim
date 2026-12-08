@@ -72,7 +72,7 @@ func main() {
 	slotsCap := flag.Int("exhaustive-slots", 0, "TEST ONLY: give only the first n slots a runner-up in step 3 (2^n - 1 combinations); 0: all")
 	tankCal := flag.String("tank", "", "tank mode (spec §6): rank by TMI among sets at or above the threat floor, against the boss in this calibration (calibration/ubrs.json); -spec is a tank spec map key (tank/specs.json)")
 	tankFloor := flag.Float64("tank-floor", 0, "tank mode: the threat floor in TPS; 0: the calibration's")
-	nearWindow := flag.Float64("near-window", 0, "step 5b's near-tie window in the run's metric; 0: the role's (2 DPS, tank mode search.NearTMI)")
+	faction := flag.String("faction", "Alliance", "the faction Prepped's export left the other side's items out for (spec §4: Alliance, the owner's); written as each run's faction")
 	flag.Parse()
 
 	begin := time.Now()
@@ -115,14 +115,13 @@ func main() {
 		runHealer(healerFlags{Spec: hs, Upstream: *upstream, OutDir: *outDir, Previous: *previous, PlanIn: *planIn,
 			PlanOut: *planOut, MemoIn: *memoIn, MemoOut: *memoOut, EnchPath: *enchPath, Exhaustive: *exhaustive,
 			Seed: *seed, Iterations: *healerIterations, K: *k, Rows: *rows, Pct: *healerDemandPct, Cands: cands, All: all,
-			Estimated: estimated, EstimatedRanks: estimatedRanks, ConsPath: *consPath, CandBytes: candBytes})
+			Estimated: estimated, EstimatedRanks: estimatedRanks, ConsPath: *consPath, CandBytes: candBytes, Faction: *faction})
 		return
 	}
 	var player *proto.Player
 	var tankProfile *tank.Profile
 	if *tankCal != "" {
 		player, tankProfile = tankMode(*spec, *upstream, *tankCal, *tankFloor, *seed)
-		search.NearWindow = search.NearTMI
 		set := false
 		flag.Visit(func(f *flag.Flag) { set = set || f.Name == "precision" })
 		if !set {
@@ -131,9 +130,6 @@ func main() {
 	} else {
 		player, err = profile.SpecPlayer(*spec, *upstream)
 		must(err)
-	}
-	if *nearWindow > 0 {
-		search.NearWindow = *nearWindow
 	}
 	var cons []profile.Consumable
 	consHash := "none"
@@ -168,6 +164,9 @@ func main() {
 		}
 	}
 	racer = &engine.Racer{Player: player, Consumables: cons, Seed: *seed, Precision: *precision, Tank: tankProfile}
+	// Step 5b's near-tie window is search.NearShare of the best set's figure (DPS, tank mode -TMI): the baseline of
+	// near's race against it, which every race leaves in BaselineDPS (memo replays included).
+	search.NearBase = func(search.Set) float64 { return racer.BaselineDPS }
 	if tankProfile != nil {
 		cons = tankPlan(racer, cands, cons)
 		racer.Consumables = cons
@@ -380,7 +379,7 @@ func main() {
 	specKey := (*spec)[strings.LastIndex(*spec, " ")+1:]
 	run := emit.Run{
 		Spec: specKey, Tier: "preraid", Encounter: "single",
-		Provenance: emit.Provenance{Upstream: prov.UpstreamTag, Date: now, Seed: *seed, TierName: "Pre-raid", EncounterName: "single target"},
+		Provenance: emit.Provenance{Upstream: prov.UpstreamTag, Date: now, Seed: *seed, TierName: "Pre-raid", EncounterName: "single target", Faction: *faction},
 		Outcome:    out, Reference: refCombos, Cases: cases, Estimated: estimated, EnchantValues: enchValues,
 	}
 	for _, v := range values {

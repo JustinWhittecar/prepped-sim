@@ -1,23 +1,30 @@
 package search
 
 import (
+	"math"
 	"slices"
 	"sort"
 )
 
-// NearDPS: an alternative within this many DPS of the best set is a near tie, offered beside it (spec §5 step 5b;
-// user, 2026-12-06: treat a near tie like a tie, within 2 DPS). Prepped's tie rule then lets a worn one win.
+// NearShare: an alternative within this share of the best set's figure is a near tie, offered beside it (spec §5
+// step 5b; owner 2026-12-07: 0.5%, shared by every role: about 4.8 DPS on cat, 7 TMI on bear). Prepped's tie rule
+// then lets a worn one win. It replaced a flat 2 DPS (user 2026-12-06) and the tank's provisional 20 TMI.
+const NearShare = 0.005
+
+// NearDPS: the window when no NearBase is set (tests, and runs from before NearShare): a flat 2.
 const NearDPS = 2.0
 
-// NearTMI: tank mode's near-tie window, in TMI (spec §6 "Tanks": provisional, pending the owner). The first bear run
-// on CI (2026-12-07, precision 1%, best set 1405 TMI) raced its near alternatives to a paired SE of 6-7 TMI: an
-// alternative within TieSE of those (about 20) is one the tie rule can't tell from the best set. 20 is 1.4% of the
-// best set's TMI; rows in one slot spread over 60-180 TMI. NearDPS (2) would admit only the noise's own ties.
-const NearTMI = 20.0
+// NearBase: the best set's figure the window is NearShare of (DPS, a healer's HPS, a tank's score -TMI: its size
+// counts), asked after near's race against best. A run sets it for its racer before the search; nil: NearDPS.
+var NearBase func(best Set) float64
 
-// NearWindow: how far behind the best set a near alternative may be, in the run's metric: NearDPS for DPS, NearTMI
-// in tank mode. A run sets it once, before the search (one spec, one role, per process).
-var NearWindow = NearDPS
+// nearWindow: how far behind best a near alternative may be, in the run's unit.
+func nearWindow(best Set) float64 {
+	if NearBase == nil {
+		return NearDPS
+	}
+	return NearShare * math.Abs(NearBase(best))
+}
 
 // MaxNear: the near alternatives kept per filter case, best first (coordinator, 2026-12-06: 8).
 const MaxNear = 8
@@ -34,10 +41,10 @@ const SlotOptions = 3
 // player sees ranked).
 const NearDepth = 15
 
-// Near is one multi-slot alternative to the best set that loses by NearWindow or less (step 5b).
+// Near is one multi-slot alternative to the best set that loses by nearWindow or less (step 5b).
 type Near struct {
 	Set       Set     // the whole alternative set: the best set with some slots swapped
-	Delta     float64 // its DPS (tank: score) against the best set (>= -NearWindow)
+	Delta     float64 // its DPS (tank: score) against the best set (>= -nearWindow)
 	PairedErr float64
 	SetID     int // the item set it completes; 0 for one of step 3's combinations
 	Pieces    int // how many of SetID's pieces it wears
@@ -47,7 +54,7 @@ type Near struct {
 // (step 3's finalists), each once, and only those that swap in two or more items (one swapped item is a row). A
 // set completion is a subset of two or more of an item set's unworn pieces, one per slot, from cands' top NearDepth
 // per slot, with the pieces best already wears kept (see completions). An alternative that wins outside the tie
-// group is a miss of the search, returned apart; the rest with Delta >= -NearWindow are near, best first, at most
+// group is a miss of the search, returned apart; the rest with Delta >= -nearWindow(best) are near, best first, at most
 // MaxNear. Misses are best first.
 func near(race func(Set, []Set) []Result, cands []Candidate, best Set, others []Set) (nears, misses []Near) {
 	type alt struct {
@@ -74,12 +81,14 @@ func near(race func(Set, []Set) []Result, cands []Candidate, best Set, others []
 	for i, a := range alts {
 		challengers[i] = a.set
 	}
-	for i, res := range race(best, challengers) {
+	results := race(best, challengers)
+	window := nearWindow(best)
+	for i, res := range results {
 		n := Near{Set: alts[i].set, Delta: res.Delta, PairedErr: res.PairedErr, SetID: alts[i].setID, Pieces: alts[i].pieces}
 		switch {
 		case wins(res.Delta, res.PairedErr):
 			misses = append(misses, n)
-		case res.Delta >= -NearWindow:
+		case res.Delta >= -window:
 			nears = append(nears, n)
 		}
 	}

@@ -296,3 +296,14 @@ eq(c[2].diff, -2, "second") eq(c[2].swap[16], 503, "second main hand")
 	}
 	t.Fatalf("no line with the near swap:\n%s", file)
 }
+
+// A run names the faction its candidates were exported for (spec §4: the reference profile's, Alliance): Prepped tells a
+// player of the other side that side's items fall back to weights. Empty: not written (runs from before).
+func TestARunNamesItsFaction(t *testing.T) {
+	r := cat()
+	r.Faction = "Alliance"
+	check(t, lua(t, r), "FERAL_CAT.preraid.single", `eq(R.faction, "Alliance", "faction")`)
+	if b := lua(t, cat()); strings.Contains(string(b), "faction = ") {
+		t.Errorf("a run without a faction writes one")
+	}
+}

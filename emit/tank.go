@@ -25,7 +25,7 @@ func writeTank(w *bytes.Buffer, r Run) error {
 	w.WriteString("        -- Tank (prepped-sim SPEC §6): ranked by TMI among sets at or above the threat floor. tmi is the best set's;\n" +
 		"        -- every slots, near and consumables figure is a TMI difference against it (best's TMI minus the row's: negative\n" +
 		"        -- takes more damage; Prepped shows it as % more or less damage taken). belowFloor: items whose set falls under the\n" +
-		"        -- floor, never ranked. near lists alternatives within NearTMI (search.NearTMI) TMI of the best set. Rounded to 0.1.\n")
+		"        -- floor, never ranked. near lists alternatives within 0.5% of its TMI (search.NearShare). Rounded to 0.1.\n")
 	fmt.Fprintf(w, "        role = %s, metric = \"tmi\", tmi = %s, tps = %s, floor = %s, boss = %s,\n",
 		str(RoleTank), num(-r.Outcome.BestDPS), num(r.Tank.TPS), num(r.Tank.Floor), str(r.Tank.Boss))
 	return nil

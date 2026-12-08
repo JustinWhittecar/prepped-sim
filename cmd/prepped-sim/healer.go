@@ -57,7 +57,8 @@ type healerInputs struct {
 	K, Rows     int
 	Pct         float64 // the demand's percentile of the kills
 	Memo        *heal.Memo
-	Exhaustive  bool // refused: quick mode only
+	Exhaustive  bool   // refused: quick mode only
+	Faction     string // the export's side (spec §4), written as each run's faction
 }
 
 // healerResult: a run per profile, in healerProfiles' order, and the sims it took.
@@ -100,6 +101,8 @@ func healerRuns(in healerInputs) (healerResult, error) {
 		}
 		r := &heal.Racer{Player: player, Consumables: in.Consumables, Demand: d, Objective: heal.CapThenHeadroom,
 			Seed: in.Seed, Iterations: in.Iterations, Memo: memo}
+		// Step 5b's near-tie window: search.NearShare of the best set's effective HPS (the run's hps).
+		search.NearBase = func(best search.Set) float64 { return r.DPS(best, nil) }
 		opts := search.Options{K: in.K, Rows: in.Rows, Exclude: exclude, Near: true}
 		out := search.Run(r, in.Cands, opts)
 		caseOpts := search.Options{K: in.K, Exclude: exclude, Near: true}
@@ -117,7 +120,7 @@ func healerRuns(in healerInputs) (healerResult, error) {
 			Spec: key, Tier: "preraid", Encounter: p,
 			Provenance: emit.Provenance{Upstream: in.UpstreamTag, Date: in.Date, Seed: in.Seed, TierName: "Pre-raid",
 				EncounterName: p + " healer", Role: "healer", Profile: p, Demand: demandText(d, df.Pooled.Kills, dungeon),
-				Class: strings.ToUpper(class)},
+				Class: strings.ToUpper(class), Faction: in.Faction},
 			Outcome: out, Reference: search.ReferenceCombinations(in.Cands, out.Best, caseOpts), Cases: cases,
 		})
 	}
@@ -147,6 +150,7 @@ type healerFlags struct {
 	EstimatedRanks                             map[int]int
 	ConsPath                                   string // Prepped's consumable plan; none: the build's own
 	CandBytes                                  []byte
+	Faction                                    string
 }
 
 // runHealer: a healer spec's whole run, the healer side of main.
@@ -182,7 +186,7 @@ func runHealer(f healerFlags) {
 	now := time.Now().UTC()
 	fmt.Printf("healer: %s (%s); candidates %d; seed %d; %d iterations per set; K %d; quick mode; demand percentile %v\n",
 		f.Spec.Prepped, f.Spec.Build, len(f.Cands), f.Seed, f.Iterations, f.K, f.Pct)
-	res, err := healerRuns(healerInputs{Spec: f.Spec, Cands: f.Cands, Consumables: cons, Upstream: f.Upstream,
+	res, err := healerRuns(healerInputs{Spec: f.Spec, Cands: f.Cands, Consumables: cons, Upstream: f.Upstream, Faction: f.Faction,
 		UpstreamTag: tag, Date: now, Seed: f.Seed, Iterations: f.Iterations, K: f.K, Rows: f.Rows, Pct: f.Pct, Memo: memo,
 		Exhaustive: f.Exhaustive})
 	healerSims.Add(res.Sims)

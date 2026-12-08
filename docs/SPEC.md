@@ -68,6 +68,14 @@ Every ranking is made against one shared reference profile. CI never sees a play
   retribution and shadow Human, enhancement Dwarf), or the class's first race where no preset sets one (mage and rogue Human).
   The **weapon slot only**
   is also run once per race that has a weapon-type racial. No Blood Elves; Skyborne races are on both factions.
+- **Faction: Alliance** (the owner's; 2026-12-07). Forever's races are on both factions (the cat's Tauren included), so
+  the race doesn't set it; the faction only decides which items a set may hold. Prepped's export runs as Alliance and
+  leaves the other side's items out (Horde PvP vendors; Horde reputation rewards, from SimGear's reps and, for Alterac
+  Valley and Arathi Basin, Prepped's own list). `-faction` (default Alliance) names the side in each run (`faction`, §10),
+  and must match the export. A Horde player reads the same run: Prepped hides the Alliance-only items in it, weights
+  fill those slots, and the header says "Ranked for Alliance". Per-faction runs are a later owner choice. Before
+  2026-12-07 Alterac Valley's Frostwolf items reached the candidates: the first bear run's best set wore Stormpike and
+  Frostwolf Insignia together, and Sentinel's Leather Pants (Silverwing Sentinels, Alliance) were already right.
 - **Professions:** none. Profession-locked items stay in the candidate list, tagged, and Prepped hides them unless
   the player has the profession.
 - **Spec map:** a pinned file mapping each Prepped spec to its upstream spec, talent string and APL. Upstream specs don't map one
@@ -130,7 +138,8 @@ For each spec, tier and encounter:
    sharded run makes them in its last stage.
 5. **Per-slot rankings:** race each slot's alternatives with the best set as the **baseline**. Each row gets its delta and
    `paired_error_to_baseline`, and it is flagged **"≈"** when |delta| < 3 × that error. This is also the fallback order when a player filters an item out.
-   **5b. Near alternatives** (decision: **near-ties within 2 DPS, user 2026-12-06**; `search/near.go`). The rows only swap one
+   **5b. Near alternatives** (decision: **near-ties within 0.5% of the best set's figure, shared by every role, owner
+   2026-12-07**, was 2 DPS, user 2026-12-06; `search/near.go`). The rows only swap one
    slot, so a multi-slot alternative such as a set bonus never reaches Prepped. After each filter case's best set is final
    (the reference's and each allowing case's after steps 3 and 4, each hiding case's after its reopen), its **near
    alternatives** are raced against it in one race, with the same racer, seed, precision and enchants as its rows (the
@@ -144,7 +153,9 @@ For each spec, tier and encounter:
      combination a player wears must be raced). Per set, the **64** subsets whose in-place losses sum least are raced
      (`MaxSubsets`; Feralheart on cat has about 2,000, and Cap + Epaulets + Walkers + Bands ranks about 17th).
    - **Step 3's finalists:** every combination in the exhaustive check's final race (none in quick mode).
-   Kept: alternatives that swap in **two or more items** (one item is a row) and lose by **NearDPS = 2.0** DPS or less,
+   Kept: alternatives that swap in **two or more items** (one item is a row) and lose by **`NearShare` = 0.5%** of the best set's
+   figure or less (`NearBase`: the baseline of the near race, so DPS, a healer's effective HPS, a tank's TMI; about 4.8 DPS
+   on cat, 7 TMI on bear),
    once each, best first, **at most 8** per case. Prepped treats one like a tie: a worn near alternative wins (§10).
    **A win is a miss, not a near tie:** an alternative that beats the best set outside the tie group (3 paired SE and
    0.05 DPS) means the search missed it. A case without rows (allowing and hiding cases) adopts it as its best set and
@@ -442,12 +453,9 @@ others, an exhaustive tank run and K below 8.
   cull nothing, so step 3 would race its whole field (2^n combinations, n about 16).
 - **Precision 1%** unless `-precision` is given (`tankPrecision`): TMI varies far more per iteration than DPS, and at the DPS
   default of 0.2% most lanes would run to the 40000 cap. At 1% the paired SE of a row or near alternative is about 6-7 TMI.
-- **Near-tie window `search.NearTMI` = 20 TMI** (provisional, pending the owner), in place of the DPS bound of 2
-  (`search.NearWindow`, `-near-window` overrides it). Derivation: the first CI bear run's near alternatives were raced to a
-  paired SE of 5.8-7.0 TMI, so the tie rule's 3 paired SE is about 20: an alternative within it is one the sim can't tell from
-  the best set, which is what a near tie means for DPS. 20 is 1.4% of the best set's 1405 TMI; one slot's 15 rows spread
-  over 60-180 TMI (head 0 to -139), so the window admits set completions, not plainly worse sets. 2 TMI would admit only
-  alternatives already inside the noise. Prepped reads the same value (`Sim.METRICS.tmi.near`).
+- **Near-tie window: the shared 0.5%** (owner 2026-12-07), about 7 TMI on the first run's 1405. It sits near the TMI
+  noise (the near alternatives' paired SE was 5.8-7.0 TMI at 1% precision), so bear near ties will be rare; accepted. It
+  replaced a provisional 20 TMI (`NearTMI`, the tie rule's 3 paired SE).
 - **Potions** (cause of the first run's Major Healing Potion at -272 TMI and Greater Stoneshield at exactly 0): not an
   upstream bug, and no bear-form drop. Both are upstream **defensive** potions, which fill one `ConsumesSpec` slot, so only the
   plan's first is drunk (Prepped's plan lists Major Healing Potion first). Valuing a consumable as "the plan without it" then
@@ -488,7 +496,7 @@ No best set came near the 589 TPS floor, so nothing fell below it in these runs.
   boss pools his swings before armor, so the debuff is left out there too.
 - Spikes from physical specials (folded into the melee). One magic spell per boss stands in for all of its spells.
 - `RaceTop` in tank mode races every row: no early culling. Exhaustive tank runs cost the full field; tanks run quick mode.
-- ~~Near ties use the DPS bound~~: **done** (#12), `NearTMI` 20, provisional.
+- ~~Near ties use the DPS bound~~: **done** (#12), the shared 0.5% (owner 2026-12-07).
 - The change report (`report`) still labels figures DPS. Chance of death is not used.
 - The healing model's HPS is a fixed logged average, so TMI measures spikes net of steady healing.
 - ~~Potions in tank mode look wrong~~: **fixed** (#12, "Tank run settings" above): exclusive potions.
@@ -591,9 +599,11 @@ The report also produces a **plain-language player changelog entry** for the rel
   gathering and fishing gloves (844, 845, 846, 865, 906, 909, 8210). Haste-only enchants (Arcanum of Rapidity 2543,
   Gloves - Minor Haste 931) carry a pseudo-stat, so they are simmed.
 
-- **Near alternatives** (§5 step 5b; decision: near-ties within 2 DPS, user 2026-12-06): in each filter case, only when
+- **Faction:** `faction = "Alliance"`, the side the candidates were exported for (§4, `-faction`); the other side's
+  items are not in the run. Runs from before 2026-12-07 have none.
+- **Near alternatives** (§5 step 5b; decision: 0.5% shared, owner 2026-12-07): in each filter case, only when
   it has any, `near = { { diff = -1.8, swap = { [3] = 226790, [8] = 226794, [9] = 226788 } }, }`: at most 8
-  alternatives to `best` that swap in two or more items and lose by 2 DPS or less, best first. `diff` is the DPS against
+  alternatives to `best` that swap in two or more items and lose by 0.5% of its figure or less, best first. `diff` is the DPS against
   `best` at 0.1 precision, never above 0 (an alternative that wins is a miss, §5 step 5b; one ahead inside the noise is
   0); `swap` uses `best`'s inventory slot numbers (rings 11/12, trinkets 13/14, weapons 16/17, relic
   18) and lists only the slots that differ from `best` (0: the slot left empty, e.g. an off hand beside a two-hander).
@@ -660,7 +670,7 @@ dependency, for healers and the estimated fallback. Credit wowsims/forever (MIT)
 4. Tanks (§6 "Tanks"): boss model calibrated from the maintainer's UBRS logs and checked against them, TMI ranking in `prepped-sim`
    among sets at or above the threat floor (no upstream PR, owner 2026-12-07), Feral bear first, then Protection warrior and
    paladin. Started 2026-12-07; re-check the boss model, floor and healing against the raid that opens 2026-12-09.
-   **Shipping (owner 2026-12-07): Feral bear only** (#12: potions, `NearTMI`, K 8, run.yml, Prepped's display); Warrior and
+   **Shipping (owner 2026-12-07): Feral bear only** (#12: potions, the near-tie window, K 8, run.yml, Prepped's display); Warrior and
    Paladin stay on weights (#13).
 5. Healers. Started 2026-12-07 on the maintainer's UBRS logs (owner); see §6 "Healers". Built: the demand profiles
    (tank and group, per boss), the mana-sustain check and effective-HPS model on upstream's raw healing, the healer
@@ -682,7 +692,6 @@ dependency, for healers and the estimated fallback. Credit wowsims/forever (MIT)
   - Drakkisath's Pierce Armor;
   - ~~the Prepped-side display~~: **done** for the bear (Prepped's tank half of #29: "% less damage taken", provenance with
     the boss model and floor, "Below floor" flags);
-  - the near-tie window, 20 TMI (#12), is provisional pending the owner;
   - Warrior and Paladin tanks (#13).
 - Inferring the tier from attunements and progress (for the "Auto" tier default).
 - Personal sims (Prepped export → local `prepped-sim` → import): later, not designed yet. Also the prerequisite for Prep % in DPS.
