@@ -47,6 +47,12 @@ The two databases have separate jobs:
     missing item into one of three cases: "upstream dropped a duplicate", "not in upstream's data at all", or "Prepped ID is stale". Check in game which ID
     actually drops. A live item goes upstream as an `ItemAllowList` (or overrides) PR, batched. A stale ID is fixed in Prepped's data.
     Items waiting on a PR stay "estimated".
+  - **Unmodelled trinkets (owner 2026-12-08)** are "estimated" too: a trinket upstream has, whose game data
+    (`itemEffects`) lists an on-use, a proc or a stat aura, but which upstream registers no code for (`core.HasItemEffect`).
+    Raced, only its stats would count. leftover_db.json's trinkets carry no effect data at all (they are gadgets: Gnomish
+    Death Ray, Goblin Mortar) and are estimated unless registered. A bare equip aura (a buff ID and nothing else) does not count:
+    its stats are the item's own (Briarwood Reed) or it does nothing a sim measures (mount speed, water breathing). Trinkets
+    only; a modelled effect that does nothing for the metric (a damage proc on a tank's TMI) is still raced.
 
 ## 4. Reference profile
 

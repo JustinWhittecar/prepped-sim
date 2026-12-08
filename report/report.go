@@ -162,7 +162,7 @@ func section(md *strings.Builder, old []Run, n Run) (changelog []string) {
 		if lower > 0 {
 			list = strings.TrimPrefix(fmt.Sprintf("%s; +%d more lower-ranked items", list, lower), "; ")
 		}
-		fmt.Fprintf(md, "\nEstimated (missing upstream): %s\n", list)
+		fmt.Fprintf(md, "\nEstimated (missing upstream, or a trinket effect it has no code for): %s\n", list)
 	}
 	enchantSection(md, o, ok, n)
 	nearSection(md, n)

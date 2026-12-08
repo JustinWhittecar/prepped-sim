@@ -210,3 +210,90 @@ func LoadUpstreamDir(dir string) (Upstream, map[int]string, error) {
 	}
 	return up, names, nil
 }
+
+// itemTypeTrinket is upstream's proto ItemType for a trinket (ItemType_ItemTypeTrinket).
+const itemTypeTrinket = 12
+
+// Trinket: what upstream's game data says a trinket does beyond its stats. Effect names the first of its effects
+// the sim would need code for ("on-use", "proc", "stat aura"; "" for none); NoData: leftover_db.json's, which carries
+// no effect data at all.
+type Trinket struct {
+	Effect string
+	NoData bool
+}
+
+// LoadTrinketsDir: every trinket in upstream's database directory (db.json and, when present, leftover_db.json),
+// by item ID. An effect is an on-use, a proc, or an aura carrying stats (its own scaling stats or a stacking aura):
+// the item stats hold none of them. A bare equip aura (a buff ID and nothing else) is not one: the generator
+// writes such an aura's stats into the item's (Briarwood Reed), or it does nothing a sim counts (mount speed,
+// water breathing).
+func LoadTrinketsDir(dir string) (map[int]Trinket, error) {
+	out := map[int]Trinket{}
+	for _, name := range []string{"leftover_db.json", "db.json"} { // db.json last: it wins
+		b, err := os.ReadFile(filepath.Join(dir, name))
+		if errors.Is(err, fs.ErrNotExist) && name == "leftover_db.json" {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		var db struct {
+			Items []struct {
+				ID          int `json:"id"`
+				Type        int `json:"type"`
+				ItemEffects []struct {
+					OnUse          json.RawMessage            `json:"onUse"`
+					Proc           json.RawMessage            `json:"proc"`
+					ScalingOptions map[string]json.RawMessage `json:"scalingOptions"`
+					StackingAura   json.RawMessage            `json:"stackingAura"`
+				} `json:"itemEffects"`
+			} `json:"items"`
+		}
+		if err := json.Unmarshal(b, &db); err != nil {
+			return nil, fmt.Errorf("%s: %w", name, err)
+		}
+		for _, it := range db.Items {
+			if it.Type != itemTypeTrinket {
+				continue
+			}
+			t := Trinket{NoData: name == "leftover_db.json"}
+		effects:
+			for _, e := range it.ItemEffects {
+				switch {
+				case e.OnUse != nil:
+					t.Effect = "on-use"
+				case e.Proc != nil:
+					t.Effect = "proc"
+				case len(e.ScalingOptions) > 0 || e.StackingAura != nil:
+					t.Effect = "stat aura"
+				default:
+					continue
+				}
+				break effects
+			}
+			out[it.ID] = t
+		}
+	}
+	return out, nil
+}
+
+// Unmodelled (owner 2026-12-08): the trinkets whose value is an effect the engine has no code for, by item ID, each
+// with why: its effect, or "no effect data (leftover_db.json)". registered(id): whether upstream registered code for
+// the item (core.HasItemEffect); a registered trinket is raced whatever its data says. Racing one of these would
+// count its stats alone; they are estimated from Prepped's weights instead. A trinket with stats and no effect is a
+// stat stick the engine races in full.
+func Unmodelled(trinkets map[int]Trinket, registered func(int32) bool) map[int]string {
+	out := map[int]string{}
+	for id, t := range trinkets {
+		if registered(int32(id)) {
+			continue
+		}
+		switch {
+		case t.NoData:
+			out[id] = "no effect data (leftover_db.json)"
+		case t.Effect != "":
+			out[id] = t.Effect
+		}
+	}
+	return out
+}
