@@ -78,7 +78,7 @@ func (r *Racer) lanes(set search.Set, enchants search.Enchants, drops [][]int) [
 		if i > 0 {
 			plan = without(plan, drops[i-1])
 		}
-		req.Raid.Parties[0].Players[0].Consumables, _ = profile.Consumes(plan, int32(set["main hand"]))
+		req.Raid.Parties[0].Players[0].Consumables, _ = profile.Consumes(plan, int32(set["main hand"]), int32(set["off hand"]))
 		return req
 	}
 	rule := &precisionRule{values: make([][]float64, len(drops)+1), targetPct: r.Precision, tank: r.Tank != nil}

@@ -168,7 +168,7 @@ func runHealer(f healerFlags) {
 		must(err)
 		consHash = hash(b)
 		must(json.Unmarshal(b, &cons))
-		_, skipped := profile.Consumes(cons, 0)
+		_, skipped := profile.Consumes(cons, 0, 0)
 		for _, c := range skipped {
 			if c.Family != "weapon" { // weapon buffs are fitted per set, not skipped
 				fmt.Printf("consumable not simmed (upstream lacks it): %d %s\n", c.ID, c.Name)

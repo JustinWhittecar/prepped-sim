@@ -102,7 +102,7 @@ func (r *Racer) tankRequest(set search.Set, enchants search.Enchants) *proto.Rai
 		panic(err)
 	}
 	req.SimOptions.SaveAllValues = true
-	req.Raid.Parties[0].Players[0].Consumables, _ = profile.Consumes(r.Consumables, int32(set["main hand"]))
+	req.Raid.Parties[0].Players[0].Consumables, _ = profile.Consumes(r.Consumables, int32(set["main hand"]), int32(set["off hand"]))
 	return req
 }
 

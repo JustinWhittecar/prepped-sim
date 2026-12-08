@@ -77,7 +77,7 @@ func TestTankPotionsEachTakeDamageOff(t *testing.T) {
 		{ID: 13442, Name: "Mighty Rage Potion", Family: "potion"},
 		{ID: 13455, Name: "Greater Stoneshield Potion", Family: "potion"},
 	}
-	exclusive := profile.Exclusive(r.Consumables, int32(bearSet["main hand"]), true)
+	exclusive := profile.Exclusive(r.Consumables, int32(bearSet["main hand"]), int32(bearSet["off hand"]), true)
 	got := search.ConsumableValues(r, bearSet, nil, []int{13446, 13442, 13455}, exclusive)
 	heal, rage, stone := got[0], got[1], got[2]
 	if !(heal.Value > search.TieSE*heal.PairedErr) {

@@ -28,6 +28,18 @@ type specRow struct {
 	// clip timings, distance and facing come from; the row's own player fields win over it. "": none.
 	Settings string          `json:"settings"`
 	Player   json.RawMessage `json:"player"`
+	// Consumables: rows the run adds after Prepped's plan, for what the plan has no row for (a Rogue's poisons:
+	// Prepped has none, prepped-sim#19). Family "weapon" rows go on the hands by Consumes's rule.
+	Consumables []Consumable `json:"consumables"`
+}
+
+// SpecConsumables: the spec map's own consumable rows for key, to add after Prepped's plan; none for most specs.
+func SpecConsumables(key string) ([]Consumable, error) {
+	r, err := row(key)
+	if err != nil {
+		return nil, err
+	}
+	return r.Consumables, nil
 }
 
 // row: the spec map's row for a Prepped spec key ("Druid FERAL_CAT").

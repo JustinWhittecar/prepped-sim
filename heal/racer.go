@@ -71,7 +71,7 @@ func (r *Racer) Request(set search.Set, enchants search.Enchants) (*proto.RaidSi
 	}
 	p := req.Raid.Parties[0].Players[0]
 	if r.Consumables != nil {
-		p.Consumables, _ = profile.Consumes(r.Consumables, int32(set["main hand"]))
+		p.Consumables, _ = profile.Consumes(r.Consumables, int32(set["main hand"]), int32(set["off hand"]))
 	} else {
 		p.Consumables = googleProto.Clone(r.Player.Consumables).(*proto.ConsumesSpec)
 	}

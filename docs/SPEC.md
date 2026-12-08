@@ -65,7 +65,10 @@ Every ranking is made against one shared reference profile. CI never sees a play
   gets blessings **and** totems. **No world buffs**, because they don't apply in Forever raids.
 - **Consumables:** read from Prepped's own consumables data for the spec, with the same role, floor and Jujus-filter
   rules, so gear and consumable recommendations can't disagree. Requests built by `prepped-sim` set them explicitly (siml runs
-  leave out the potions and conjured items the upstream site adds).
+  leave out the potions and conjured items the upstream site adds). Weapon buffs go on **both hands**: each hand
+  takes the first stone or oil that fits it, and weapon imbues (poisons) go one to a hand in plan order, main hand first.
+  Prepped has no Rogue poisons, so the spec map adds upstream's default Rogue pair after the plan (Instant Poison VI main
+  hand, Deadly Poison IV off hand; prepped-sim#19, 2026-12-08). Before this the off hand had no stone and no poison.
 - **Filters:** the reference best set leaves out **PvP and profession-locked items** and keeps reputation and Darkmoon items
   (owner, 2026-12-04). Prepped's own defaults hide nothing, which made the reference a Grand Marshal set. See §5 step 6 for other filter states.
 - **Race:** one reference race per spec (the best racials, since every class is on both factions). Feral cat: **Tauren**
