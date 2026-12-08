@@ -37,6 +37,7 @@ import (
 	"github.com/JustinWhittecar/prepped-sim/crosscheck"
 	"github.com/JustinWhittecar/prepped-sim/emit"
 	"github.com/JustinWhittecar/prepped-sim/engine"
+	"github.com/JustinWhittecar/prepped-sim/heal"
 	"github.com/JustinWhittecar/prepped-sim/ledger"
 	"github.com/JustinWhittecar/prepped-sim/profile"
 	"github.com/JustinWhittecar/prepped-sim/report"
@@ -78,7 +79,7 @@ func main() {
 	// The last line, which the Run workflow reads for throughput: every bulk and lane run (gear search, enchant
 	// pass, cases, consumable values) and the wall time.
 	defer func() {
-		sims := int64(0)
+		sims := healerSims.Load()
 		if racer != nil {
 			sims = racer.Sims.Load()
 		}
@@ -108,6 +109,14 @@ func main() {
 	}
 	fmt.Printf("upstream: %s db.json + leftover_db.json (%d items); %d of %d candidates estimated (not in them)\n", dbPath, len(up), len(estimated), len(all))
 
+	// A healer spec (heal/specmap.json) runs on the healer racer against both demand profiles (healer.go).
+	if hs, err := heal.SpecFor(*spec); err == nil {
+		runHealer(healerFlags{Spec: hs, Upstream: *upstream, OutDir: *outDir, Previous: *previous, PlanIn: *planIn,
+			PlanOut: *planOut, MemoIn: *memoIn, MemoOut: *memoOut, EnchPath: *enchPath, Exhaustive: *exhaustive,
+			Seed: *seed, Iterations: *healerIterations, K: *k, Rows: *rows, Pct: *healerDemandPct, Cands: cands, All: all,
+			Estimated: estimated, EstimatedRanks: estimatedRanks, ConsPath: *consPath, CandBytes: candBytes})
+		return
+	}
 	var player *proto.Player
 	var tankProfile *tank.Profile
 	if *tankCal != "" {

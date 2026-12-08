@@ -189,7 +189,7 @@ runner in milestone 1, before any release cadence is promised.
 |---|---|---|
 | DPS | DPS | Yes |
 | Tank | Lowest TMI among sets whose TPS is at or above the threat floor (owner 2026-12-07; not chance of death). A threat-first setting is available per setup. | Milestone 4, started 2026-12-07 on the maintainer's dungeon logs (§6 "Tanks"); re-checked against the raid that opens 2026-12-09. TMI is computed in `prepped-sim` from single sims' metrics, with no upstream PR (owner 2026-12-07): upstream's bulk ranks on raid DPS only (`ranking.go:155`). |
-| Healer | Effective HPS (no overhealing) among sets that last the fight on mana, against a healing-demand profile for each role: **tank** and **group** (owner, 2026-12-07). **Cap, then headroom (user 2026-12-07):** sets that last and cover the demand rank first, by headroom; the rest after, by capped effective HPS (see "Healers" below) | **No.** Milestone 5 started 2026-12-07 on dungeon logs (UBRS); Priest only, and on a model, not a healing sim (below). Healers stay on SimGear weights in Prepped until the owner accepts the model. |
+| Healer | Effective HPS (no overhealing) among sets that last the fight on mana, against a healing-demand profile for each role: **tank** and **group** (owner, 2026-12-07). **Cap, then headroom (user 2026-12-07):** sets that last and cover the demand rank first, by headroom; the rest after, by capped effective HPS (see "Healers" below) | **Priest Holy and Discipline**, quick mode. Milestone 5 started 2026-12-07 on dungeon logs (UBRS); Priest only, and on a model, not a healing sim (below). A spec's rankings ship when the owner merges its handoff PR; Paladin, Shaman and Druid healers stay on SimGear weights. |
 
 ### Healers (milestone 5)
 
@@ -270,10 +270,31 @@ one: it doesn't downrank to the demand, so its healing per mana is the rotation'
 default) at the run's seed, scored per iteration; challengers are compared to the baseline by **paired per-iteration
 differences** at common seeds. The deciding measure (above) replaces DPS everywhere the search reads a race, and the
 best set's reported figure is its capped effective HPS; the tie rule is unchanged in number: a win needs more than 3 paired SE and more than 0.05 HPS. K, the slot-by-slot step, rows (step 5) and near
-alternatives (step 5b) work as they are. Not adapted: no adaptive culling (every set runs all its iterations), so the
-exhaustive check (step 3) is out of reach and healers run **quick mode only**; `engine.Memo` wraps the bulk racer only
-(the healer racer remembers sets within one process). `cmd/healcheck` is the local quick check: every healer spec's
-status, upstream's pre-raid priest gear judged against every boss and profile, and with `-candidates` the quick search.
+alternatives (step 5b) work as they are, rings and trinkets included (their rows are keyed by the export slot,
+`finger` and `trinket`, which emit writes under 11 and 13; issue #5 was healcheck printing them by position). Not
+adapted: no adaptive culling (every set runs all its iterations), so the exhaustive check (step 3) is out of reach and
+healers run **quick mode only**: a local Holy run (K 5, 500 iterations, both profiles) is about 3,500 sims in 2
+minutes, while step 3's 16k combinations per profile would run each in full. `cmd/healcheck` is the local quick check:
+every healer spec's status, upstream's pre-raid priest gear judged against every boss and profile, and with
+`-candidates` the quick search.
+
+**Healer runs** (`cmd/prepped-sim`, `run.yml`; issue #4). A spec in `heal/specmap.json` runs through `cmd/prepped-sim`
+and so the Run workflow, on the healer racer instead of the bulk one (`cmd/prepped-sim/healer.go`). **One run per
+spec ranks both profiles** (decision 2026-12-07, this PR): the tank healer demand, then the group healer demand, each
+the pooled UBRS bosses at `-demand-pct` of the kills (p50 by default), `-iterations` per set (500), the run's seed. Each
+profile gets the quick search with rows and step 5b, the hiding filters' cases and the allowing ones; both go into
+the spec's one file as two encounters, so one dispatch makes one handoff PR. `-exhaustive` and shard jobs are refused
+with the reason. Not run for healers (the healer racer can't race them): the enchant pass and enchant values (rows are
+unenchanted) and consumable values; Prepped keeps weights there. Prepped's consumable plan is worn, as for DPS.
+`report.md` opens with a note that its figures are effective HPS and the two demands. The handoff opens healer PRs as
+drafts (it marks every non-exhaustive run so); the owner's merge is the model's acceptance.
+
+**Memo** (`heal.Memo`). `engine.Memo` keys DPS races by the bulk racer's seed, precision and plan; the healer racer's
+races are all made from its sets' sim outputs, so `heal.Memo` remembers those, keyed by every input of the sim (player,
+consumable plan, seed, iterations, fight length, target dummies, set), with `engine.Memo`'s file contract: a stage
+writes `-memo-out`, a later one reads `-memo-in`. In the staged workflow a healer run finishes in its prepare stage (an
+empty plan); any later stage replays every sim (checked locally: 3,531 sims, then 0 on replay, identical bytes). The
+memo also sims a set raced twice at once only once.
 
 **First result (2026-12-07, local, Holy and Disc on upstream's pre-raid gear, p50 demand).** Holy lasts on every boss
 and profile but Lord Valthalak's group profile, covering the demand in all but two (Valthalak group, Emberseer group,
@@ -295,8 +316,16 @@ group (for example back −5.6 ± 0.2 and −6.1 ± 0.9, hands −0.5 ± 0.0 and
 | Druid RESTORATION | Not simmed: no healing spells upstream. Needs upstream work. |
 
 **Output** (`emit`): a healer run has `role = "healer"`, `profile` (`"tank"` or `"group"`, also its encounter key),
-`metric = "hps"`, `demand` (which measured demand it was ranked against) and `hps` in place of `dps`; every figure in
-it is effective HPS. A run without a role is DPS, written as before.
+`metric = "hps"`, `demand` (which measured demand it was ranked against, worded for Prepped's provenance: "466 HPS over
+53 s, median of 46 UBRS boss kills"), `class` (`"PRIEST"`) and `hps` in place of `dps`; every figure in it is effective
+HPS. A run that names a class is that class's only in Prepped: `HOLY` and `RESTORATION` are two classes' spec keys. A
+run without a role is DPS, written as before, with no class. Both profiles' runs are in the spec's one file
+(`data/sim/HOLY.lua`, `data/sim/DISCIPLINE.lua`), which Prepped's toc lists.
+
+**Prepped** (Prepped #29, healer half): a Holy setup reads the group healer run by default, a Discipline setup the tank
+healer run; the setup table's AoE box is their "Tank" switch (stored as `healProfile`). Rows read "-4.2 HPS" (absolute,
+not a share of the best set), and the provenance states the demand, "UBRS boss kills" and "model: healing against
+measured demand, not a full healing sim". See Prepped's `docs/prepped-sim-spec.md` §10.
 
 ### Tanks (milestone 4)
 
@@ -557,7 +586,8 @@ The report also produces a **plain-language player changelog entry** for the rel
   available as an explicit opt-out: choosing one sets the sim aside for that spec or setup, and every row shows as estimated.
   Unranked items and unsimmed specs use SimGear's weights, and the UI says so.
 - Setups with AoE turned on read the AoE rankings. Tank setups can switch to threat-first.
-- Healer specs keep SimGear scoring until §6 unlocks them.
+- Healer setups read their demand profile's rankings (Holy: group healer, Discipline: tank healer, switchable per
+  setup), in HPS (§6 "Healers"). Healer specs prepped-sim can't sim keep SimGear scoring.
 - The Enchants tab shows simmed enchant values: each enchant's DPS gain against no enchant in the slot ("+6.2 DPS"),
   "≈" for gains within the tie group. Enchant to-dos follow the simmed ranking (highest gain; Nexus Crystal enchants
   skipped when that option is on).
@@ -598,8 +628,9 @@ dependency, for healers and the estimated fallback. Credit wowsims/forever (MIT)
    (tank and group, per boss), the mana-sustain check and effective-HPS model on upstream's raw healing, the healer
    racer on the existing search (quick mode), the healer spec map with a local quick check, and emit's role and
    profile. Upstream sims healing for Priest only and against no damage; Paladin, Shaman and Druid healers wait on
-   upstream (or, for Paladin, an APL override). Re-calibrate after the raid that opens 2026-12-09. Not yet: the
-   healer run in `cmd/prepped-sim` and `run.yml`, and Prepped's display (below).
+   upstream (or, for Paladin, an APL override). Re-calibrate after the raid that opens 2026-12-09. Then (#4, #5,
+   Prepped #29): the healer run in `cmd/prepped-sim` and `run.yml` with `heal.Memo`, ring and trinket rows, and
+   Prepped's display per profile in HPS.
 6. Raid tiers as loot data arrives, per-raid fight lengths from logs, and weekly scheduled runs.
 
 ## 12. Open items carried forward
@@ -623,10 +654,11 @@ dependency, for healers and the estimated fallback. Credit wowsims/forever (MIT)
     reference raid's buffs (§4).
   - **Raid re-calibration** after 2026-12-09: `cmd/healcalib` needs the raid's encounter IDs (only UBRS's are listed).
   - Paladin APL override (§4) with log evidence; Shaman and Druid heals upstream (asked first).
-  - Wiring: a healer run in `cmd/prepped-sim` and `run.yml`, `engine.Memo` for the healer racer, the change report (§9) in HPS.
-  - **Prepped (follow-up, not in this repo):** show healer rankings per profile (tank and group) with the run's
-    demand and "model, not a healing sim" in the provenance line, reading `role`, `profile`, `metric` and `hps`; and
-    update `docs/prepped-sim-spec.md` §6. The per-spec loader (milestone 2) is not touched here.
+  - ~~Wiring~~: **done** (#4): the healer run in `cmd/prepped-sim` and `run.yml`, `heal.Memo`. The change report (§9)
+    still says DPS in its tables; a note at its top says the figures are effective HPS.
+  - ~~Prepped display~~: **done** (Prepped #29, healer half).
+  - Healer enchant and consumable values (the healer racer would need `RaceEnchanted` and a race without a
+    consumable); a profile switch in Prepped for gear worn outside any setup.
 
 ## 13. Milestone 1 success criteria
 
