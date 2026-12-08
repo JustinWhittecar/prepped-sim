@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
 )
 
 // Case is one filter case (step 6): the best set when a player's filters hide some of the reference best set's items.
@@ -21,6 +22,7 @@ type Case struct {
 // Cases (step 6): group every combination of the filters the reference keeps by which of best's items it hides,
 // and for each group that hides any (in order of the items hidden), reopen the slots that lost an item, keep the rest of best, and race them.
 // A case races without anything any of its filters hides, so its set suits every combination in the group.
+// Each case is one task (opts.Tasks): one left to a shard job is missing from the result, and the run waits for it.
 func Cases(r Racer, cands []Candidate, best Set, opts Options) []Case {
 	setOf := map[int]int{}
 	for _, c := range cands {
@@ -59,11 +61,15 @@ func Cases(r Racer, cands []Candidate, best Set, opts Options) []Case {
 				pool = append(pool, c)
 			}
 		}
-		c := Case{Filters: filters, Removed: removed, Best: reopen(r, pool, best, removed, setOf, opts.K),
-			Combinations: served(hides, names, removed, opts.Exclude)}
-		if opts.Near {
-			// A hiding case has no rows: a missed alternative becomes its best set.
-			c.Best, c.Near, c.Misses = nearOrAdopt(func(Set) func(Set, []Set) []Result { return r.Race }, pool, c.Best, nil, true)
+		c := Case{Filters: filters, Removed: removed, Combinations: served(hides, names, removed, opts.Exclude)}
+		// One task: its reopen, then step 5b (a hiding case has no rows: a missed alternative becomes its best set).
+		if !opts.Tasks.Do(r, fmt.Sprint("case ", removed), CostCase, func() {
+			c.Best = reopen(r, pool, best, removed, setOf, opts.K)
+			if opts.Near {
+				c.Best, c.Near, c.Misses = nearOrAdopt(func(Set) func(Set, []Set) []Result { return r.Race }, pool, c.Best, nil, true)
+			}
+		}) {
+			continue // left to a shard job: the run waits for it (Options.Tasks)
 		}
 		out = append(out, c)
 	}
@@ -233,7 +239,7 @@ func Allowing(r Racer, cands []Candidate, ref Set, opts Options) []AllowCase {
 	var out []AllowCase
 	for _, allowed := range choices {
 		o := opts
-		o.Start, o.Exclude, o.Rows = ref, map[string]bool{}, 0
+		o.Start, o.Exclude, o.Rows, o.Case = ref, map[string]bool{}, 0, "allow "+strings.Join(allowed, "+")
 		var ticked []string
 		for _, f := range excluded {
 			if !slices.Contains(allowed, f) {

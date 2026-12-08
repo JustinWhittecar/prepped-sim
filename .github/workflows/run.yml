@@ -54,14 +54,18 @@ concurrency:
     cancel-in-progress: false
 env:
     GOTOOLCHAIN: local
-# Sharded (spec §2, §5 step 3): the exhaustive check is too big for one job (GitHub's 6 h limit), so it races in
-# chunks of a fixed size, spread over a matrix of shard jobs. prepare exports and builds once and runs the search until
-# step 3 needs combinations raced (the reference's check), and hands their plan on; shards-1 race it; combine-1 reruns
-# the search from the start, replaying every race prepare made from its memo file (the engine is deterministic at the
-# fixed seed), reads the shards' results, finishes the reference and stops again at the allowing cases' checks
-# (step 6); shards-2 race those; combine-2 finishes the run, replaying both earlier stages' races.
-# A stage with nothing left to race finishes the run itself (quick mode: prepare alone), and the later jobs skip. The
-# chunks, not the shard count, decide which challengers race together, so any shard count gives the same outputs.
+# Sharded (spec §2, §5 steps 3 and 5b): the exhaustive check is too big for one job (GitHub's 6 h limit), so it races
+# in chunks of a fixed size, spread over a matrix of shard jobs. prepare exports and builds once and runs the search
+# until step 3 needs combinations raced (the reference's check), and hands their plan on; shards-1 race it; combine-1
+# reruns the search from the start, replaying every race prepare made from its memo file (the engine is deterministic
+# at the fixed seed), reads the shards' results, finishes the reference's steps 3 and 4, and stops again at the
+# allowing cases' checks (step 6). It also leaves the run's tasks to the next round (search/tasks.go): the reference's
+# step 5b, each slot's rows, each hiding case, the consumable and enchant values. shards-2 race the checks' chunks and
+# the tasks, each task whole in one shard job that replays the run up to it from the memo files; combine-2 finishes
+# the run, replaying every earlier job's races and racing the allowing cases' ends (their step 3 was in shards-2).
+# A stage with nothing left to race finishes the run itself, and the later jobs skip (quick mode: prepare leaves its
+# tasks to shards-1 and combine-1 finishes). The chunks and tasks, not the shard count, decide which challengers race
+# together, so any shard count gives the same outputs.
 jobs:
     prepare:
         runs-on: ubuntu-latest
@@ -236,14 +240,31 @@ jobs:
               with:
                   name: work-${{ github.run_id }}
                   path: ${{ runner.temp }}/run
-            - name: The plan
+            # Every hand-off so far: the plan, and for the plan's tasks (§5 step 5b) the memo and shard files the run
+            # replays up to them.
+            - &handoffs
+              name: Every job's hand-off so far
               uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
               with:
-                  name: handoff-prepare-${{ github.run_id }}
+                  pattern: handoff-*-${{ github.run_id }}
                   path: ${{ runner.temp }}/handoff-in
-            - &plan
-              name: Place the plan
-              run: cp "$RUNNER_TEMP"/handoff-in/*.plan "$RUNNER_TEMP/run/plan.json"
+                  merge-multiple: true
+            - name: Place the plan
+              env:
+                  PLAN: prepare.plan
+              run: cp "$RUNNER_TEMP/handoff-in/$PLAN" "$RUNNER_TEMP/run/plan.json"
+            - &sort
+              name: Sort the hand-offs
+              run: |
+                  run="$RUNNER_TEMP/run"
+                  mkdir -p "$run/parts" "$run/stages" "$run/memo"
+                  shopt -s nullglob
+                  # Each kind may be missing (shards-1 has no shard files yet): move what there is.
+                  move() { local to="$1"; shift; if [ $# -gt 0 ]; then mv "$@" "$to"; fi; }
+                  move "$run/parts/" "$RUNNER_TEMP"/handoff-in/shard-*.json
+                  move "$run/memo/" "$RUNNER_TEMP"/handoff-in/*.memo
+                  move "$run/stages/" "$RUNNER_TEMP"/handoff-in/*.txt "$RUNNER_TEMP"/handoff-in/*.timing
+                  ls -l "$run/parts" "$run/stages"
             - name: Race shard ${{ matrix.shard }}
               uses: ./prepped-sim/.github/actions/prepped-sim
               with:
@@ -271,23 +292,8 @@ jobs:
             - *checkout
             - *upstream
             - *work
-            - &handoffs
-              name: Every job's hand-off so far
-              uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-              with:
-                  pattern: handoff-*-${{ github.run_id }}
-                  path: ${{ runner.temp }}/handoff-in
-                  merge-multiple: true
-            - &sort
-              name: Sort the hand-offs
-              run: |
-                  run="$RUNNER_TEMP/run"
-                  mkdir -p "$run/parts" "$run/stages" "$run/memo"
-                  shopt -s nullglob
-                  mv "$RUNNER_TEMP"/handoff-in/shard-*.json "$run/parts/"
-                  mv "$RUNNER_TEMP"/handoff-in/*.memo "$run/memo/"
-                  mv "$RUNNER_TEMP"/handoff-in/*.txt "$RUNNER_TEMP"/handoff-in/*.timing "$run/stages/"
-                  ls -l "$run/parts" "$run/stages"
+            - *handoffs
+            - *sort
             - name: Search (round 2)
               id: stage
               uses: ./prepped-sim/.github/actions/prepped-sim
@@ -315,12 +321,12 @@ jobs:
             - *checkout
             - *upstream
             - *work
-            - name: The plan
-              uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-              with:
-                  name: handoff-combine-1-${{ github.run_id }}
-                  path: ${{ runner.temp }}/handoff-in
-            - *plan
+            - *handoffs
+            - name: Place the plan
+              env:
+                  PLAN: combine-1.plan
+              run: cp "$RUNNER_TEMP/handoff-in/$PLAN" "$RUNNER_TEMP/run/plan.json"
+            - *sort
             - name: Race shard ${{ matrix.shard }}
               uses: ./prepped-sim/.github/actions/prepped-sim
               with:

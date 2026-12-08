@@ -1,6 +1,7 @@
 package search
 
 import (
+	"maps"
 	"math"
 	"slices"
 	"sort"
@@ -147,15 +148,17 @@ func completions(race func(Set, []Set) []Result, cands []Candidate, best Set) []
 		}
 	}
 
-	// Every unworn piece of a set with two or more slots, raced in place (a ring or trinket in either position).
+	// Every unworn piece of a set with two or more slots, raced in place (a ring or trinket in either position),
+	// sets by ID and slots by name: the same request every run, so a later job replays it from the memo.
 	var challengers []Set
 	var owner []int // owner[i]: the piece challenger i is for
-	for _, bySlot := range pieces {
+	for _, id := range slices.Sorted(maps.Keys(pieces)) {
+		bySlot := pieces[id]
 		if len(bySlot) < 2 {
 			continue
 		}
-		for slot, list := range bySlot {
-			for _, c := range list {
+		for _, slot := range sortedSlots(bySlot) {
+			for _, c := range bySlot[slot] {
 				if worn[c.ID] {
 					continue
 				}

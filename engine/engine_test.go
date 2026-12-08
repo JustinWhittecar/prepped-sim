@@ -104,6 +104,40 @@ func TestMemoReplaysWithoutRacing(t *testing.T) {
 	}
 }
 
+// Deferring (a sharded run's stage leaving a task to a shard job): the memo still answers what it holds, and a
+// request it doesn't hold panics with search.Deferred instead of racing.
+func TestADeferringMemoAnswersWhatItHoldsAndRacesNothing(t *testing.T) {
+	player, err := profile.SpecPlayer("Druid FERAL_CAT", filepath.Join("..", "..", "src", "forever"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	base := search.Set{"main hand": 18420}
+	held := []search.Set{{"main hand": 18420, "head": 226792}}
+	m := engine.NewMemo(&engine.Racer{Player: player, Seed: 7, Precision: 1})
+	want := m.Race(base, held)
+	if m.SetDeferring(true) {
+		t.Fatal("a new memo was already deferring")
+	}
+	if got := m.Race(base, held); got[0].Delta != want[0].Delta {
+		t.Fatalf("deferring replay %+v, raced %+v", got, want)
+	}
+	sims := m.Sims.Load()
+	func() {
+		defer func() {
+			if _, ok := recover().(search.Deferred); !ok {
+				t.Fatal("a request the memo doesn't hold didn't panic with search.Deferred")
+			}
+		}()
+		m.Race(base, []search.Set{{"main hand": 18420, "finger 2": 13098}})
+	}()
+	if m.Sims.Load() != sims {
+		t.Fatal("a deferring memo raced")
+	}
+	if !m.SetDeferring(false) {
+		t.Fatal("SetDeferring didn't report it was on")
+	}
+}
+
 // Simmed: whether upstream models an enchant, read off its database and effect registry (spec §10), no hand list.
 func TestSimmedIsWhatUpstreamCanModel(t *testing.T) {
 	r := &engine.Racer{}
