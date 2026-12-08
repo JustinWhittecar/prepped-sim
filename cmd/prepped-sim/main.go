@@ -77,7 +77,7 @@ func main() {
 	deferTasks := flag.Bool("defer-tasks", false, "sharded: leave every task this stage can't replay to the next shard round (every stage but the last)")
 	tankCal := flag.String("tank", "", "tank mode (spec §6): rank by TMI among sets at or above the threat floor, against the boss in this calibration (calibration/ubrs.json); -spec is a tank spec map key (tank/specs.json)")
 	tankFloor := flag.Float64("tank-floor", 0, "tank mode: the threat floor in TPS; 0: the calibration's")
-	tankHitScale := flag.Float64("tank-hit-scale", 1, "tank mode, EXPERIMENT: every boss swing this many times the fitted size, healing on the tank scaled with its intake; 1: as fitted")
+	tankHitScale := flag.Float64("tank-hit-scale", tank.RaidHitScale, "tank mode: every boss swing this many times the fitted size, healing on the tank scaled with its intake (default: a raid boss's, tank.RaidHitScale); 1: as fitted")
 	faction := flag.String("faction", "Alliance", "the faction Prepped's export left the other side's items out for (spec §4: Alliance, the owner's); written as each run's faction")
 	flag.Parse()
 

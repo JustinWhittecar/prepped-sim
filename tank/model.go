@@ -146,7 +146,13 @@ func Pool(name string, level int32, bosses ...tanklog.Boss) (Model, error) {
 	return m, nil
 }
 
-// ScaleHits: the model with every swing k times the size (an experiment, -tank-hit-scale: a raid boss's hits on the
+// RaidHitScale: every tank run's default hit size, against the UBRS fit (owner 2026-12-08: bigger hits for all tanks,
+// after run 48153554632 moved the bear's best set to +27 Defense). Upstream's level 63 Custom Boss target
+// (custom_boss_ai.go: MinBaseDamage 2601, spread 0.413, AP 320) swings for about 3571 before armor; the pooled UBRS
+// model's mean logged swing is 2131; 3571 / 2131 ≈ 1.68. BWL-anchored: re-fit on raid logs after 2026-12-09.
+const RaidHitScale = 1.68
+
+// ScaleHits: the model with every swing k times the size (-tank-hit-scale, default RaidHitScale: a raid boss's hits on the
 // same swing timer and spread). The specials are folded into the swings, so they scale with them; the magic spell
 // doesn't. k = 1 is the model unchanged.
 func (m Model) ScaleHits(k float64) Model {

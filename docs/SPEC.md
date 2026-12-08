@@ -363,6 +363,9 @@ measured demand, not a full healing sim". See Prepped's `docs/prepped-sim-spec.m
 - Start milestone 4 now, calibrated from the maintainer's existing dungeon logs, **UBRS** especially. Re-check against the raid
   that opens 2026-12-09.
 - **Rank by TMI** among sets whose threat per second is at or above a floor.
+- **Raid-sized hits for every tank** (owner, 2026-12-08): the ranking boss swings `tank.RaidHitScale` (1.68) times the
+  UBRS fit, healing scaled with intake, so Defense is valued as against a raid boss (run 48153554632: +27 Defense in the
+  bear's best set). From upstream's level 63 Custom Boss target; BWL-anchored, re-fit on raid logs after 2026-12-09.
 - **Threat floor from the logs:** the threat needed to stay ahead of the top DPS in the UBRS logs, with the usual pull margins:
   110% in melee range, 130% at range.
 - **TMI is computed in `prepped-sim`** from single sims' metrics (upstream's `UnitMetrics` reports TMI per iteration). No upstream

@@ -48,9 +48,9 @@ on:
                 type: string
                 default: ''
             tank_hit_scale:
-                description: EXPERIMENT, tank specs only - every ranking-boss swing this many times the fitted size, healing scaled with intake (1 = as fitted)
+                description: Tank specs only - every ranking-boss swing this many times the fitted size, healing scaled with intake (empty = tank.RaidHitScale, a raid boss's; 1 = as fitted)
                 type: string
-                default: '1'
+                default: ''
 permissions:
     contents: read
 concurrency:
