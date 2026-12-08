@@ -44,9 +44,9 @@ inputs:
         description: The run's artifact slug (class_spec).
         required: true
     tank-hit-scale:
-        description: 'EXPERIMENT, tank specs only: every boss swing this many times the fitted size (1: as fitted).'
+        description: 'Tank specs only: every boss swing this many times the fitted size (empty: tank.RaidHitScale; 1: as fitted).'
         required: false
-        default: '1'
+        default: ''
 outputs:
     pending:
         description: 'Stage: true if step 3 or a task waits for a round of shards.'
@@ -89,7 +89,7 @@ runs:
               # the specs marked ship run on CI (Feral bear, owner 2026-12-07), and in quick mode: tank races cull
               # nothing, so the exhaustive check would race its whole field.
               tank="$(jq -r --arg s "$SPEC" '.specs[] | select(.prepped == $s) | if .ship then "ship" else "hold" end' tank/specs.json)"
-              if [ -z "$tank" ] && [ "$HIT_SCALE" != 1 ]; then
+              if [ -z "$tank" ] && [ -n "$HIT_SCALE" ] && [ "$HIT_SCALE" != 1 ]; then
                   echo "::error::tank_hit_scale is for tank specs; $SPEC is not one"
                   exit 1
               fi
@@ -108,9 +108,11 @@ runs:
                           echo "::error::$SPEC is a tank: dispatch with k 8 or more (spec §6 \"Tanks\"), not $K"
                           exit 1
                       fi
-                      args+=(-tank calibration/ubrs.json -tank-hit-scale "$HIT_SCALE")
-                      if [ "$HIT_SCALE" != 1 ]; then
-                          echo "::warning::EXPERIMENT: the ranking boss's hits are $HIT_SCALE times the fitted size"
+                      args+=(-tank calibration/ubrs.json)
+                      # Empty: the CLI's default, a raid boss's hits (tank.RaidHitScale, owner 2026-12-08).
+                      if [ -n "$HIT_SCALE" ]; then
+                          args+=(-tank-hit-scale "$HIT_SCALE")
+                          echo "::notice::the ranking boss's hits are $HIT_SCALE times the fitted size"
                       fi ;;
               esac
               if [ "$EXHAUSTIVE" = true ]; then args+=(-exhaustive); fi
