@@ -1,6 +1,7 @@
 package engine_test
 
 import (
+	"fmt"
 	"math"
 	"os"
 	"path/filepath"
@@ -145,4 +146,32 @@ func upstreamDir() string {
 		return d
 	}
 	return filepath.Join("..", "..", "src", "forever")
+}
+
+// Every mapped DPS spec's player builds and races in the engine: upstream panics building a player whose spec
+// options are missing (a rogue with no class options), which no profile test sees.
+func TestEveryMappedDPSSpecRaces(t *testing.T) {
+	for _, key := range []string{
+		"Druid BALANCE", "Druid FERAL_CAT", "Hunter BEAST_MASTERY", "Hunter MARKSMANSHIP", "Hunter SURVIVAL",
+		"Hunter SURVIVAL_MELEE", "Mage ARCANE", "Mage FIRE", "Mage FROST", "Paladin RETRIBUTION", "Priest SHADOW",
+		"Rogue ASSASSINATION", "Rogue COMBAT", "Rogue SUBTLETY", "Shaman ELEMENTAL", "Shaman ENHANCEMENT",
+		"Warlock AFFLICTION", "Warlock DEMONOLOGY", "Warlock DESTRUCTION", "Warrior ARMS", "Warrior FURY",
+	} {
+		t.Run(key, func(t *testing.T) {
+			player, err := profile.SpecPlayer(key, upstreamDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			r := &engine.Racer{Player: player, Seed: 7, Precision: 5}
+			defer func() {
+				if p := recover(); p != nil {
+					t.Fatalf("racing panicked: %v", fmt.Sprint(p)[:min(300, len(fmt.Sprint(p)))])
+				}
+			}()
+			got := r.Race(search.Set{"neck": 15411}, []search.Set{{"neck": 13089}})
+			if len(got) != 1 || math.IsNaN(got[0].Delta) {
+				t.Fatalf("race: %+v", got)
+			}
+		})
+	}
 }
