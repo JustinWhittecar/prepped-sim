@@ -8,7 +8,7 @@ on:
                 type: string
                 default: ''
             spec:
-                description: Prepped spec, a key of profile/specmap.json
+                description: Prepped spec, a key of profile/specmap.json, heal/specmap.json (a healer, quick mode only; both demand profiles in one run) or tank/specs.json (Druid FERAL_BEAR only, quick mode, k 8 or more)
                 type: string
                 default: Druid FERAL_CAT
             exhaustive:
@@ -22,7 +22,7 @@ on:
             prepped_ref:
                 description: Branch, tag or commit of JustinWhittecar/prepped to export from
                 type: string
-                default: prepped-sim-export
+                default: main
             shards:
                 description: Most parallel jobs per round of the exhaustive check (§5 step 3); fewer if it has fewer chunks
                 type: number
@@ -40,7 +40,7 @@ on:
                 type: boolean
                 default: true
             prepped_base:
-                description: Prepped branch the PR goes into (empty = prepped_ref)
+                description: Prepped branch the PR goes into (empty = prepped_ref, main by default)
                 type: string
                 default: ''
             previous_run:
@@ -368,8 +368,8 @@ jobs:
                   shards: ${{ inputs.shards }}
                   slug: ${{ needs.prepare.outputs.slug }}
 
-    # Spec §2 Handoff: after whichever stage finished the run, open (or update) a PR against Prepped with the run's
-    # data/SimRankings.lua and report.md, from the run's artifact (.github/scripts/handoff.sh). GITHUB_TOKEN can't open a
+    # Spec §2 Handoff: after whichever stage finished the run, open (or update) a PR against Prepped's main with the
+    # run's data/sim/<SPEC>.lua (that spec's file only) and report.md, from the run's artifact (.github/scripts/handoff.sh). GITHUB_TOKEN can't open a
     # PR in another repo, so this uses PREPPED_TOKEN, a fine-grained PAT scoped to JustinWhittecar/prepped's contents and
     # pull requests, given to that one step only. Its own job, so the sim jobs never hold the token. One handoff per
     # spec at a time across refs: they push the same sim/<SPEC> branch.
@@ -414,7 +414,6 @@ jobs:
                   BASE: ${{ inputs.prepped_base || inputs.prepped_ref }}
                   SPEC: ${{ inputs.spec }}
                   OUT: ${{ runner.temp }}/run/out
-                  DEST: Prepped/data/SimRankings.lua
                   K: ${{ inputs.k }}
                   EXHAUSTIVE: ${{ inputs.exhaustive }}
                   EXHAUSTIVE_SLOTS: ${{ inputs.exhaustive_slots }}

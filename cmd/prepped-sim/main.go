@@ -22,7 +22,6 @@
 package main
 
 import (
-	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -42,6 +41,7 @@ import (
 	"github.com/JustinWhittecar/prepped-sim/crosscheck"
 	"github.com/JustinWhittecar/prepped-sim/emit"
 	"github.com/JustinWhittecar/prepped-sim/engine"
+	"github.com/JustinWhittecar/prepped-sim/heal"
 	"github.com/JustinWhittecar/prepped-sim/ledger"
 	"github.com/JustinWhittecar/prepped-sim/profile"
 	"github.com/JustinWhittecar/prepped-sim/report"
@@ -62,7 +62,7 @@ func main() {
 	seed := flag.Int64("seed", 20261204, "the fixed RNG seed")
 	precision := flag.Float64("precision", 0.2, "target error, percent of the mean")
 	exhaustive := flag.Bool("exhaustive", false, "run §5 step 3, the exhaustive check around step 2's set")
-	outDir := flag.String("out", "", "write data/SimRankings.lua, report.md, changelog.txt and run.json here")
+	outDir := flag.String("out", "", "write data/sim/<SPEC>.lua, report.md, changelog.txt and run.json here")
 	previous := flag.String("previous", "", "the previous run's run.json, for the change report; none: first run")
 	planOut := flag.String("plan-out", "", "sharded: write step 3's pending combinations here and stop (an empty plan: the run finished)")
 	partials := flag.String("partials", "", "sharded: a directory of shard files (*.json) earlier shard jobs wrote")
@@ -77,6 +77,7 @@ func main() {
 	deferTasks := flag.Bool("defer-tasks", false, "sharded: leave every task this stage can't replay to the next shard round (every stage but the last)")
 	tankCal := flag.String("tank", "", "tank mode (spec §6): rank by TMI among sets at or above the threat floor, against the boss in this calibration (calibration/ubrs.json); -spec is a tank spec map key (tank/specs.json)")
 	tankFloor := flag.Float64("tank-floor", 0, "tank mode: the threat floor in TPS; 0: the calibration's")
+	faction := flag.String("faction", "Alliance", "the faction Prepped's export left the other side's items out for (spec §4: Alliance, the owner's); written as each run's faction")
 	flag.Parse()
 
 	begin := time.Now()
@@ -84,7 +85,7 @@ func main() {
 	// The last line, which the Run workflow reads for throughput: every bulk and lane run (gear search, enchant
 	// pass, cases, consumable values) and the wall time.
 	defer func() {
-		sims := int64(0)
+		sims := healerSims.Load()
 		if racer != nil {
 			sims = racer.Sims.Load()
 		}
@@ -97,12 +98,9 @@ func main() {
 	var all []search.Candidate
 	must(json.Unmarshal(candBytes, &all))
 	// Only items the engine has are raced (it refuses any other); the rest are "estimated": ranked by weights.
-	dbPath := filepath.Join(*upstream, "assets/database/db.json")
-	db, err := os.ReadFile(dbPath)
-	must(err)
-	up, err := crosscheck.LoadUpstream(bytes.NewReader(db))
-	must(err)
-	setNames, err := crosscheck.LoadSetNames(bytes.NewReader(db))
+	// Upstream's items are db.json's and leftover_db.json's: its loader merges both into the engine's tables.
+	dbPath := filepath.Join(*upstream, "assets/database")
+	up, setNames, err := crosscheck.LoadUpstreamDir(dbPath)
 	must(err)
 	var cands []search.Candidate
 	var estimated []int
@@ -115,12 +113,25 @@ func main() {
 			estimatedRanks[c.ID] = c.WeightRank
 		}
 	}
-	fmt.Printf("upstream: %s (%d items); %d of %d candidates estimated (not in it)\n", dbPath, len(up), len(estimated), len(all))
+	fmt.Printf("upstream: %s db.json + leftover_db.json (%d items); %d of %d candidates estimated (not in them)\n", dbPath, len(up), len(estimated), len(all))
 
+	// A healer spec (heal/specmap.json) runs on the healer racer against both demand profiles (healer.go).
+	if hs, err := heal.SpecFor(*spec); err == nil {
+		runHealer(healerFlags{Spec: hs, Upstream: *upstream, OutDir: *outDir, Previous: *previous, PlanIn: *planIn,
+			PlanOut: *planOut, MemoIn: *memoIn, MemoOut: *memoOut, EnchPath: *enchPath, Exhaustive: *exhaustive,
+			Seed: *seed, Iterations: *healerIterations, K: *k, Rows: *rows, Pct: *healerDemandPct, Cands: cands, All: all,
+			Estimated: estimated, EstimatedRanks: estimatedRanks, ConsPath: *consPath, CandBytes: candBytes, Faction: *faction})
+		return
+	}
 	var player *proto.Player
 	var tankProfile *tank.Profile
 	if *tankCal != "" {
 		player, tankProfile = tankMode(*spec, *upstream, *tankCal, *tankFloor, *seed)
+		set := false
+		flag.Visit(func(f *flag.Flag) { set = set || f.Name == "precision" })
+		if !set {
+			*precision = tankPrecision
+		}
 	} else {
 		player, err = profile.SpecPlayer(*spec, *upstream)
 		must(err)
@@ -158,6 +169,13 @@ func main() {
 		}
 	}
 	racer = &engine.Racer{Player: player, Consumables: cons, Seed: *seed, Precision: *precision, Tank: tankProfile}
+	// Step 5b's near-tie window is search.NearShare of the best set's figure (DPS, tank mode -TMI): the baseline of
+	// near's race against it, which every race leaves in BaselineDPS (memo replays included).
+	search.NearBase = func(search.Set) float64 { return racer.BaselineDPS }
+	if tankProfile != nil {
+		cons = tankPlan(racer, cands, cons)
+		racer.Consumables = cons
+	}
 	// A shard job: its chunks, then its tasks (below, replaying the rest of the run from the memo).
 	tasks := &search.Tasks{Defer: *deferTasks}
 	if *planIn != "" {
@@ -217,8 +235,7 @@ func main() {
 	}
 
 	start := time.Now()
-	// The reference filters (spec §4, owner 2026-12-04): no PvP and no profession-locked items.
-	exclude := map[string]bool{"pvp": true, "profession": true}
+	exclude := referenceFilters()
 	opts := search.Options{K: *k, Rows: *rows, Exclude: exclude, Exhaustive: *exhaustive, Enchants: known,
 		Near: true, Checks: store, ExhaustiveChunk: *chunk, ExhaustiveSlots: *slotsCap, Tasks: tasks}
 	out := search.Run(memo, cands, opts)
@@ -299,10 +316,14 @@ func main() {
 			plan = append(plan, c.ID)
 		}
 		start := time.Now()
+		// Rows of which upstream uses only the first (two defensive potions; in tank mode every potion) are each
+		// valued against their group empty (spec §5 step 7).
+		exclusive := profile.Exclusive(cons, int32(out.Best["main hand"]), tankProfile != nil)
 		tasks.Do(memo, "consumable values", search.CostValues, func() {
-			values = search.ConsumableValues(memo, out.Best, out.Enchants, plan)
+			values = search.ConsumableValues(memo, out.Best, out.Enchants, plan, exclusive)
 		})
-		fmt.Printf("consumable values (best set, full plan %.4f DPS; each a paired race without it, %s):\n", racer.BaselineDPS, time.Since(start).Round(time.Second))
+		fmt.Printf("consumable values (best set, full plan %.4f DPS; each a paired race without it, exclusive groups %v against the group empty, %s):\n",
+			racer.BaselineDPS, exclusive, time.Since(start).Round(time.Second))
 		for i, v := range values {
 			fmt.Printf("  %6d %-28s %-7s %+9.4f ± %.4f\n", v.ID, cons[i].Name, cons[i].Family, v.Value, v.PairedErr)
 		}
@@ -392,7 +413,7 @@ func main() {
 	specKey := (*spec)[strings.LastIndex(*spec, " ")+1:]
 	run := emit.Run{
 		Spec: specKey, Tier: "preraid", Encounter: "single",
-		Provenance: emit.Provenance{Upstream: prov.UpstreamTag, Date: now, Seed: *seed, TierName: "Pre-raid", EncounterName: "single target"},
+		Provenance: emit.Provenance{Upstream: prov.UpstreamTag, Date: now, Seed: *seed, TierName: "Pre-raid", EncounterName: "single target", Faction: *faction},
 		Outcome:    out, Reference: refCombos, Cases: cases, Estimated: estimated, EnchantValues: enchValues,
 	}
 	for _, v := range values {
@@ -405,8 +426,9 @@ func main() {
 	}
 	lua, err := emit.Lua([]emit.Run{run})
 	must(err)
-	must(os.MkdirAll(filepath.Join(*outDir, "data"), 0o755))
-	must(os.WriteFile(filepath.Join(*outDir, "data", "SimRankings.lua"), lua, 0o644))
+	dataPath := filepath.Join(*outDir, filepath.FromSlash(emit.Path(specKey)))
+	must(os.MkdirAll(filepath.Dir(dataPath), 0o755))
+	must(os.WriteFile(dataPath, lua, 0o644))
 
 	next := report.Run{Spec: specKey, Tier: "preraid", Encounter: "single", Provenance: prov, Best: out.Best,
 		BestDPS: out.BestDPS, Rows: map[string][]report.Row{}, Names: name, Estimated: estimated,
@@ -441,7 +463,7 @@ func main() {
 	b, err := json.MarshalIndent([]report.Run{next}, "", " ")
 	must(err)
 	must(os.WriteFile(filepath.Join(*outDir, "run.json"), b, 0o644))
-	fmt.Printf("wrote %s: data/SimRankings.lua, report.md, changelog.txt, run.json\n", *outDir)
+	fmt.Printf("wrote %s: %s, report.md, changelog.txt, run.json\n", *outDir, emit.Path(specKey))
 }
 
 // shardFile: what a shard job writes: its results and its cost.
@@ -598,6 +620,9 @@ func must(err error) {
 }
 
 // noRace: a Racer that never moves the seed (every challenger loses).
+// referenceFilters (spec §4, owner 2026-12-04): no PvP and no profession-locked items.
+func referenceFilters() map[string]bool { return map[string]bool{"pvp": true, "profession": true} }
+
 type noRace struct{}
 
 func (noRace) DPS(search.Set, search.Enchants) float64 { return 0 }

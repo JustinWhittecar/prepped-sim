@@ -22,7 +22,7 @@ Non-goals for now:
 | Pipeline repo | New **public** repo `prepped-sim`. Holds the pinned engine tag, the reference profile, the spec map (§4), the Forever facts ledger, the search code, the overrides and the GitHub Actions workflows. Public so the Actions minutes are free. |
 | Compute | GitHub Actions standard runners: 4 vCPU each, at most 6 h per job. The limit of 20 jobs at once is **per account**, so Prepped's own CI shares it. Each bulk race runs inside one process. The exhaustive check (§5 step 3) is split across a matrix of shard jobs (2026-12-06, `run.yml`): it races in chunks of a fixed size, each shard job races whole chunks and returns each chunk's top rows, and the next job re-races the best 40 of them together; see §5 step 3. All jobs share seeds and the build, so their results compare. |
 | Trigger | Manual `workflow_dispatch`, given an upstream tag. A weekly scheduled run is added once manual runs are reliable. GitHub disables scheduled workflows in a public repo after 60 days with no activity. |
-| Handoff | A passing run opens a **PR against Prepped** with the regenerated data files and a change report, using a fine-grained PAT or a GitHub App token scoped to Prepped's contents and pull requests (`GITHUB_TOKEN` can't open a PR in another repo). The token also lets Prepped's own CI run on that PR. **The maintainer** reviews, merges, and releases through Prepped's normal tag → `release.yml` flow. Built 2026-12-06 (`run.yml` job `handoff`, `.github/scripts/handoff.sh`): after whichever stage finished the run, it takes `data/SimRankings.lua` and `report.md` from the run's artifact. The token is the secret `PREPPED_TOKEN` (fine-grained PAT, Prepped only, Contents + Pull requests read/write), given to that one step; a missing or expired token fails the step with "PREPPED_TOKEN missing/expired". Each spec has one rolling branch, `sim/<SPEC>`, rebuilt from the base plus the new file and force-pushed every run, so a re-run updates its open PR instead of opening another. The base is the input `prepped_base`, defaulting to `prepped_ref` (`prepped-sim-export` until the sim display is on Prepped's main). A file byte-identical to the base's opens nothing. The PR body is the run's facts (run, upstream tag, seed, spec, K, exhaustive), the maintainer's checklist and report.md, cut at a line under GitHub's 65,536-character limit with a link to the artifact. A run that is not a full search (exhaustive off, or `exhaustive_slots` set) opens or turns the PR into a draft. The input `open_pr` (default on) skips the handoff for data-only runs. prepped-sim never merges or approves. |
+| Handoff | A passing run opens a **PR against Prepped** with the regenerated data files and a change report, using a fine-grained PAT or a GitHub App token scoped to Prepped's contents and pull requests (`GITHUB_TOKEN` can't open a PR in another repo). The token also lets Prepped's own CI run on that PR. **The maintainer** reviews, merges, and releases through Prepped's normal tag → `release.yml` flow. Built 2026-12-06 (`run.yml` job `handoff`, `.github/scripts/handoff.sh`, tested by `handoff_test.sh`): after whichever stage finished the run, it takes the spec's `data/sim/<SPEC>.lua` and `report.md` from the run's artifact, and commits **only that spec's file** (owner, 2026-12-07: one file per spec, §10). The token is the secret `PREPPED_TOKEN` (fine-grained PAT, Prepped only, Contents + Pull requests read/write), given to that one step; a missing or expired token fails the step with "PREPPED_TOKEN missing/expired". Each spec has one rolling branch, `sim/<SPEC>`, rebuilt from the base plus the new file and force-pushed every run, so a re-run updates its open PR instead of opening another. The base is the input `prepped_base`, defaulting to `prepped_ref`, which defaults to **`main`** (owner, 2026-12-07). A base whose `Prepped.toc` doesn't list the spec's file fails the handoff, since the addon would never load it. A file byte-identical to the base's opens nothing. The PR body is the run's facts (run, upstream tag, seed, spec, K, exhaustive), the maintainer's checklist and report.md, cut at a line under GitHub's 65,536-character limit with a link to the artifact. A run that is not a full search (exhaustive off, or `exhaustive_slots` set) opens or turns the PR into a draft. The input `open_pr` (default on) skips the handoff for data-only runs. prepped-sim never merges or approves. |
 | Delivery | Results ship inside Prepped's data files. No website. If a run fails, **the last good data stays in place** with its provenance stamp (§10). |
 | Reproducibility | Every run uses a **fixed RNG seed** (`fixed_rng_seed`; the CLI picks a random seed unless one is set). The same seed, tag and inputs give identical results at any thread count (checked 2026-12-04: 502.12259431559335 DPS at GOMAXPROCS 1, 4 and 20). The change report records the seed, upstream tag, Go version and runner image. |
 
@@ -63,12 +63,27 @@ Every ranking is made against one shared reference profile. CI never sees a play
 - **Filters:** the reference best set leaves out **PvP and profession-locked items** and keeps reputation and Darkmoon items
   (owner, 2026-12-04). Prepped's own defaults hide nothing, which made the reference a Grand Marshal set. See §5 step 6 for other filter states.
 - **Race:** one reference race per spec (the best racials, since every class is on both factions). Feral cat: **Tauren**
-  (owner, 2026-12-04). The **weapon slot only**
+  (owner, 2026-12-04). The other DPS specs (milestone 2, 2026-12-07) use upstream's own race **provisionally**, until the
+  owner picks: the race its preset sets (balance and elemental Windshaper Skyborne, hunters, warlocks and warriors Orc,
+  retribution and shadow Human, enhancement Dwarf), or the class's first race where no preset sets one (mage and rogue Human).
+  The **weapon slot only**
   is also run once per race that has a weapon-type racial. No Blood Elves; Skyborne races are on both factions.
+- **Faction: Alliance** (the owner's; 2026-12-07). Forever's races are on both factions (the cat's Tauren included), so
+  the race doesn't set it; the faction only decides which items a set may hold. Prepped's export runs as Alliance and
+  leaves the other side's items out (Horde PvP vendors; Horde reputation rewards, from SimGear's reps and, for Alterac
+  Valley and Arathi Basin, Prepped's own list). `-faction` (default Alliance) names the side in each run (`faction`, §10),
+  and must match the export. A Horde player reads the same run: Prepped hides the Alliance-only items in it, weights
+  fill those slots, and the header says "Ranked for Alliance". Per-faction runs are a later owner choice. Before
+  2026-12-07 Alterac Valley's Frostwolf items reached the candidates: the first bear run's best set wore Stormpike and
+  Frostwolf Insignia together, and Sentinel's Leather Pants (Silverwing Sentinels, Alliance) were already right.
 - **Professions:** none. Profession-locked items stay in the candidate list, tagged, and Prepped hides them unless
   the player has the profession.
 - **Spec map:** a pinned file mapping each Prepped spec to its upstream spec, talent string and APL. Upstream specs don't map one
-  to one; mage, for example, is a single `dps` spec with arcane, deepFire, ffb and frost APLs.
+  to one; mage, for example, is a single `dps` spec with arcane, deepFire, ffb and frost APLs. A row can name an upstream
+  setup (`settings`: a full `.siml` or a `.build.json`) for the player's spec options (a hunter's pet and ammo, a warlock's
+  demon and armor), reaction and channel-clip timings and distance; the row's own fields win, and gear, consumables, buffs
+  and professions stay the reference's. APLs are read as `.siml`, `.apl.json` or `.build.json`. Every Prepped DPS spec is
+  mapped (2026-12-07) except Priest SMITE: upstream has no Smite build or APL.
 - **Rotation and talents:** upstream's default APL and talents for each spec, pinned with the engine. `prepped-sim` can add
   an **override for a single spec**, but only with evidence (for example logs), recorded the same way ledger entries are.
 - **Enchants:** a default enchant per slot during the gear search, then a separate enchant pass (§5).
@@ -117,8 +132,10 @@ For each spec, tier and encounter:
      its memo with deferring on: a task it can't replay goes to the plan, unraced, beside the chunks. A shard job races
      its chunks, then reruns the search up to its tasks, replaying every earlier race from the memo files (a race it
      would have to make outside its tasks fails the job), races its tasks whole and hands on its memo. A task is the same
-     race calls in the same order wherever it runs, so where it runs never changes a result. A run with no checks (quick
-     mode) leaves its tasks to `shards-1` and finishes in `combine-1`.
+     race calls in the same order wherever it runs, so where it runs never changes a result. Step 5b's window
+     (`NearShare` of the best set's figure, read from the near race's baseline) replays with it: the memo keeps each
+     race's baseline. A run with no checks (quick mode, tank runs included) leaves its tasks to `shards-1` and finishes
+     in `combine-1`; a healer run takes its own path and finishes in `prepare`.
    - Test-only inputs keep a trial run short: `exhaustive_slots` (only the first n slots get a runner-up: 2^n − 1
      combinations) and `exhaustive_chunk`. A real run leaves them at 0 and 1024.
 4. **Enchant pass:** for each slot, race the enchants Prepped's rules make available (rep and pattern checks; Nexus
@@ -132,7 +149,8 @@ For each spec, tier and encounter:
    sharded run makes them in `shards-2`, as a task (step 3's tasks).
 5. **Per-slot rankings:** race each slot's alternatives with the best set as the **baseline**. Each row gets its delta and
    `paired_error_to_baseline`, and it is flagged **"≈"** when |delta| < 3 × that error. This is also the fallback order when a player filters an item out.
-   **5b. Near alternatives** (decision: **near-ties within 2 DPS, user 2026-12-06**; `search/near.go`). The rows only swap one
+   **5b. Near alternatives** (decision: **near-ties within 0.5% of the best set's figure, shared by every role, owner
+   2026-12-07**, was 2 DPS, user 2026-12-06; `search/near.go`). The rows only swap one
    slot, so a multi-slot alternative such as a set bonus never reaches Prepped. After each filter case's best set is final
    (the reference's and each allowing case's after steps 3 and 4, each hiding case's after its reopen), its **near
    alternatives** are raced against it in one race, with the same racer, seed, precision and enchants as its rows (the
@@ -146,7 +164,9 @@ For each spec, tier and encounter:
      combination a player wears must be raced). Per set, the **64** subsets whose in-place losses sum least are raced
      (`MaxSubsets`; Feralheart on cat has about 2,000, and Cap + Epaulets + Walkers + Bands ranks about 17th).
    - **Step 3's finalists:** every combination in the exhaustive check's final race (none in quick mode).
-   Kept: alternatives that swap in **two or more items** (one item is a row) and lose by **NearDPS = 2.0** DPS or less,
+   Kept: alternatives that swap in **two or more items** (one item is a row) and lose by **`NearShare` = 0.5%** of the best set's
+   figure or less (`NearBase`: the baseline of the near race, so DPS, a healer's effective HPS, a tank's TMI; about 4.8 DPS
+   on cat, 7 TMI on bear),
    once each, best first, **at most 8** per case. Prepped treats one like a tie: a worn near alternative wins (§10).
    **A win is a miss, not a near tie:** an alternative that beats the best set outside the tie group (3 paired SE and
    0.05 DPS) means the search missed it. A case without rows (allowing and hiding cases) adopts it as its best set and
@@ -193,7 +213,7 @@ runner in milestone 1, before any release cadence is promised.
 |---|---|---|
 | DPS | DPS | Yes |
 | Tank | Lowest TMI among sets whose TPS is at or above the threat floor (owner 2026-12-07; not chance of death). A threat-first setting is available per setup. | Milestone 4, started 2026-12-07 on the maintainer's dungeon logs (§6 "Tanks"); re-checked against the raid that opens 2026-12-09. TMI is computed in `prepped-sim` from single sims' metrics, with no upstream PR (owner 2026-12-07): upstream's bulk ranks on raid DPS only (`ranking.go:155`). |
-| Healer | Effective HPS (no overhealing) among sets that last the fight on mana, against a healing-demand profile for each role: **tank** and **group** (owner, 2026-12-07). **Cap, then headroom (user 2026-12-07):** sets that last and cover the demand rank first, by headroom; the rest after, by capped effective HPS (see "Healers" below) | **No.** Milestone 5 started 2026-12-07 on dungeon logs (UBRS); Priest only, and on a model, not a healing sim (below). Healers stay on SimGear weights in Prepped until the owner accepts the model. |
+| Healer | Effective HPS (no overhealing) among sets that last the fight on mana, against a healing-demand profile for each role: **tank** and **group** (owner, 2026-12-07). **Cap, then headroom (user 2026-12-07):** sets that last and cover the demand rank first, by headroom; the rest after, by capped effective HPS (see "Healers" below) | **Priest Holy and Discipline**, quick mode. Milestone 5 started 2026-12-07 on dungeon logs (UBRS); Priest only, and on a model, not a healing sim (below). A spec's rankings ship when the owner merges its handoff PR; Paladin, Shaman and Druid healers stay on SimGear weights. |
 
 ### Healers (milestone 5)
 
@@ -274,10 +294,31 @@ one: it doesn't downrank to the demand, so its healing per mana is the rotation'
 default) at the run's seed, scored per iteration; challengers are compared to the baseline by **paired per-iteration
 differences** at common seeds. The deciding measure (above) replaces DPS everywhere the search reads a race, and the
 best set's reported figure is its capped effective HPS; the tie rule is unchanged in number: a win needs more than 3 paired SE and more than 0.05 HPS. K, the slot-by-slot step, rows (step 5) and near
-alternatives (step 5b) work as they are. Not adapted: no adaptive culling (every set runs all its iterations), so the
-exhaustive check (step 3) is out of reach and healers run **quick mode only**; `engine.Memo` wraps the bulk racer only
-(the healer racer remembers sets within one process). `cmd/healcheck` is the local quick check: every healer spec's
-status, upstream's pre-raid priest gear judged against every boss and profile, and with `-candidates` the quick search.
+alternatives (step 5b) work as they are, rings and trinkets included (their rows are keyed by the export slot,
+`finger` and `trinket`, which emit writes under 11 and 13; issue #5 was healcheck printing them by position). Not
+adapted: no adaptive culling (every set runs all its iterations), so the exhaustive check (step 3) is out of reach and
+healers run **quick mode only**: a local Holy run (K 5, 500 iterations, both profiles) is about 3,500 sims in 2
+minutes, while step 3's 16k combinations per profile would run each in full. `cmd/healcheck` is the local quick check:
+every healer spec's status, upstream's pre-raid priest gear judged against every boss and profile, and with
+`-candidates` the quick search.
+
+**Healer runs** (`cmd/prepped-sim`, `run.yml`; issue #4). A spec in `heal/specmap.json` runs through `cmd/prepped-sim`
+and so the Run workflow, on the healer racer instead of the bulk one (`cmd/prepped-sim/healer.go`). **One run per
+spec ranks both profiles** (decision 2026-12-07, this PR): the tank healer demand, then the group healer demand, each
+the pooled UBRS bosses at `-demand-pct` of the kills (p50 by default), `-iterations` per set (500), the run's seed. Each
+profile gets the quick search with rows and step 5b, the hiding filters' cases and the allowing ones; both go into
+the spec's one file as two encounters, so one dispatch makes one handoff PR. `-exhaustive` and shard jobs are refused
+with the reason. Not run for healers (the healer racer can't race them): the enchant pass and enchant values (rows are
+unenchanted) and consumable values; Prepped keeps weights there. Prepped's consumable plan is worn, as for DPS.
+`report.md` opens with a note that its figures are effective HPS and the two demands. The handoff opens healer PRs as
+drafts (it marks every non-exhaustive run so); the owner's merge is the model's acceptance.
+
+**Memo** (`heal.Memo`). `engine.Memo` keys DPS races by the bulk racer's seed, precision and plan; the healer racer's
+races are all made from its sets' sim outputs, so `heal.Memo` remembers those, keyed by every input of the sim (player,
+consumable plan, seed, iterations, fight length, target dummies, set), with `engine.Memo`'s file contract: a stage
+writes `-memo-out`, a later one reads `-memo-in`. In the staged workflow a healer run finishes in its prepare stage (an
+empty plan); any later stage replays every sim (checked locally: 3,531 sims, then 0 on replay, identical bytes). The
+memo also sims a set raced twice at once only once.
 
 **First result (2026-12-07, local, Holy and Disc on upstream's pre-raid gear, p50 demand).** Holy lasts on every boss
 and profile but Lord Valthalak's group profile, covering the demand in all but two (Valthalak group, Emberseer group,
@@ -299,8 +340,16 @@ group (for example back −5.6 ± 0.2 and −6.1 ± 0.9, hands −0.5 ± 0.0 and
 | Druid RESTORATION | Not simmed: no healing spells upstream. Needs upstream work. |
 
 **Output** (`emit`): a healer run has `role = "healer"`, `profile` (`"tank"` or `"group"`, also its encounter key),
-`metric = "hps"`, `demand` (which measured demand it was ranked against) and `hps` in place of `dps`; every figure in
-it is effective HPS. A run without a role is DPS, written as before.
+`metric = "hps"`, `demand` (which measured demand it was ranked against, worded for Prepped's provenance: "466 HPS over
+53 s, median of 46 UBRS boss kills"), `class` (`"PRIEST"`) and `hps` in place of `dps`; every figure in it is effective
+HPS. A run that names a class is that class's only in Prepped: `HOLY` and `RESTORATION` are two classes' spec keys. A
+run without a role is DPS, written as before, with no class. Both profiles' runs are in the spec's one file
+(`data/sim/HOLY.lua`, `data/sim/DISCIPLINE.lua`), which Prepped's toc lists.
+
+**Prepped** (Prepped #29, healer half): a Holy setup reads the group healer run by default, a Discipline setup the tank
+healer run; the setup table's AoE box is their "Tank" switch (stored as `healProfile`). Rows read "-4.2 HPS" (absolute,
+not a share of the best set), and the provenance states the demand, "UBRS boss kills" and "model: healing against
+measured demand, not a full healing sim". See Prepped's `docs/prepped-sim-spec.md` §10.
 
 ### Tanks (milestone 4)
 
@@ -398,11 +447,50 @@ and the memo (its key holds the tank profile).
   compared by paired TPS (threat first) until one clears it.
 - Tank rankings never come from upstream's bulk ranking.
 
-**Outputs:** a tank run's `SimRankings.lua` entry carries `role = "tank"`, `tmi` (the best set's), `tps`, `floor` and `boss` in
-place of `dps`. Its `slots`, `near` and `consumables` figures are TMI differences against the best set (negative: more damage
+**Outputs:** a tank run's `data/sim/<SPEC>.lua` entry carries `role = "tank"`, `metric = "tmi"`, `tmi` (the best set's), `tps`,
+`floor` and `boss` in place of `dps`. Its `slots`, `near` and `consumables` figures are TMI differences against the best set (negative: more damage
 taken). Items whose set falls under the floor go to `belowFloor = { [itemID] = true }` and are never ranked. Run it with
 `prepped-sim -spec "Druid FERAL_BEAR" -tank calibration/ubrs.json ...`; the tank spec map is `tank/specs.json` (§4's map holds
 DPS specs).
+
+**Shipping: Feral bear only** (owner 2026-12-07, #12). Warrior and Paladin PROTECTION stay on SimGear weights in Prepped
+(#13). `tank/specs.json` marks the bear `ship`; the Run workflow's action runs a shipping tank spec with `-tank
+calibration/ubrs.json` through the same staged workflow and handoff as any spec (`data/sim/FERAL_BEAR.lua`), and refuses the
+others, an exhaustive tank run and K below 8.
+
+**Tank run settings** (#12, 2026-12-07):
+- **Quick mode, K 8.** At K 2 quick mode missed Feralheart: its best piece per slot ranks up to 5th by weights (chest 1st,
+  hands, head and wrist 2nd, feet and waist 4th, legs and shoulder 5th), and step 2's set groups only try pieces in each slot's
+  top K. CI runs on the same inputs: **K 5**, 40.6 min (98 sims), and **K 8**, 42.1 min (103 sims), found the same best set,
+  with no `MISS` line; K 8 costs 4% more and leaves room for the weights to move. Exhaustive is refused for tanks: tank races
+  cull nothing, so step 3 would race its whole field (2^n combinations, n about 16).
+- **Precision 1%** unless `-precision` is given (`tankPrecision`): TMI varies far more per iteration than DPS, and at the DPS
+  default of 0.2% most lanes would run to the 40000 cap. At 1% the paired SE of a row or near alternative is about 6-7 TMI.
+- **Near-tie window: the shared 0.5%** (owner 2026-12-07), about 7 TMI on the first run's 1405. It sits near the TMI
+  noise (the near alternatives' paired SE was 5.8-7.0 TMI at 1% precision), so bear near ties will be rare; accepted. It
+  replaced a provisional 20 TMI (`NearTMI`, the tie rule's 3 paired SE).
+- **Potions** (cause of the first run's Major Healing Potion at -272 TMI and Greater Stoneshield at exactly 0): not an
+  upstream bug, and no bear-form drop. Both are upstream **defensive** potions, which fill one `ConsumesSpec` slot, so only the
+  plan's first is drunk (Prepped's plan lists Major Healing Potion first). Valuing a consumable as "the plan without it" then
+  measured Stoneshield taking the slot when Major Healing Potion was removed (so Major Healing Potion read as a loss) and
+  nothing at all when Stoneshield was removed (0). Each alone takes damage off the bear (a test bear: Major Healing Potion
+  +610, Stoneshield +8680 TMI). **Fix** (`profile.Exclusive`, `search.ConsumableValues`): rows of which upstream uses only
+  the first (one single slot, or one upstream group key) are an exclusive group; in tank mode every potion is one group (the
+  bear APL drinks an offensive potion only without a defensive one, and potions share a cooldown). Each member is raced with
+  the group's other members out against the whole group out. The search's own plan puts the group's most valuable member
+  first (`search.BestFirst` on the weights' set, so every job of a staged run agrees): for the bear, Greater Stoneshield.
+  Cat's plan has no exclusive group, so DPS values race as before.
+
+**First bear run on CI** (2026-12-07, run 47941793950, handoff off, prepped-sim `d341234`, Prepped main `1d52a7d`, upstream
+v1.0.30, seed 20261204, K 5, quick, precision 1%, 4-core runner): best set **1405 TMI** (1409 measured alone), **1800 TPS**,
+floor 589, so nothing fell below it. Wall time 40.6 min (search 24 min, filter cases 12 min, enchant values 4 min). Best set:
+Feralheart Faceguard, Armor, Grips, Waistguard and Wristguards (5 pieces), Sentinel's Leather Pants, Highlander's Leather
+Shoulders and Boots, Stalwart Cloak, Artifact Seeker's Pendant, Ring of Protection, Ouroboros Ring, Stormpike and Frostwolf
+Insignia Rank 6, Unyielding Maul, Idol of Brutality. +272 ± 17 TMI better than the weights' own set. Near ties: Feralheart
+7 pieces (Treads and Legguards, +12.7 ± 6.8, inside the tie group, so 0), 8 pieces (-0.8), Highlander's Lizardhide 2 pieces
+(-9.4). Consumables: Flask of the Titans +270, Greater Stoneshield +174, Elixir of the Phalanx +122, Rumsey Rum +61; Major
+Healing Potion -1.6 ± 11 and Mighty Rage -17 ± 11 (both inside the noise: drunk on cooldown at full health, or rage);
+damage-only consumables (stones, Firewater) are exactly 0, since TMI doesn't depend on damage dealt.
 
 **Tank specs** (Prepped's tank specs; no shaman tank spec in Prepped):
 Local quick check, 2026-12-07. Each run used Prepped's candidate and consumables export, K 2, precision 1%, 5 rows per slot, on
@@ -420,19 +508,13 @@ No best set came near the 589 TPS floor, so nothing fell below it in these runs.
 - Drakkisath's **Pierce Armor** (−75% armor) and **Rage**: the Custom Boss has no armor debuff, so his check fails. The ranking
   boss pools his swings before armor, so the debuff is left out there too.
 - Spikes from physical specials (folded into the melee). One magic spell per boss stands in for all of its spells.
-- `RaceTop` in tank mode races every row: no early culling. Exhaustive tank runs cost the full field; quick mode is the default
-  for tanks.
-- Near ties use the DPS bound (`search.NearDPS` = 2) in TMI units: about 0.1% of TMI, so only very close alternatives qualify.
-  A per-role bound is a follow-up (`search` is shared with the step-5b sharding work).
+- `RaceTop` in tank mode races every row: no early culling. Exhaustive tank runs cost the full field; tanks run quick mode.
+- ~~Near ties use the DPS bound~~: **done** (#12), the shared 0.5% (owner 2026-12-07).
 - The change report (`report`) still labels figures DPS. Chance of death is not used.
 - The healing model's HPS is a fixed logged average, so TMI measures spikes net of steady healing.
-- Potions in tank mode look wrong. The first bear run (2026-12-07) valued Major Healing Potion at **−272 TMI**, so carrying it
-  made the bear worse. A likely cause is that upstream drops bear form to drink it, but this is unconfirmed. Greater Stoneshield
-  Potion valued exactly 0 for bear and warrior, so it probably never gets used. Check both before the consumables figures for
-  tanks are trusted.
-- Quick mode at K = 2 misses tier-set combinations for tanks. The first bear and warrior runs each printed `MISS` lines:
-  Feralheart and Battlegear of Heroism sets the reference check found better than the best set by 3 paired SE or more. Tanks
-  need a larger K, or exhaustive mode on CI.
+- ~~Potions in tank mode look wrong~~: **fixed** (#12, "Tank run settings" above): exclusive potions.
+- ~~Quick mode at K = 2 misses tier-set combinations~~: **fixed for the bear** (#12): K 8. Warrior and paladin (Battlegear
+  of Heroism, Soulforge) need their own K check when they ship (#13).
 
 ## 7. Tiers
 
@@ -501,6 +583,11 @@ The report also produces a **plain-language player changelog entry** for the rel
 ## 10. Prepped changes
 
 **Data**
+- **One file per spec** (owner, 2026-12-07): `Prepped/data/sim/<SPEC>.lua` (`emit.Path`), generated by prepped-sim and
+  never edited by hand. Each sets `ns.SimRankings[SPEC]` and leaves the other specs' entries alone, so one spec's run never
+  rewrites another's. `Prepped/data/SimRankings.lua` is a hand-written index that makes the empty table; `Prepped.toc`
+  lists it and then every DPS spec's file, a stub (no data) until that spec's first run. The handoff commits only its spec's
+  file and refuses a spec the toc doesn't list.
 - The best set per spec, tier, encounter and filter case, plus per-slot rankings. Each row carries its **DPS/TMI/HPS difference
   within the slot**, measured against the best set with the rest of that set equipped, plus an **"≈" flag**.
 - Keep the top 15 per slot, at 0.1 precision. That is about 5.5 KB per spec, tier and encounter, and about 300 KB per tier for all DPS specs and both encounters (`data/` is 336 KB today).
@@ -525,9 +612,11 @@ The report also produces a **plain-language player changelog entry** for the rel
   gathering and fishing gloves (844, 845, 846, 865, 906, 909, 8210). Haste-only enchants (Arcanum of Rapidity 2543,
   Gloves - Minor Haste 931) carry a pseudo-stat, so they are simmed.
 
-- **Near alternatives** (§5 step 5b; decision: near-ties within 2 DPS, user 2026-12-06): in each filter case, only when
+- **Faction:** `faction = "Alliance"`, the side the candidates were exported for (§4, `-faction`); the other side's
+  items are not in the run. Runs from before 2026-12-07 have none.
+- **Near alternatives** (§5 step 5b; decision: 0.5% shared, owner 2026-12-07): in each filter case, only when
   it has any, `near = { { diff = -1.8, swap = { [3] = 226790, [8] = 226794, [9] = 226788 } }, }`: at most 8
-  alternatives to `best` that swap in two or more items and lose by 2 DPS or less, best first. `diff` is the DPS against
+  alternatives to `best` that swap in two or more items and lose by 0.5% of its figure or less, best first. `diff` is the DPS against
   `best` at 0.1 precision, never above 0 (an alternative that wins is a miss, §5 step 5b; one ahead inside the noise is
   0); `swap` uses `best`'s inventory slot numbers (rings 11/12, trinkets 13/14, weapons 16/17, relic
   18) and lists only the slots that differ from `best` (0: the slot left empty, e.g. an off hand beside a two-hander).
@@ -556,7 +645,8 @@ The report also produces a **plain-language player changelog entry** for the rel
   available as an explicit opt-out: choosing one sets the sim aside for that spec or setup, and every row shows as estimated.
   Unranked items and unsimmed specs use SimGear's weights, and the UI says so.
 - Setups with AoE turned on read the AoE rankings. Tank setups can switch to threat-first.
-- Healer specs keep SimGear scoring until §6 unlocks them.
+- Healer setups read their demand profile's rankings (Holy: group healer, Discipline: tank healer, switchable per
+  setup), in HPS (§6 "Healers"). Healer specs prepped-sim can't sim keep SimGear scoring.
 - The Enchants tab shows simmed enchant values: each enchant's DPS gain against no enchant in the slot ("+6.2 DPS"),
   "≈" for gains within the tie group. Enchant to-dos follow the simmed ranking (highest gain; Nexus Crystal enchants
   skipped when that option is on).
@@ -585,16 +675,23 @@ dependency, for healers and the estimated fallback. Credit wowsims/forever (MIT)
    Also: test whether the exhaustive check (§5 step 3) ever beats quick mode by more than the noise on cat. That decides whether
    quick mode is safe for milestone 2. The MythicSim cross-check is not in milestone 1 (§8).
 2. All DPS specs. They ship in **quick mode first** if the milestone 1 test shows the exhaustive check never beats quick mode by more than the noise on cat. The exhaustive run is added after. The MythicSim cross-check goes into CI here.
+   **Outcome (owner, 2026-12-07):** quick mode isn't safe (the exhaustive check moved cat's set by +3.06 DPS), so every DPS
+   spec ships from a full exhaustive run. Each spec was quick-checked locally first (K 3, no exhaustive, rows capped) to show
+   it races and emits sane rankings; a spec upstream can't model well (no APL, absurd DPS, most candidates estimated)
+   is flagged, not shipped.
 3. AoE encounter.
 4. Tanks (§6 "Tanks"): boss model calibrated from the maintainer's UBRS logs and checked against them, TMI ranking in `prepped-sim`
    among sets at or above the threat floor (no upstream PR, owner 2026-12-07), Feral bear first, then Protection warrior and
    paladin. Started 2026-12-07; re-check the boss model, floor and healing against the raid that opens 2026-12-09.
+   **Shipping (owner 2026-12-07): Feral bear only** (#12: potions, the near-tie window, K 8, run.yml, Prepped's display); Warrior and
+   Paladin stay on weights (#13).
 5. Healers. Started 2026-12-07 on the maintainer's UBRS logs (owner); see §6 "Healers". Built: the demand profiles
    (tank and group, per boss), the mana-sustain check and effective-HPS model on upstream's raw healing, the healer
    racer on the existing search (quick mode), the healer spec map with a local quick check, and emit's role and
    profile. Upstream sims healing for Priest only and against no damage; Paladin, Shaman and Druid healers wait on
-   upstream (or, for Paladin, an APL override). Re-calibrate after the raid that opens 2026-12-09. Not yet: the
-   healer run in `cmd/prepped-sim` and `run.yml`, and Prepped's display (below).
+   upstream (or, for Paladin, an APL override). Re-calibrate after the raid that opens 2026-12-09. Then (#4, #5,
+   Prepped #29): the healer run in `cmd/prepped-sim` and `run.yml` with `heal.Memo`, ring and trinket rows, and
+   Prepped's display per profile in HPS.
 6. Raid tiers as loot data arrives, per-raid fight lengths from logs, and weekly scheduled runs.
 
 ## 12. Open items carried forward
@@ -606,7 +703,9 @@ dependency, for healers and the estimated fallback. Credit wowsims/forever (MIT)
     them as "the tank needs 110%/130% of the top DPS" would put the floor about 1.4× higher;
   - reference races for Protection warrior and paladin (upstream's Orc and Human are placeholders);
   - Drakkisath's Pierce Armor;
-  - the Prepped-side display (§10: "% less damage taken").
+  - ~~the Prepped-side display~~: **done** for the bear (Prepped's tank half of #29: "% less damage taken", provenance with
+    the boss model and floor, "Below floor" flags);
+  - Warrior and Paladin tanks (#13).
 - Inferring the tier from attunements and progress (for the "Auto" tier default).
 - Personal sims (Prepped export → local `prepped-sim` → import): later, not designed yet. Also the prerequisite for Prep % in DPS.
 - Healers (milestone 5, from 2026-12-07):
@@ -618,10 +717,11 @@ dependency, for healers and the estimated fallback. Credit wowsims/forever (MIT)
     reference raid's buffs (§4).
   - **Raid re-calibration** after 2026-12-09: `cmd/healcalib` needs the raid's encounter IDs (only UBRS's are listed).
   - Paladin APL override (§4) with log evidence; Shaman and Druid heals upstream (asked first).
-  - Wiring: a healer run in `cmd/prepped-sim` and `run.yml`, `engine.Memo` for the healer racer, the change report (§9) in HPS.
-  - **Prepped (follow-up, not in this repo):** show healer rankings per profile (tank and group) with the run's
-    demand and "model, not a healing sim" in the provenance line, reading `role`, `profile`, `metric` and `hps`; and
-    update `docs/prepped-sim-spec.md` §6. The per-spec loader (milestone 2) is not touched here.
+  - ~~Wiring~~: **done** (#4): the healer run in `cmd/prepped-sim` and `run.yml`, `heal.Memo`. The change report (§9)
+    still says DPS in its tables; a note at its top says the figures are effective HPS.
+  - ~~Prepped display~~: **done** (Prepped #29, healer half).
+  - Healer enchant and consumable values (the healer racer would need `RaceEnchanted` and a race without a
+    consumable); a profile switch in Prepped for gear worn outside any setup.
 
 ## 13. Milestone 1 success criteria
 

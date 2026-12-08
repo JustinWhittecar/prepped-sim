@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/JustinWhittecar/prepped-sim/engine"
+	"github.com/JustinWhittecar/prepped-sim/profile"
 	"github.com/JustinWhittecar/prepped-sim/search"
 	"github.com/JustinWhittecar/prepped-sim/tank"
 )
@@ -62,5 +63,30 @@ func TestTankRaceFloorDecidesFirst(t *testing.T) {
 	r = bearRacer(t, hi*2)
 	if res := r.Race(unarmed, []search.Set{armed})[0]; !(res.Delta > search.TieSE*res.PairedErr) || search.IsBelowFloor(-res.Delta) {
 		t.Errorf("both under the floor: %+v, want the armed set ahead by its TPS", res)
+	}
+}
+
+// Potions in tank mode (2026-12-07: the first bear run valued Major Healing Potion at -272 TMI and Greater
+// Stoneshield at exactly 0). Both are defensive potions, of which upstream drinks only the first picked; each is
+// valued against no potion, so each takes damage off the bear. Stoneshield's 2000 armor is worth far more.
+func TestTankPotionsEachTakeDamageOff(t *testing.T) {
+	r := bearRacer(t, 0)
+	r.Precision = 2
+	r.Consumables = []profile.Consumable{
+		{ID: 13446, Name: "Major Healing Potion", Family: "potion"},
+		{ID: 13442, Name: "Mighty Rage Potion", Family: "potion"},
+		{ID: 13455, Name: "Greater Stoneshield Potion", Family: "potion"},
+	}
+	exclusive := profile.Exclusive(r.Consumables, int32(bearSet["main hand"]), true)
+	got := search.ConsumableValues(r, bearSet, nil, []int{13446, 13442, 13455}, exclusive)
+	heal, rage, stone := got[0], got[1], got[2]
+	if !(heal.Value > search.TieSE*heal.PairedErr) {
+		t.Errorf("Major Healing Potion %+v, want a TMI gain past %d paired SE", heal, search.TieSE)
+	}
+	if !(stone.Value > heal.Value+search.TieSE*stone.PairedErr) {
+		t.Errorf("Greater Stoneshield %+v, want a gain above Major Healing Potion's %+v", stone, heal)
+	}
+	if rage.PairedErr == 0 {
+		t.Errorf("Mighty Rage Potion %+v: raced against itself (never drunk)", rage)
 	}
 }

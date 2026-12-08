@@ -1,6 +1,9 @@
 package engine_test
 
 import (
+	"fmt"
+	"math"
+	"os"
 	"path/filepath"
 	"testing"
 
@@ -11,7 +14,7 @@ import (
 
 // RaceTop (step 3's chunks) returns the top n rows alone, best first, and the same winner as racing every row.
 func TestRaceTopReturnsTheTopRowsBestFirst(t *testing.T) {
-	player, err := profile.SpecPlayer("Druid FERAL_CAT", filepath.Join("..", "..", "src", "forever"))
+	player, err := profile.SpecPlayer("Druid FERAL_CAT", upstreamDir())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -58,7 +61,7 @@ func same(a, b search.Set) bool {
 
 // A memo saved by one job answers the same requests in the next without racing, with the same results.
 func TestMemoReplaysWithoutRacing(t *testing.T) {
-	player, err := profile.SpecPlayer("Druid FERAL_CAT", filepath.Join("..", "..", "src", "forever"))
+	player, err := profile.SpecPlayer("Druid FERAL_CAT", upstreamDir())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -151,5 +154,58 @@ func TestSimmedIsWhatUpstreamCanModel(t *testing.T) {
 		if got := r.Simmed(id); got != want {
 			t.Errorf("Simmed(%d) = %v, want %v", id, got, want)
 		}
+	}
+}
+
+// An item only in upstream's leftover_db.json races like any other (its loader merges that database into the
+// engine's tables): Idol of Shifting Tides 263411 against no idol, a finite result.
+func TestAnItemOnlyInLeftoverDBRaces(t *testing.T) {
+	player, err := profile.SpecPlayer("Druid FERAL_CAT", upstreamDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := &engine.Racer{Player: player, Seed: 7, Precision: 1}
+	got := r.Race(search.Set{"main hand": 18420}, []search.Set{{"main hand": 18420, "ranged": 263411}})
+	if len(got) != 1 || math.IsInf(got[0].Delta, 0) || math.IsNaN(got[0].Delta) {
+		t.Fatalf("racing 263411: %+v", got)
+	}
+	t.Logf("Idol of Shifting Tides vs none: %+.3f ± %.3f DPS", got[0].Delta, got[0].PairedErr)
+}
+
+// upstreamDir: the upstream checkout the tests read upstream's files from: $PREPPED_SIM_UPSTREAM, or ../src/forever
+// beside the repo, where CI checks out the pinned tag (go.mod's replace). Set it when the build's upstream (go.work's
+// replace) is another checkout, so the files match the engine.
+func upstreamDir() string {
+	if d := os.Getenv("PREPPED_SIM_UPSTREAM"); d != "" {
+		return d
+	}
+	return filepath.Join("..", "..", "src", "forever")
+}
+
+// Every mapped DPS spec's player builds and races in the engine: upstream panics building a player whose spec
+// options are missing (a rogue with no class options), which no profile test sees.
+func TestEveryMappedDPSSpecRaces(t *testing.T) {
+	for _, key := range []string{
+		"Druid BALANCE", "Druid FERAL_CAT", "Hunter BEAST_MASTERY", "Hunter MARKSMANSHIP", "Hunter SURVIVAL",
+		"Hunter SURVIVAL_MELEE", "Mage ARCANE", "Mage FIRE", "Mage FROST", "Paladin RETRIBUTION", "Priest SHADOW",
+		"Rogue ASSASSINATION", "Rogue COMBAT", "Rogue SUBTLETY", "Shaman ELEMENTAL", "Shaman ENHANCEMENT",
+		"Warlock AFFLICTION", "Warlock DEMONOLOGY", "Warlock DESTRUCTION", "Warrior ARMS", "Warrior FURY",
+	} {
+		t.Run(key, func(t *testing.T) {
+			player, err := profile.SpecPlayer(key, upstreamDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			r := &engine.Racer{Player: player, Seed: 7, Precision: 5}
+			defer func() {
+				if p := recover(); p != nil {
+					t.Fatalf("racing panicked: %v", fmt.Sprint(p)[:min(300, len(fmt.Sprint(p)))])
+				}
+			}()
+			got := r.Race(search.Set{"neck": 15411}, []search.Set{{"neck": 13089}})
+			if len(got) != 1 || math.IsNaN(got[0].Delta) {
+				t.Fatalf("race: %+v", got)
+			}
+		})
 	}
 }

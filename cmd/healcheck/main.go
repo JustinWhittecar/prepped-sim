@@ -15,10 +15,8 @@ import (
 	"fmt"
 	"io"
 	"log"
-	"maps"
 	"os"
 	"path/filepath"
-	"slices"
 	"time"
 
 	"github.com/JustinWhittecar/prepped-sim/heal"
@@ -98,23 +96,7 @@ func main() {
 		fmt.Printf("\n  search (quick, K %d) vs %s %s at p%v, objective %v: best scores %.1f effective HPS, lasts %v\n",
 			*k, *boss, *prof, *pct, *objective,
 			outcome.BestDPS, v.Lasts)
-		for _, pos := range slices.Sorted(maps.Keys(outcome.Best)) {
-			ties := 0
-			for _, row := range outcome.Rows[pos] {
-				if row.Tie {
-					ties++
-				}
-			}
-			fmt.Printf("    %-10s %7d   rows %d, %d of them ≈ best:", pos, outcome.Best[pos], len(outcome.Rows[pos]), ties)
-			for _, row := range outcome.Rows[pos] {
-				tie := ""
-				if row.Tie {
-					tie = " ≈"
-				}
-				fmt.Printf("  %d %+.1f±%.1f%s", row.ID, row.Delta, row.PairedErr, tie)
-			}
-			fmt.Println()
-		}
+		printRows(os.Stdout, outcome)
 	}
 	fmt.Printf("\ntotal: %d sims in %s\n", sims, time.Since(begin).Round(time.Second))
 }

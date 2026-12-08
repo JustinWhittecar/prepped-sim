@@ -6,7 +6,7 @@ Date: 2026-12-06. Read-only research; nothing upstream or in Prepped was changed
 
 | What | Where | Size |
 | --- | --- | --- |
-| Prepped candidates | `~/prepped` branch `prepped-sim-export` @ bc8300f, `luajit tools/sim_export.lua Druid FERAL_CAT` (SimGear class data + Forever harvest) | 4568 candidates from 5993 items |
+| Prepped candidates | `~/prepped` @ bc8300f (then on the `prepped-sim-export` branch, since merged into main and deleted), `luajit tools/sim_export.lua Druid FERAL_CAT` (SimGear class data + Forever harvest) | 4568 candidates from 5993 items |
 | Upstream shipped items | `~/src/forever` tag v1.0.25, `assets/database/db.json` | 7424 items |
 | Upstream non-simmable items | same tag, `assets/database/leftover_db.json` (items that pass the global filters but fail `simmableItemFilter`) | 3723 items |
 | Upstream "ever shipped" ids | same tag, `assets/database/item_first_seen.json` (stamped from db.json each build, never shrinks) | 7568 ids |
