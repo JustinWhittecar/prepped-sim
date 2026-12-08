@@ -56,3 +56,34 @@ func TestTheStoneFollowsTheMainHand(t *testing.T) {
 		t.Fatalf("main hand imbue %d, want Dense Sharpening Stone 12404 on a polearm", spec.GetMhImbueId())
 	}
 }
+
+// Prepped's Feral bear plan's potions (2026-12-07), in plan order.
+var bearPotions = []profile.Consumable{
+	{ID: 13446, Name: "Major Healing Potion", Family: "potion"},
+	{ID: 5634, Name: "Free Action Potion", Family: "potion"},
+	{ID: 13442, Name: "Mighty Rage Potion", Family: "potion"},
+	{ID: 13455, Name: "Greater Stoneshield Potion", Family: "potion"},
+}
+
+// Two defensive potions fill one slot, so only the first is drunk: they're one exclusive group (spec §5 step 7).
+// Mighty Rage (offensive) has its own slot, unless potions share (tank mode). Free Action isn't upstream's.
+func TestPotionsSharingASlotAreExclusive(t *testing.T) {
+	got := profile.Exclusive(bearPotions, 0, false)
+	if len(got) != 1 || !slices.Equal(got[0], []int{13446, 13455}) {
+		t.Errorf("exclusive %v, want [[13446 13455]] (the defensive potions)", got)
+	}
+	got = profile.Exclusive(bearPotions, 0, true)
+	if len(got) != 1 || !slices.Equal(got[0], []int{13446, 13442, 13455}) {
+		t.Errorf("exclusive, potions sharing, %v, want [[13446 13442 13455]]", got)
+	}
+}
+
+// Cat's plan has one consumable per slot, and its elixirs are of different kinds: nothing exclusive, so its values
+// are raced as before. On a mace only the weightstone takes the main hand.
+func TestCatsPlanHasNoExclusiveGroups(t *testing.T) {
+	for _, mh := range []int32{19323, 19106} {
+		if got := profile.Exclusive(catPlan, mh, false); len(got) != 0 {
+			t.Errorf("main hand %d: exclusive %v, want none", mh, got)
+		}
+	}
+}

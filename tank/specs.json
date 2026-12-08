@@ -1,8 +1,8 @@
 {
   "engine": "wowsims/forever v1.0.30",
-  "comment": "Tank spec map (spec §4, §6; milestone 4), apart from profile/specmap.json while the DPS specs are mapped there. Prepped spec key -> upstream player (protojson), APL file (under the upstream checkout; .siml or .apl.json) and upstream's own healing model preset for the spec (its cadence, absorb share and TMI window; the HPS is replaced by the calibration's). Races: upstream's preset race, which the owner has not confirmed (spec §4 wants the owner's choice); the bear's is the cat's (Tauren, owner 2026-12-04).",
+  "comment": "Tank spec map (spec §4, §6; milestone 4). ship: run on CI and handed to Prepped (Feral bear only, owner 2026-12-07; the others stay on weights). apart from profile/specmap.json while the DPS specs are mapped there. Prepped spec key -> upstream player (protojson), APL file (under the upstream checkout; .siml or .apl.json) and upstream's own healing model preset for the spec (its cadence, absorb share and TMI window; the HPS is replaced by the calibration's). Races: upstream's preset race, which the owner has not confirmed (spec §4 wants the owner's choice); the bear's is the cat's (Tauren, owner 2026-12-04).",
   "specs": [
-    {"prepped": "Druid FERAL_BEAR", "confidence": "confident",
+    {"prepped": "Druid FERAL_BEAR", "confidence": "confident", "ship": true,
      "source": "druid/feralbear: BearTalents, ROTATION_ADAPTIVE (adaptive.apl.siml), DefaultOptions, OtherDefaults (race Tauren, reaction 150-350 ms, healing model); race as the cat's (owner 2026-12-04)",
      "apl": "ui/specs/druid/feralbear/apls/adaptive.apl.siml",
      "healing": {"cadenceSeconds": 0.4, "cadenceVariation": 1.2, "absorbFrac": 0.02, "burstWindow": 6, "inspirationUptime": 0.25},

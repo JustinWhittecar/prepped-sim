@@ -13,7 +13,7 @@ inputs:
         description: The job's name in file names (prepare, combine-1, shard-1-0, ...).
         required: true
     spec:
-        description: The Prepped spec, a key of profile/specmap.json.
+        description: The Prepped spec, a key of profile/specmap.json, heal/specmap.json or tank/specs.json (ship only).
         required: true
     k:
         description: Candidates tried per slot.
@@ -78,6 +78,27 @@ runs:
                   -candidates "$RUN/inputs/candidates.json" -consumables "$RUN/inputs/consumables.json"
                   -exhaustive-chunk "$CHUNK" -exhaustive-slots "$SLOTS")
               if [ -f "$RUN/inputs/enchants.json" ]; then args+=(-enchants "$RUN/inputs/enchants.json"); fi
+              # A tank spec (tank/specs.json, spec §6 "Tanks") runs in tank mode against the UBRS calibration. Only
+              # the specs marked ship run on CI (Feral bear, owner 2026-12-07), and in quick mode: tank races cull
+              # nothing, so the exhaustive check would race its whole field.
+              tank="$(jq -r --arg s "$SPEC" '.specs[] | select(.prepped == $s) | if .ship then "ship" else "hold" end' tank/specs.json)"
+              case "$tank" in
+                  hold)
+                      echo "::error::$SPEC: tank rankings ship for Feral bear only (owner 2026-12-07); the others stay on weights"
+                      exit 1 ;;
+                  ship)
+                      if [ "$EXHAUSTIVE" = true ]; then
+                          echo "::error::$SPEC is a tank: quick mode only (spec §6 \"Tanks\"), dispatch with exhaustive off"
+                          exit 1
+                      fi
+                      # Feralheart's pieces rank up to 5th by weights per slot; K 8 found the same set as K 5 for
+                      # 4% more time (spec §6 "Tanks"), and leaves room for the weights to move.
+                      if [ "$K" -lt 8 ]; then
+                          echo "::error::$SPEC is a tank: dispatch with k 8 or more (spec §6 \"Tanks\"), not $K"
+                          exit 1
+                      fi
+                      args+=(-tank calibration/ubrs.json) ;;
+              esac
               if [ "$EXHAUSTIVE" = true ]; then args+=(-exhaustive); fi
               if [ "$MODE" = shard ]; then
                   args+=(-plan "$RUN/plan.json" -shard "$SHARD" -shards "$SHARDS" -partial-out "$RUNNER_TEMP/handoff/$NAME.json")

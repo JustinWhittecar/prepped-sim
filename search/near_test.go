@@ -312,3 +312,32 @@ func TestAHidingCaseAdoptsAWinningAlternative(t *testing.T) {
 		t.Fatalf("near %+v, misses %+v: want none", cases[0].Near, cases[0].Misses)
 	}
 }
+
+// The window is a share of the best set's figure, the same for every role (owner 2026-12-07: 0.5% shared): the 4pc
+// that loses 6 is a near tie on a best set of 1200 (window 6), not on 1000 (5), whatever the unit; a tank's figure
+// is -TMI, so its size counts. Without NearBase, the flat NearDPS (2).
+func TestTheNearWindowIsAShareOfTheBestSet(t *testing.T) {
+	cands := []search.Candidate{
+		{ID: 101, Slot: "head", WeightRank: 1, SetID: 7},
+		{ID: 301, Slot: "shoulder", WeightRank: 1}, {ID: 302, Slot: "shoulder", WeightRank: 2, SetID: 7},
+		{ID: 801, Slot: "feet", WeightRank: 1}, {ID: 802, Slot: "feet", WeightRank: 2, SetID: 7},
+		{ID: 901, Slot: "wrist", WeightRank: 1}, {ID: 902, Slot: "wrist", WeightRank: 2, SetID: 7},
+	}
+	racer := fakeRacer{value: map[int]float64{101: 50, 301: 30, 302: 26, 801: 30, 802: 26, 901: 30, 902: 26},
+		pairedErr: 0.1, bonus: setBonus([]int{101, 302, 802, 902}, 4, 6)}
+	defer func() { search.NearBase = nil }()
+
+	if out := search.Run(racer, cands, search.Options{K: 1, Near: true}); len(out.Near) != 0 {
+		t.Fatalf("no NearBase (2): near = %+v, want none (the 4pc loses 6)", out.Near)
+	}
+	for _, c := range []struct {
+		base float64
+		near bool
+	}{{1200, true}, {-1200, true}, {1000, false}} {
+		search.NearBase = func(search.Set) float64 { return c.base }
+		out := search.Run(racer, cands, search.Options{K: 1, Near: true})
+		if got := len(out.Near) == 1 && out.Near[0].Delta == -6 && out.Near[0].Pieces == 4; got != c.near {
+			t.Errorf("best set's figure %g (window %g): near = %+v, want the 4pc near: %v", c.base, search.NearShare*math.Abs(c.base), out.Near, c.near)
+		}
+	}
+}

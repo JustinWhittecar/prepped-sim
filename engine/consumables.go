@@ -3,6 +3,7 @@ package engine
 import (
 	"fmt"
 	"math"
+	"slices"
 
 	"github.com/JustinWhittecar/prepped-sim/profile"
 	"github.com/JustinWhittecar/prepped-sim/search"
@@ -16,34 +17,51 @@ import (
 // maxIterations: the cap per lane, as upstream's bulk ranking (BulkRankingMaxIterations).
 const maxIterations = 40000
 
-// RaceWithout (spec §5 step 7): set with enchants and the full consumable plan (lane 0) against the same set without
-// each of drop's consumables (lane i+1 without drop[i]). Bulk varies gear only, so this runs its own lanes on
-// upstream's lane runner: every lane at the same seeds, from 1000 iterations until each lane's 95% ± is within
-// Precision percent of its mean (the single sim's rule, as bulk's shown rows finish), capped at 40000. Each is then
-// compared to lane 0 by paired differences.
-func (r *Racer) RaceWithout(set search.Set, enchants search.Enchants, drop []int) []search.Result {
-	if len(drop) == 0 {
+// RacePlans (spec §5 step 7): set with enchants under each pair's two plans, each the full consumable plan without
+// some IDs. Bulk varies gear only, so this runs its own lanes on upstream's lane runner: lane 0 the full plan, then
+// one lane per distinct plan, every lane at the same seeds, from 1000 iterations until each lane's 95% ± is within
+// Precision percent of its mean (the single sim's rule, as bulk's shown rows finish), capped at 40000. Each pair's
+// With lane is then compared to its Without lane by paired differences.
+func (r *Racer) RacePlans(set search.Set, enchants search.Enchants, pairs []search.PlanPair) []search.Result {
+	if len(pairs) == 0 {
 		return nil
 	}
-	values := r.lanes(set, enchants, drop)
-	out := make([]search.Result, len(drop))
-	for i := range drop {
+	var drops [][]int
+	lane := func(drop []int) int {
+		if len(drop) == 0 {
+			return 0
+		}
+		for i, d := range drops {
+			if slices.Equal(d, drop) {
+				return i + 1
+			}
+		}
+		drops = append(drops, drop)
+		return len(drops)
+	}
+	with, without := make([]int, len(pairs)), make([]int, len(pairs))
+	for i, p := range pairs {
+		with[i], without[i] = lane(p.With), lane(p.Without)
+	}
+	values := r.lanes(set, enchants, drops)
+	out := make([]search.Result, len(pairs))
+	for i := range pairs {
 		var d rounds.Sums
-		d.AddDifferences(values[i+1], values[0])
+		d.AddDifferences(values[with[i]], values[without[i]])
 		out[i] = search.Result{Set: set, Delta: d.Mean(), PairedErr: d.Stdev() / math.Sqrt(float64(d.N))}
 	}
 	return out
 }
 
-// DPS: set with enchants and the full consumable plan, run alone by RaceWithout's rule (its lane 0).
+// DPS: set with enchants and the full consumable plan, run alone by RacePlans's rule (its lane 0).
 func (r *Racer) DPS(set search.Set, enchants search.Enchants) float64 {
 	r.lanes(set, enchants, nil)
 	return r.BaselineDPS
 }
 
-// lanes: each lane's per-iteration DPS, lane 0 with the full plan and lane i+1 without drop[i], all at the same
-// seeds; sets BaselineDPS to lane 0's mean.
-func (r *Racer) lanes(set search.Set, enchants search.Enchants, drop []int) [][]float64 {
+// lanes: each lane's per-iteration DPS (tank mode: score), lane 0 with the full plan and lane i+1 without drops[i],
+// all at the same seeds; sets BaselineDPS to lane 0's mean.
+func (r *Racer) lanes(set search.Set, enchants search.Enchants, drops [][]int) [][]float64 {
 	base, err := profile.Build(r.Player, set, enchants, r.Seed)
 	if err != nil {
 		panic(err)
@@ -58,14 +76,14 @@ func (r *Racer) lanes(set search.Set, enchants search.Enchants, drop []int) [][]
 		req := googleProto.Clone(base).(*proto.RaidSimRequest)
 		plan := r.Consumables
 		if i > 0 {
-			plan = without(plan, drop[i-1])
+			plan = without(plan, drops[i-1])
 		}
 		req.Raid.Parties[0].Players[0].Consumables, _ = profile.Consumes(plan, int32(set["main hand"]))
 		return req
 	}
-	rule := &precisionRule{values: make([][]float64, len(drop)+1), targetPct: r.Precision, tank: r.Tank != nil}
+	rule := &precisionRule{values: make([][]float64, len(drops)+1), targetPct: r.Precision, tank: r.Tank != nil}
 	if e := core.RunLanes(core.RunLanesOptions[[]float64]{
-		LaneCount: int32(len(drop) + 1), LaneRequest: lane, MaxIterations: maxIterations,
+		LaneCount: int32(len(drops) + 1), LaneRequest: lane, MaxIterations: maxIterations,
 		Workers: core.SimWorkers(base.SimOptions), Rule: rule, Signals: simsignals.CreateSignals(),
 	}); e != nil {
 		panic(fmt.Sprintf("consumable race failed: %s", e.Message))
@@ -79,11 +97,11 @@ func (r *Racer) lanes(set search.Set, enchants search.Enchants, drop []int) [][]
 	return rule.values
 }
 
-// without: the plan with every row of the consumable taken out.
-func without(plan []profile.Consumable, id int) []profile.Consumable {
+// without: the plan with every row of the consumables in drop taken out.
+func without(plan []profile.Consumable, drop []int) []profile.Consumable {
 	var out []profile.Consumable
 	for _, c := range plan {
-		if c.ID != id {
+		if !slices.Contains(drop, c.ID) {
 			out = append(out, c)
 		}
 	}

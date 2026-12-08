@@ -72,6 +72,7 @@ func main() {
 	slotsCap := flag.Int("exhaustive-slots", 0, "TEST ONLY: give only the first n slots a runner-up in step 3 (2^n - 1 combinations); 0: all")
 	tankCal := flag.String("tank", "", "tank mode (spec §6): rank by TMI among sets at or above the threat floor, against the boss in this calibration (calibration/ubrs.json); -spec is a tank spec map key (tank/specs.json)")
 	tankFloor := flag.Float64("tank-floor", 0, "tank mode: the threat floor in TPS; 0: the calibration's")
+	faction := flag.String("faction", "Alliance", "the faction Prepped's export left the other side's items out for (spec §4: Alliance, the owner's); written as each run's faction")
 	flag.Parse()
 
 	begin := time.Now()
@@ -114,13 +115,18 @@ func main() {
 		runHealer(healerFlags{Spec: hs, Upstream: *upstream, OutDir: *outDir, Previous: *previous, PlanIn: *planIn,
 			PlanOut: *planOut, MemoIn: *memoIn, MemoOut: *memoOut, EnchPath: *enchPath, Exhaustive: *exhaustive,
 			Seed: *seed, Iterations: *healerIterations, K: *k, Rows: *rows, Pct: *healerDemandPct, Cands: cands, All: all,
-			Estimated: estimated, EstimatedRanks: estimatedRanks, ConsPath: *consPath, CandBytes: candBytes})
+			Estimated: estimated, EstimatedRanks: estimatedRanks, ConsPath: *consPath, CandBytes: candBytes, Faction: *faction})
 		return
 	}
 	var player *proto.Player
 	var tankProfile *tank.Profile
 	if *tankCal != "" {
 		player, tankProfile = tankMode(*spec, *upstream, *tankCal, *tankFloor, *seed)
+		set := false
+		flag.Visit(func(f *flag.Flag) { set = set || f.Name == "precision" })
+		if !set {
+			*precision = tankPrecision
+		}
 	} else {
 		player, err = profile.SpecPlayer(*spec, *upstream)
 		must(err)
@@ -158,6 +164,13 @@ func main() {
 		}
 	}
 	racer = &engine.Racer{Player: player, Consumables: cons, Seed: *seed, Precision: *precision, Tank: tankProfile}
+	// Step 5b's near-tie window is search.NearShare of the best set's figure (DPS, tank mode -TMI): the baseline of
+	// near's race against it, which every race leaves in BaselineDPS (memo replays included).
+	search.NearBase = func(search.Set) float64 { return racer.BaselineDPS }
+	if tankProfile != nil {
+		cons = tankPlan(racer, cands, cons)
+		racer.Consumables = cons
+	}
 	if *planIn != "" {
 		runShard(racer, *planIn, *shard, *shards, *partialOut, begin)
 		return
@@ -196,8 +209,7 @@ func main() {
 	}
 
 	start := time.Now()
-	// The reference filters (spec §4, owner 2026-12-04): no PvP and no profession-locked items.
-	exclude := map[string]bool{"pvp": true, "profession": true}
+	exclude := referenceFilters()
 	opts := search.Options{K: *k, Rows: *rows, Exclude: exclude, Exhaustive: *exhaustive, Enchants: known,
 		Near: true, Checks: store, ExhaustiveChunk: *chunk, ExhaustiveSlots: *slotsCap}
 	out := search.Run(memo, cands, opts)
@@ -306,8 +318,12 @@ func main() {
 			plan = append(plan, c.ID)
 		}
 		start := time.Now()
-		values = search.ConsumableValues(memo, out.Best, out.Enchants, plan)
-		fmt.Printf("consumable values (best set, full plan %.4f DPS; each a paired race without it, %s):\n", racer.BaselineDPS, time.Since(start).Round(time.Second))
+		// Rows of which upstream uses only the first (two defensive potions; in tank mode every potion) are each
+		// valued against their group empty (spec §5 step 7).
+		exclusive := profile.Exclusive(cons, int32(out.Best["main hand"]), tankProfile != nil)
+		values = search.ConsumableValues(memo, out.Best, out.Enchants, plan, exclusive)
+		fmt.Printf("consumable values (best set, full plan %.4f DPS; each a paired race without it, exclusive groups %v against the group empty, %s):\n",
+			racer.BaselineDPS, exclusive, time.Since(start).Round(time.Second))
 		for i, v := range values {
 			fmt.Printf("  %6d %-28s %-7s %+9.4f ± %.4f\n", v.ID, cons[i].Name, cons[i].Family, v.Value, v.PairedErr)
 		}
@@ -363,7 +379,7 @@ func main() {
 	specKey := (*spec)[strings.LastIndex(*spec, " ")+1:]
 	run := emit.Run{
 		Spec: specKey, Tier: "preraid", Encounter: "single",
-		Provenance: emit.Provenance{Upstream: prov.UpstreamTag, Date: now, Seed: *seed, TierName: "Pre-raid", EncounterName: "single target"},
+		Provenance: emit.Provenance{Upstream: prov.UpstreamTag, Date: now, Seed: *seed, TierName: "Pre-raid", EncounterName: "single target", Faction: *faction},
 		Outcome:    out, Reference: refCombos, Cases: cases, Estimated: estimated, EnchantValues: enchValues,
 	}
 	for _, v := range values {
@@ -566,6 +582,9 @@ func must(err error) {
 }
 
 // noRace: a Racer that never moves the seed (every challenger loses).
+// referenceFilters (spec §4, owner 2026-12-04): no PvP and no profession-locked items.
+func referenceFilters() map[string]bool { return map[string]bool{"pvp": true, "profession": true} }
+
 type noRace struct{}
 
 func (noRace) DPS(search.Set, search.Enchants) float64 { return 0 }
