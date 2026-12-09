@@ -76,18 +76,20 @@ func TestSpecRowIsTheRowsPinnedJSON(t *testing.T) {
 	}
 }
 
+// dpsSpecs: every Prepped DPS spec the spec map holds.
+var dpsSpecs = []string{
+	"Druid BALANCE", "Druid FERAL_CAT",
+	"Hunter BEAST_MASTERY", "Hunter MARKSMANSHIP", "Hunter SURVIVAL", "Hunter SURVIVAL_MELEE",
+	"Mage ARCANE", "Mage FIRE", "Mage FROST", "Paladin RETRIBUTION", "Priest SHADOW",
+	"Rogue ASSASSINATION", "Rogue COMBAT", "Rogue SUBTLETY", "Shaman ELEMENTAL", "Shaman ENHANCEMENT",
+	"Warlock AFFLICTION", "Warlock DEMONOLOGY", "Warlock DESTRUCTION", "Warrior ARMS", "Warrior FURY",
+}
+
 // Milestone 2: every Prepped DPS spec (SPEC §6, §11) is mapped, with a race, except Priest SMITE, which upstream has
 // no build or APL for. Each player reads: its class matches its spec, it has upstream's talents and a rotation with a
 // priority list, and the spec's options come through from the setup it names.
 func TestEveryDPSSpecIsMapped(t *testing.T) {
-	dps := []string{
-		"Druid BALANCE", "Druid FERAL_CAT",
-		"Hunter BEAST_MASTERY", "Hunter MARKSMANSHIP", "Hunter SURVIVAL", "Hunter SURVIVAL_MELEE",
-		"Mage ARCANE", "Mage FIRE", "Mage FROST", "Paladin RETRIBUTION", "Priest SHADOW",
-		"Rogue ASSASSINATION", "Rogue COMBAT", "Rogue SUBTLETY", "Shaman ELEMENTAL", "Shaman ENHANCEMENT",
-		"Warlock AFFLICTION", "Warlock DEMONOLOGY", "Warlock DESTRUCTION", "Warrior ARMS", "Warrior FURY",
-	}
-	for _, key := range dps {
+	for _, key := range dpsSpecs {
 		p, err := profile.SpecPlayer(key, upstream)
 		if err != nil {
 			t.Errorf("%s: %v", key, err)

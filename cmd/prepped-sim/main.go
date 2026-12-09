@@ -145,12 +145,9 @@ func main() {
 		b, err := os.ReadFile(*consPath)
 		must(err)
 		consHash = hash(b)
+		// Prepped's plan is the whole plan: it has a Rogue's poisons since prepped#110 (the spec map added them before,
+		// prepped-sim#19).
 		must(json.Unmarshal(b, &cons))
-		// The spec map's own rows (a Rogue's poisons, which Prepped's plan has none of: prepped-sim#19). A healer or
-		// tank key isn't in the DPS spec map: nothing added.
-		if extra, err := profile.SpecConsumables(*spec); err == nil {
-			cons = append(cons, extra...)
-		}
 		_, skipped := profile.Consumes(cons, 0, 0)
 		for _, c := range skipped {
 			if c.Family != "weapon" { // weapon buffs are fitted per set, not skipped

@@ -3,10 +3,12 @@
 package profile_test
 
 import (
+	"encoding/json"
 	"slices"
 	"testing"
 
 	"github.com/JustinWhittecar/prepped-sim/profile"
+	"github.com/wowsims/forever/sim/core/proto"
 )
 
 // Prepped's feral cat plan with default settings (2026-12-04), in plan order: family by Prepped, IDs by item.
@@ -88,32 +90,45 @@ func TestCatsPlanHasNoExclusiveGroups(t *testing.T) {
 	}
 }
 
-// A Rogue plan as the run sees it: Prepped's two stones, then the spec map's poisons (upstream's default Rogue
-// consumables: Instant Poison VI on the main hand, Deadly Poison IV on the off hand).
+// Prepped's Rogue COMBAT plan (prepped#110; PREPPED_TEST_DATA=backup luajit tools/sim_export.lua Rogue COMBAT
+// consumables, 2026-12-09): its own poisons, Instant Poison VI then Deadly Poison IV, and no stone. The run adds
+// nothing to it: before prepped#110 the spec map added the poisons (prepped-sim#19), which would now list them twice.
 var roguePlan = []profile.Consumable{
-	{ID: 12404, Name: "Dense Sharpening Stone", Family: "weapon"},
-	{ID: 12643, Name: "Dense Weightstone", Family: "weapon"},
+	{ID: 250072, Name: "Swiftstrike Steak", Family: "food"},
+	{ID: 12217, Name: "Dragonbreath Chili", Family: "extra"},
 	{ID: 8928, Name: "Instant Poison VI", Family: "weapon"},
 	{ID: 8985, Name: "Deadly Poison IV", Family: "weapon"},
+	{ID: 13452, Name: "Elixir of the Mongoose", Family: "buff"},
 }
 
-// prepped-sim#19: the off hand had no stone and no poison. Each hand takes the first stone that fits it, and the
-// poisons go one to a hand in plan order, as upstream's default Rogue consumables put them.
-func TestBothHandsGetAStoneAndAPoison(t *testing.T) {
-	// 12590 Felstriker and 18392 Distracting Dagger (upstream's muti gear set): the sharpening stone fits both.
-	spec, _ := profile.Consumes(roguePlan, 12590, 18392)
-	if spec.GetMhImbueId() != 12404 || spec.GetOhImbueId() != 12404 {
-		t.Errorf("stones: main hand %d, off hand %d; want Dense Sharpening Stone 12404 on both daggers",
-			spec.GetMhImbueId(), spec.GetOhImbueId())
-	}
+// Prepped's Warrior FURY plan's weapon rows (same export): the two stones, once each; each hand takes the first
+// that fits it.
+var furyPlan = []profile.Consumable{
+	{ID: 20452, Name: "Smoked Desert Dumplings", Family: "food"},
+	{ID: 12404, Name: "Dense Sharpening Stone", Family: "weapon"},
+	{ID: 12643, Name: "Dense Weightstone", Family: "weapon"},
+}
+
+// Prepped's Shaman ENHANCEMENT plan (same export): no weapon buff on either hand, since Windfury Weapon takes it.
+var enhancementPlan = []profile.Consumable{
+	{ID: 20452, Name: "Smoked Desert Dumplings", Family: "food"},
+	{ID: 12217, Name: "Dragonbreath Chili", Family: "extra"},
+	{ID: 9187, Name: "Elixir of Greater Agility", Family: "buff"},
+}
+
+// Prepped's poisons go one to a hand in plan order, as upstream's default Rogue consumables put them, with no stone.
+func TestRoguePoisonsFromPreppedsPlanGoOneToAHand(t *testing.T) {
+	// 12590 Felstriker and 18392 Distracting Dagger (upstream's muti gear set).
+	spec, skipped := profile.Consumes(roguePlan, 12590, 18392)
 	if spec.GetMhWeaponImbueId() != 8928 || spec.GetOhWeaponImbueId() != 8985 {
 		t.Errorf("poisons: main hand %d, off hand %d; want Instant Poison VI 8928, Deadly Poison IV 8985",
 			spec.GetMhWeaponImbueId(), spec.GetOhWeaponImbueId())
 	}
-	// 22384 Persuader, a mace, in both hands: the weightstone on each.
-	spec, _ = profile.Consumes(roguePlan, 22384, 22384)
-	if spec.GetMhImbueId() != 12643 || spec.GetOhImbueId() != 12643 {
-		t.Errorf("stones on maces: %d, %d; want Dense Weightstone 12643 on both", spec.GetMhImbueId(), spec.GetOhImbueId())
+	if spec.GetMhImbueId() != 0 || spec.GetOhImbueId() != 0 {
+		t.Errorf("stones: main hand %d, off hand %d; want none (Prepped plans none for a Rogue)", spec.GetMhImbueId(), spec.GetOhImbueId())
+	}
+	if len(skipped) != 0 {
+		t.Errorf("skipped %v", skipped)
 	}
 }
 
@@ -121,5 +136,64 @@ func TestBothHandsGetAStoneAndAPoison(t *testing.T) {
 func TestTwoPoisonsOnTwoHandsAreNotExclusive(t *testing.T) {
 	if got := profile.Exclusive(roguePlan, 12590, 18392, false); len(got) != 0 {
 		t.Errorf("exclusive %v, want none", got)
+	}
+}
+
+// A dual-wielding Warrior: Prepped exports each stone once (its off-hand row isn't in the export); both hands get one.
+func TestBothHandsGetAStoneFromOneWeaponRow(t *testing.T) {
+	spec, _ := profile.Consumes(furyPlan, 12590, 18392)
+	if spec.GetMhImbueId() != 12404 || spec.GetOhImbueId() != 12404 {
+		t.Errorf("stones: main hand %d, off hand %d; want Dense Sharpening Stone 12404 on both daggers",
+			spec.GetMhImbueId(), spec.GetOhImbueId())
+	}
+	// 22384 Persuader, a mace, in both hands: the weightstone on each.
+	spec, _ = profile.Consumes(furyPlan, 22384, 22384)
+	if spec.GetMhImbueId() != 12643 || spec.GetOhImbueId() != 12643 {
+		t.Errorf("stones on maces: %d, %d; want Dense Weightstone 12643 on both", spec.GetMhImbueId(), spec.GetOhImbueId())
+	}
+	// A dagger in the main hand and a mace in the off hand: each hand its own stone.
+	spec, _ = profile.Consumes(furyPlan, 12590, 22384)
+	if spec.GetMhImbueId() != 12404 || spec.GetOhImbueId() != 12643 {
+		t.Errorf("dagger + mace: %d, %d; want 12404, 12643", spec.GetMhImbueId(), spec.GetOhImbueId())
+	}
+	if spec.GetMhWeaponImbueId() != 0 || spec.GetOhWeaponImbueId() != 0 {
+		t.Errorf("a Warrior got a weapon imbue: %d, %d", spec.GetMhWeaponImbueId(), spec.GetOhWeaponImbueId())
+	}
+}
+
+// Enhancement: Prepped plans no weapon buff, so the request has none; Windfury Weapon is the spec options' imbue
+// (upstream's default build), not a consumable.
+func TestEnhancementWearsWindfuryAndNoStone(t *testing.T) {
+	spec, _ := profile.Consumes(enhancementPlan, 22384, 0)
+	if spec.GetMhImbueId() != 0 || spec.GetOhImbueId() != 0 || spec.GetMhWeaponImbueId() != 0 {
+		t.Errorf("weapon buffs %d, %d, %d; want none", spec.GetMhImbueId(), spec.GetOhImbueId(), spec.GetMhWeaponImbueId())
+	}
+	p, err := profile.SpecPlayer("Shaman ENHANCEMENT", upstream)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := p.GetEnhancementShaman().GetOptions().GetClassOptions().GetImbueMh(); got != proto.ShamanImbue_WindfuryWeapon {
+		t.Errorf("Enhancement main-hand imbue %v, want WindfuryWeapon", got)
+	}
+	if p.GetConsumables().GetMhImbueId() != 0 {
+		t.Errorf("the spec map's player carries a stone: %d", p.GetConsumables().GetMhImbueId())
+	}
+}
+
+// The spec map adds no consumables (prepped#110: Prepped's plan holds the Rogue poisons now). A row that did would
+// list them twice, or quietly be ignored.
+func TestTheSpecMapAddsNoConsumables(t *testing.T) {
+	for _, key := range dpsSpecs {
+		b, err := profile.SpecRow(key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var row map[string]any
+		if err := json.Unmarshal(b, &row); err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := row["consumables"]; ok {
+			t.Errorf("%s: the spec map has consumables rows", key)
+		}
 	}
 }
