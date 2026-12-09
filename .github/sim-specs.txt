@@ -1,0 +1,27 @@
+# Every spec a SimGear update reruns (.github/workflows/simgear-follow.yml), one run.yml dispatch per line:
+# "<Class> <SPEC>|<extra run.yml inputs as key=value, space-separated>". Healers and the tank run in quick mode
+# (run.yml's limits); every DPS spec runs the exhaustive check. Same list as the 2026-12-09 full rerun.
+Druid FERAL_BEAR|k=8 exhaustive=false
+Priest HOLY|exhaustive=false
+Priest DISCIPLINE|exhaustive=false
+Druid FERAL_CAT|exhaustive=true
+Druid BALANCE|exhaustive=true
+Hunter BEAST_MASTERY|exhaustive=true
+Hunter MARKSMANSHIP|exhaustive=true
+Hunter SURVIVAL|exhaustive=true
+Hunter SURVIVAL_MELEE|exhaustive=true
+Mage ARCANE|exhaustive=true
+Mage FIRE|exhaustive=true
+Mage FROST|exhaustive=true
+Paladin RETRIBUTION|exhaustive=true
+Priest SHADOW|exhaustive=true
+Rogue ASSASSINATION|exhaustive=true
+Rogue COMBAT|exhaustive=true
+Rogue SUBTLETY|exhaustive=true
+Shaman ELEMENTAL|exhaustive=true
+Shaman ENHANCEMENT|exhaustive=true
+Warlock AFFLICTION|exhaustive=true
+Warlock DEMONOLOGY|exhaustive=true
+Warlock DESTRUCTION|exhaustive=true
+Warrior ARMS|exhaustive=true
+Warrior FURY|exhaustive=true

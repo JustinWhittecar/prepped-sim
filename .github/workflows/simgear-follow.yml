@@ -1,0 +1,42 @@
+name: SimGear follow
+# When Prepped's simgear-watch.yml opens a SimGear update PR (branch simgear/<version>), rerun every spec in
+# .github/sim-specs.txt on that branch, a few at a time, with each spec's sim PR going into the simgear branch and
+# merged there, then comment on the SimGear PR once all are in (.github/scripts/simgear-follow.sh). Hourly, offset from
+# the watcher's hourly check. Merging the SimGear PR into Prepped's main stays the owner's.
+on:
+    schedule:
+        - cron: "47 * * * *"
+    workflow_dispatch:
+        inputs:
+            max:
+                description: Most run.yml runs going at once
+                type: number
+                default: 2
+            dry_run:
+                description: Report what it would dispatch and merge, change nothing
+                type: boolean
+                default: false
+permissions:
+    contents: read
+    actions: write # dispatch run.yml
+concurrency:
+    group: simgear-follow
+    cancel-in-progress: false
+jobs:
+    follow:
+        runs-on: ubuntu-latest
+        timeout-minutes: 10
+        steps:
+            - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+              with:
+                  persist-credentials: false
+            - name: Merge landed sims, dispatch the next, report
+              env:
+                  REPO: JustinWhittecar/prepped
+                  SPECS: .github/sim-specs.txt
+                  MAX: ${{ inputs.max || 2 }}
+                  DRY_RUN: ${{ inputs.dry_run || false }}
+                  GH_TOKEN: ${{ github.token }}
+                  PREPPED_TOKEN: ${{ secrets.PREPPED_TOKEN }}
+                  SUMMARY: ${{ github.step_summary }}
+              run: .github/scripts/simgear-follow.sh

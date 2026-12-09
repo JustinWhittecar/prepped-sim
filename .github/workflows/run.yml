@@ -1,4 +1,6 @@
 name: Run
+# The run's title names its spec and Prepped ref, so simgear-follow.yml can tell which specs already ran for a branch.
+run-name: ${{ inputs.spec }} @ ${{ inputs.prepped_ref }}
 # Spec §2 and §5: one spec's search on a GitHub runner, from Prepped's exports, at an upstream tag.
 on:
     workflow_dispatch:
