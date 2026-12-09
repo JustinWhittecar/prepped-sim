@@ -209,3 +209,27 @@ func TestEveryMappedDPSSpecRaces(t *testing.T) {
 		})
 	}
 }
+
+// A dual-wielder's off hand takes the Enchant Weapon recipes (prepped#110 exports them under "off hand"), and
+// upstream models them there: Crusader on a Fury Warrior's off-hand dagger, with the main hand's Crusader kept, is a
+// measurable gain. A shield enchant fits no dagger.
+func TestCrusaderOnTheOffHandIsAGain(t *testing.T) {
+	player, err := profile.SpecPlayer("Warrior FURY", upstreamDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := &engine.Racer{Player: player, Seed: 7, Precision: 1}
+	// 12590 Felstriker, 18392 Distracting Dagger: one-handed daggers.
+	if !r.Fits(1900, 18392) || !r.Fits(1897, 18392) {
+		t.Fatal("Crusader or Superior Striking doesn't fit an off-hand dagger")
+	}
+	if r.Fits(1886, 18392) {
+		t.Fatal("a shield enchant fits a dagger")
+	}
+	set := search.Set{"main hand": 12590, "off hand": 18392}
+	got := r.RaceEnchants(set, search.Enchants{"main hand": 1900}, []search.Enchants{{"main hand": 1900, "off hand": 1900}})
+	if len(got) != 1 || !(got[0].Delta > max(search.TieSE*got[0].PairedErr, search.MinWin)) {
+		t.Fatalf("Crusader on the off hand: %+v, want a gain outside the tie group", got)
+	}
+	t.Logf("Crusader on the off hand: %+.2f ± %.2f DPS", got[0].Delta, got[0].PairedErr)
+}

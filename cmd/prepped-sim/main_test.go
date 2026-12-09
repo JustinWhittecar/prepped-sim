@@ -2,6 +2,7 @@ package main
 
 import (
 	"path/filepath"
+	"runtime/debug"
 	"slices"
 	"testing"
 
@@ -80,5 +81,32 @@ func TestPinnedUpstreamsUnmodelledTrinkets(t *testing.T) {
 		if why, ok := got[id]; ok {
 			t.Errorf("%s %d estimated (%s), but upstream has code for it", name, id, why)
 		}
+	}
+}
+
+// prepped-sim#26: the commit a run's files name. On GitHub Actions it is the commit the workflow checked out and
+// built (GITHUB_SHA); elsewhere the build's own VCS stamp, "-dirty" when the tree had changes; else none.
+func TestThePipelineIsTheCommitBuilt(t *testing.T) {
+	stamp := func(rev, modified string) *debug.BuildInfo {
+		return &debug.BuildInfo{Settings: []debug.BuildSetting{{Key: "vcs.revision", Value: rev}, {Key: "vcs.modified", Value: modified}}}
+	}
+	cases := []struct {
+		name string
+		env  map[string]string
+		info *debug.BuildInfo
+		want string
+	}{
+		{"actions", map[string]string{"GITHUB_SHA": "aaaa"}, stamp("bbbb", "false"), "aaaa"},
+		{"local build", map[string]string{}, stamp("bbbb", "false"), "bbbb"},
+		{"local, changed", map[string]string{}, stamp("bbbb", "true"), "bbbb-dirty"},
+		{"no stamp", map[string]string{}, &debug.BuildInfo{}, ""},
+		{"no build info", map[string]string{}, nil, ""},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if got := pipelineCommit(func(k string) string { return c.env[k] }, c.info); got != c.want {
+				t.Errorf("pipelineCommit = %q, want %q", got, c.want)
+			}
+		})
 	}
 }

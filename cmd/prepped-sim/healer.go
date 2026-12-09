@@ -120,7 +120,7 @@ func healerRuns(in healerInputs) (healerResult, error) {
 			Spec: key, Tier: "preraid", Encounter: p,
 			Provenance: emit.Provenance{Upstream: in.UpstreamTag, Date: in.Date, Seed: in.Seed, TierName: "Pre-raid",
 				EncounterName: p + " healer", Role: "healer", Profile: p, Demand: demandText(d, df.Pooled.Kills, dungeon),
-				Class: strings.ToUpper(class), Faction: in.Faction},
+				Class: strings.ToUpper(class), Faction: in.Faction, Pipeline: pipeline()},
 			Outcome: out, Reference: search.ReferenceCombinations(in.Cands, out.Best, caseOpts), Cases: cases,
 		})
 	}
