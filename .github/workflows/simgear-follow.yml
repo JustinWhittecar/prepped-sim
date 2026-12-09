@@ -17,6 +17,14 @@ on:
                 description: Report what it would dispatch and merge, change nothing
                 type: boolean
                 default: false
+            finished_run:
+                description: A run.yml run that started this pass from its last job (still in progress, but done)
+                type: string
+                default: ''
+            finished_ok:
+                description: Whether that run's handoff succeeded
+                type: boolean
+                default: false
 permissions:
     contents: read
     actions: write # dispatch run.yml
@@ -37,6 +45,8 @@ jobs:
                   SPECS: .github/sim-specs.txt
                   MAX: ${{ inputs.max || 2 }}
                   DRY_RUN: ${{ inputs.dry_run || false }}
+                  FINISHED_RUN: ${{ inputs.finished_run }}
+                  FINISHED_OK: ${{ inputs.finished_ok }}
                   GH_TOKEN: ${{ github.token }}
                   PREPPED_TOKEN: ${{ secrets.PREPPED_TOKEN }}
                   SUMMARY: ${{ github.step_summary }}

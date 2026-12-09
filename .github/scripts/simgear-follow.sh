@@ -11,6 +11,8 @@
 #   GH_TOKEN      this repo's token: read Prepped (public), list and dispatch run.yml
 #   PREPPED_TOKEN Prepped's PAT (contents + pull requests): merge sim PRs into the simgear branch, comment
 #   DRY_RUN       true: report what it would do, change nothing
+#   FINISHED_RUN  a run.yml run that started this pass from its last job: counted as ended, not active
+#   FINISHED_OK   true when that run's handoff succeeded (success), else it counts as failed
 #   SUMMARY       where the pass's report goes (GITHUB_STEP_SUMMARY), default stdout
 set -euo pipefail
 : "${REPO:?}" "${SPECS:?}" "${MAX:?}" "${GH_TOKEN:?}"
@@ -44,6 +46,11 @@ fi
 # 2. Dispatch. A spec counts as started once any run.yml run is titled "<spec> @ <branch>" (run.yml's run-name),
 # whatever became of it: a failed run is reported, not retried, so a broken spec can't loop.
 runs=$(gh run list -w run.yml --limit 500 --json displayTitle,status,conclusion,databaseId)
+if [ -n "${FINISHED_RUN:-}" ]; then
+    outcome=failure; [ "${FINISHED_OK:-}" = true ] && outcome=success
+    runs=$(jq --argjson id "$FINISHED_RUN" --arg c "$outcome" \
+        'map(if .databaseId == $id then .status = "completed" | .conclusion = $c else . end)' <<< "$runs")
+fi
 active=$(jq '[.[] | select(.status != "completed")] | length' <<< "$runs")
 total=0 done_ok=0 running=0 failed=0 dispatched=0 waiting=0
 while IFS= read -r line; do
