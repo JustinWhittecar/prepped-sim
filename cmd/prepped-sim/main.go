@@ -34,6 +34,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"runtime/debug"
 	"slices"
 	"strings"
 	"time"
@@ -418,8 +419,9 @@ func main() {
 	specKey := (*spec)[strings.LastIndex(*spec, " ")+1:]
 	run := emit.Run{
 		Spec: specKey, Tier: "preraid", Encounter: "single",
-		Provenance: emit.Provenance{Upstream: prov.UpstreamTag, Date: now, Seed: *seed, TierName: "Pre-raid", EncounterName: "single target", Faction: *faction},
-		Outcome:    out, Reference: refCombos, Cases: cases, Estimated: estimated, EnchantValues: enchValues,
+		Provenance: emit.Provenance{Upstream: prov.UpstreamTag, Date: now, Seed: *seed, TierName: "Pre-raid", EncounterName: "single target", Faction: *faction,
+			Pipeline: pipeline()},
+		Outcome: out, Reference: refCombos, Cases: cases, Estimated: estimated, EnchantValues: enchValues,
 	}
 	for _, v := range values {
 		run.Consumables = append(run.Consumables, emit.Consumable{ID: v.ID, DPS: v.Value})
@@ -558,6 +560,37 @@ func runnerImage(getenv func(string) string) string {
 		return "local"
 	}
 	return img
+}
+
+// pipelineCommit: the prepped-sim commit a run's files name (prepped-sim#26): on GitHub Actions the commit the
+// workflow checked out and built (GITHUB_SHA), elsewhere the build's VCS stamp ("-dirty" when the tree had changes),
+// else "" (go run, or a build outside git), written as nothing.
+func pipelineCommit(getenv func(string) string, info *debug.BuildInfo) string {
+	if sha := getenv("GITHUB_SHA"); sha != "" {
+		return sha
+	}
+	if info == nil {
+		return ""
+	}
+	var rev, dirty string
+	for _, s := range info.Settings {
+		switch {
+		case s.Key == "vcs.revision":
+			rev = s.Value
+		case s.Key == "vcs.modified" && s.Value == "true":
+			dirty = "-dirty"
+		}
+	}
+	if rev == "" {
+		return ""
+	}
+	return rev + dirty
+}
+
+// pipeline: this build's pipelineCommit.
+func pipeline() string {
+	info, _ := debug.ReadBuildInfo()
+	return pipelineCommit(os.Getenv, info)
 }
 
 func env(key, fallback string) string {

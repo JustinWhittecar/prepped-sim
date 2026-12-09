@@ -177,3 +177,28 @@ func TestAnEnchantUpstreamCannotModelIsNeverWornOrRaced(t *testing.T) {
 		}
 	}
 }
+
+// A dual-wielder's off hand (prepped#110 exports the Enchant Weapon recipes under "off hand" too): enchanted and
+// valued on its own weapon, its own choice, whatever the main hand wears.
+func TestADualWieldersOffHandIsEnchantedAndValuedOnItsOwn(t *testing.T) {
+	// Main hand 402 and off hand 403, both one-handers. The fake adds an enchant's worth wherever it is worn, so each
+	// hand's best is Crusader 1900 (20) over Superior Striking 1897 (8), seeded in Prepped's order (1897 first).
+	// The shield enchant 1886 is under "off hand" as well, and fits neither weapon.
+	best := search.Set{"main hand": 402, "off hand": 403}
+	allowed := []search.Enchant{
+		{ID: 1897, Slot: "main hand"}, {ID: 1900, Slot: "main hand"},
+		{ID: 1897, Slot: "off hand"}, {ID: 1900, Slot: "off hand"}, {ID: 1886, Slot: "off hand"},
+	}
+	racer := enchantRacer{fakeRacer: fakeRacer{value: map[int]float64{402: 60, 403: 40}, pairedErr: 1},
+		enchant: map[int]float64{1897: 8, 1900: 20, 1886: 5},
+		fit:     map[int][]int{1897: {402, 403}, 1900: {402, 403}, 1886: {501}}}
+
+	worn := search.EnchantPass(racer, best, allowed, nil)
+	if worn["main hand"] != 1900 || worn["off hand"] != 1900 || len(worn) != 2 {
+		t.Fatalf("enchants = %v, want Crusader 1900 on each hand", worn)
+	}
+
+	values := search.EnchantValues(racer, best, worn, allowed)
+	valuesEqual(t, "off hand", values["off hand"], []search.EnchantValue{{ID: 1900, Gain: 20, PairedErr: 1}, {ID: 1897, Gain: 8, PairedErr: 1}})
+	valuesEqual(t, "main hand", values["main hand"], []search.EnchantValue{{ID: 1900, Gain: 20, PairedErr: 1}, {ID: 1897, Gain: 8, PairedErr: 1}})
+}

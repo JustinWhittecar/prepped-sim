@@ -307,3 +307,15 @@ func TestARunNamesItsFaction(t *testing.T) {
 		t.Errorf("a run without a faction writes one")
 	}
 }
+
+// prepped-sim#26: each run names the prepped-sim commit that made it, so a file from an older pipeline can be told
+// from a current one. A run without one (a local build with no commit) writes none.
+func TestTheRunNamesThePipelineCommit(t *testing.T) {
+	r := cat()
+	r.Pipeline = "9ab4cb5f0e1d2c3b4a5968778695a4b3c2d1e0f9"
+	check(t, lua(t, r), "FERAL_CAT.preraid.single", `
+eq(R.pipeline, "9ab4cb5f0e1d2c3b4a5968778695a4b3c2d1e0f9", "pipeline")
+eq(R.upstream, "v1.0.25", "upstream")
+`)
+	check(t, lua(t, cat()), "FERAL_CAT.preraid.single", `eq(R.pipeline, nil, "no pipeline")`)
+}

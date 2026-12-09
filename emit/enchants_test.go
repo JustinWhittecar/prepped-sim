@@ -77,3 +77,19 @@ eq(#R.enchants[16], 1, "main hand enchants") eq(R.enchants[16][1][1], 1900, "mai
 eq(R.enchants[10], nil, "hands: nothing simmed, no list")
 `)
 }
+
+// A dual-wielder's off-hand weapon enchants (prepped#110) are under 17, apart from the main hand's 16, so Prepped
+// stops borrowing the main hand's ranking for the off hand.
+func TestOffHandEnchantValuesAreUnder17(t *testing.T) {
+	r := cat()
+	r.EnchantValues = map[string][]search.EnchantValue{
+		"main hand": {{ID: 1900, Gain: 30, PairedErr: 0.5}, {ID: 1897, Gain: 12, PairedErr: 0.5}},
+		"off hand":  {{ID: 1897, Gain: 9, PairedErr: 0.5}, {ID: 1900, Gain: 14, PairedErr: 0.5}},
+	}
+	check(t, lua(t, r), "FERAL_CAT.preraid.single", `
+eq(#R.enchants[16], 2, "main hand enchants") eq(R.enchants[16][1][1], 1900, "main hand best")
+eq(#R.enchants[17], 2, "off hand enchants")
+eq(R.enchants[17][1][1], 1900, "off hand best") eq(R.enchants[17][1][2], 14, "off hand gain")
+eq(R.enchants[17][2][1], 1897, "off hand 2") eq(R.enchants[17][2][2], 9, "off hand 2 gain")
+`)
+}
