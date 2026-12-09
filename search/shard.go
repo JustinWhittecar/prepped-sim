@@ -184,3 +184,12 @@ func finalists(parts []Partial) []Set {
 	}
 	return out
 }
+
+// Store: the store a shard job of p replays the run with, the one the stage that made p had: parts without any of
+// p's own checks. A shard job reads every hand-off uploaded so far, so a sibling of its round that finished first
+// may have handed on some of p's chunks; counted, a check of p would have chunks missing instead of being pending.
+func (p Plan) Store(parts []Partial) *Store {
+	return NewStore(slices.DeleteFunc(slices.Clone(parts), func(part Partial) bool {
+		return slices.ContainsFunc(p.Checks, func(c Check) bool { return c.Key == part.Key })
+	}))
+}

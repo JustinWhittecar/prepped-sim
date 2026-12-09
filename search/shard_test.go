@@ -247,3 +247,35 @@ func emitted(t *testing.T, out search.Outcome, allow []search.AllowCase, values 
 	}
 	return b
 }
+
+func TestAShardJobIgnoresItsSiblingsChunks(t *testing.T) {
+	// A shard job downloads every hand-off uploaded so far, and a sibling in its own round may already have
+	// finished (runs 48264044101 and five more, 2026-12-09: shard-2-4 started 4 minutes late and read shard-2-0's
+	// chunk of an allowing case's check). The stage that made the plan had none of the plan's chunks, so the shard
+	// job's replay must see that check as pending, not as one with chunks missing.
+	cands, r := shardWorld()
+	o := shardOpts()
+	o.Checks = search.NewStore(nil)
+	search.Run(r, cands, o)
+	parts := shardRound(t, r, search.Plan{Checks: o.Checks.Pending()}, 1)
+
+	// The stage after round 1: the reference completes, the allowing case's check is round 2's plan.
+	o.Checks = search.NewStore(parts)
+	ref := search.Run(r, cands, o)
+	search.Allowing(r, cands, ref.Best, o)
+	plan := viaJSON(t, search.Plan{Checks: o.Checks.Pending()})
+	if plan.Chunks() < 2 {
+		t.Fatalf("round 2's plan has %d chunks: the test needs a check split over shards", plan.Chunks())
+	}
+	sibling := plan.Shard(r, 0, plan.Chunks()) // one finished sibling: one chunk of the check
+
+	// A shard job of round 2 replays the run with round 1's partials and the sibling's.
+	o.Checks = plan.Store(append(slices.Clone(parts), sibling...))
+	got := search.Run(r, cands, o)
+	if !reflect.DeepEqual(got.Best, ref.Best) {
+		t.Fatalf("the reference replayed to %v, want %v", got.Best, ref.Best)
+	}
+	if allow := search.Allowing(r, cands, got.Best, o); len(allow) != 1 || !allow[0].Outcome.Pending {
+		t.Fatalf("the allowing case isn't pending in the shard job: %+v", allow)
+	}
+}
