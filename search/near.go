@@ -128,7 +128,11 @@ func completions(race func(Set, []Set) []Result, cands []Candidate, best Set) []
 	for _, c := range cands {
 		twoHand[c.ID] = c.TwoHand
 	}
-	valid := func(s Set) bool { _, off := s["off hand"]; return !(off && twoHand[s["main hand"]]) }
+	unique := uniqueOf(cands)
+	valid := func(s Set) bool {
+		_, off := s["off hand"]
+		return !(off && twoHand[s["main hand"]]) && wearable(s, unique)
+	}
 	worn := map[int]bool{}
 	for _, id := range best {
 		worn[id] = true
