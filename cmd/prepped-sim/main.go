@@ -184,8 +184,10 @@ func main() {
 	}
 	// A shard job: its chunks, then its tasks (below, replaying the rest of the run from the memo).
 	tasks := &search.Tasks{Defer: *deferTasks}
+	var plan search.Plan // a shard job's
 	if *planIn != "" {
-		mine := runShard(racer, *planIn, *shard, *shards, *partialOut, begin)
+		var mine map[string]bool
+		plan, mine = runShard(racer, *planIn, *shard, *shards, *partialOut, begin)
 		if len(mine) == 0 {
 			return
 		}
@@ -208,7 +210,11 @@ func main() {
 		}
 	}
 	var store *search.Store
-	if *planOut != "" || *partials != "" || shardJob {
+	if shardJob {
+		// Its siblings' chunks of the plan's checks, if any finished first, are left out: the stage that made the
+		// plan had none, and the check stays pending in the replay as it was there.
+		store = plan.Store(readShards(*partials))
+	} else if *planOut != "" || *partials != "" {
 		store = search.NewStore(readShards(*partials))
 	}
 	if shardJob {
@@ -483,8 +489,8 @@ type shardFile struct {
 }
 
 // runShard: race shard of shards of the plan's chunks at planPath, and write the results to outPath. It returns the
-// plan's tasks that fall to this shard, for the caller to race.
-func runShard(r *engine.Racer, planPath string, shard, shards int, outPath string, begin time.Time) map[string]bool {
+// plan, and its tasks that fall to this shard, for the caller to race.
+func runShard(r *engine.Racer, planPath string, shard, shards int, outPath string, begin time.Time) (search.Plan, map[string]bool) {
 	if outPath == "" {
 		must(fmt.Errorf("-plan needs -partial-out"))
 	}
@@ -501,7 +507,7 @@ func runShard(r *engine.Racer, planPath string, shard, shards int, outPath strin
 	must(err)
 	must(os.WriteFile(outPath, b, 0o644))
 	fmt.Printf("shard %d of %d: %d chunks raced, wrote %s\n", shard, shards, len(parts), outPath)
-	return mine
+	return plan, mine
 }
 
 // readShards: every shard file in dir (none for ""), their partials together. Prints each file's cost.
