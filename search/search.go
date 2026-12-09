@@ -36,6 +36,9 @@ type Candidate struct {
 	TwoHand    bool     `json:"twoHand"` // a two-hander: fills main hand and off hand
 	SetID      int      `json:"setID"`   // the item set it belongs to; 0 for none
 	Filters    []string `json:"filters"` // every Prepped filter that hides it ("pvp", "profession", ...)
+	// Unique: its unique-equipped group (the client's limitCategory, Prepped's data/UniqueEquipped.lua); 0 for none.
+	// A set wears at most one item of a group (Prepped issue #83: the sixteen Watchers signets are one group).
+	Unique int `json:"unique"`
 }
 
 // Row is one item in a slot's ranking: raced in place against the best set (spec §5 step 5).
@@ -216,7 +219,7 @@ func Run(r Racer, cands []Candidate, opts Options) Outcome {
 		Deferred: deferred}
 	if opts.Rows > 0 {
 		out.Rows = map[string][]Row{}
-		for _, slot := range slotRows(race, best, ranked(cands), opts.Rows) {
+		for _, slot := range slotRows(race, best, ranked(cands), opts.Rows, uniqueOf(cands)) {
 			if opts.Tasks.Do(r, "rows "+name+" "+slot.slot, CostRows, func() { out.Rows[slot.slot] = slot.rank() }) {
 				continue
 			}
@@ -247,8 +250,8 @@ type slotRow struct {
 // slotRows: each slot's top n by weights, raced in place against the best set, best first, a slot at a time (by
 // name). What the best set wears is 0. A ring or trinket replaces whichever worn one costs least. A main hand row is
 // a whole weapon setup (a two-hander alone, a one-hander with its best off hand); off hand rows only beside a
-// one-handed main hand.
-func slotRows(race func(Set, []Set) []Result, best Set, bySlot map[string][]Candidate, n int) []slotRow {
+// one-handed main hand. A ring or trinket never goes beside one of its unique-equipped group (unique: uniqueOf).
+func slotRows(race func(Set, []Set) []Result, best Set, bySlot map[string][]Candidate, n int, unique map[int]int) []slotRow {
 	top := func(slot string) []Candidate {
 		list := bySlot[slot]
 		if len(list) > n {
@@ -286,7 +289,9 @@ func slotRows(race func(Set, []Set) []Result, best Set, bySlot map[string][]Cand
 			movesFor = func(c Candidate) []move {
 				var ms []move
 				for _, p := range pos {
-					ms = append(ms, move{p: c.ID})
+					if m := (move{p: c.ID}); wearable(apply(best, m), unique) {
+						ms = append(ms, m)
+					}
 				}
 				return ms
 			}
@@ -363,16 +368,29 @@ type group struct {
 
 // groupsOf: one group per export slot, with its top K by weights (rings and trinkets as pairs; the main and
 // off hand as one group, so a two-hander races a main hand + off hand pair), then one per item set with two or
-// more pieces among them. Moves keep weights' order, so a slot's first is its seed.
+// more pieces among them. Moves keep weights' order, so a slot's first is its seed. A pair never holds two of one
+// unique-equipped group; if every pair would, the slot wears one.
 func groupsOf(cands []Candidate, k int) []group {
+	unique := uniqueOf(cands)
 	top := map[string][]Candidate{}
 	var slots []string
 	for slot, list := range ranked(cands) {
-		// A pair slot always offers two, so K 1 still fills both rings.
-		if k := max(k, len(positions(slot))); len(list) > k {
-			list = list[:k]
+		// A pair slot always offers two that can be worn together, so K 1 still fills both rings: past K, items are
+		// added until two are outside each other's unique-equipped group.
+		need := len(positions(slot))
+		var kept []Candidate
+		apart, groups := 0, map[int]bool{} // items not sharing a group with an earlier one
+		for _, c := range list {
+			if len(kept) >= max(k, need) && apart >= need {
+				break
+			}
+			if c.Unique == 0 || !groups[c.Unique] {
+				apart++
+				groups[c.Unique] = c.Unique != 0
+			}
+			kept = append(kept, c)
 		}
-		top[slot] = list
+		top[slot] = kept
 		if slot != "main hand" && slot != "off hand" {
 			slots = append(slots, slot)
 		}
@@ -389,7 +407,14 @@ func groupsOf(cands []Candidate, k int) []group {
 		pos = pos[:min(len(pos), len(ids))] // one ring candidate: one ring worn
 		g := group{seed: true}
 		for _, ch := range combinations(ids, len(pos)) {
-			g.moves = append(g.moves, fill(pos, ch))
+			if m := fill(pos, ch); wearable(Set(m), unique) {
+				g.moves = append(g.moves, m)
+			}
+		}
+		if len(g.moves) == 0 && len(pos) > 1 {
+			for _, ch := range combinations(ids, 1) {
+				g.moves = append(g.moves, fill(pos[:1], ch))
+			}
 		}
 		if len(g.moves) > 0 {
 			out = append(out, g)
@@ -492,6 +517,37 @@ func combinations(ids []int, n int) [][]int {
 		}
 	}
 	return out
+}
+
+// uniqueOf: each candidate's unique-equipped group, for wearable; nil when none has one.
+func uniqueOf(cands []Candidate) map[int]int {
+	var out map[int]int
+	for _, c := range cands {
+		if c.Unique != 0 {
+			if out == nil {
+				out = map[int]int{}
+			}
+			out[c.ID] = c.Unique
+		}
+	}
+	return out
+}
+
+// wearable: whether s wears at most one item of each unique-equipped group (unique: uniqueOf).
+func wearable(s Set, unique map[int]int) bool {
+	if len(unique) == 0 {
+		return true
+	}
+	seen := map[int]bool{}
+	for _, id := range s {
+		if g := unique[id]; g != 0 {
+			if seen[g] {
+				return false
+			}
+			seen[g] = true
+		}
+	}
+	return true
 }
 
 // same: whether two sets wear the same items, rings and trinkets in either order.
