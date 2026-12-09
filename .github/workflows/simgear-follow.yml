@@ -1,11 +1,12 @@
 name: SimGear follow
 # When Prepped's simgear-watch.yml opens a SimGear update PR (branch simgear/<version>), rerun every spec in
 # .github/sim-specs.txt on that branch, a few at a time, with each spec's sim PR going into the simgear branch and
-# merged there, then comment on the SimGear PR once all are in (.github/scripts/simgear-follow.sh). Hourly, offset from
-# the watcher's hourly check. Merging the SimGear PR into Prepped's main stays the owner's.
+# merged there, then comment on the SimGear PR once all are in (.github/scripts/simgear-follow.sh). Every 15 minutes
+# (owner 2026-12-09: hourly left a freed slot idle ~30 min per hand-off); a pass with nothing to do takes ~15 s.
+# Merging the SimGear PR into Prepped's main stays the owner's.
 on:
     schedule:
-        - cron: "47 * * * *"
+        - cron: "2,17,32,47 * * * *"
     workflow_dispatch:
         inputs:
             max:
