@@ -146,8 +146,8 @@ func TestSimmedIsWhatUpstreamCanModel(t *testing.T) {
 		1897:   true,  // Weapon - Superior Striking: weapon damage
 		2543:   true,  // Arcanum of Rapidity: haste, a pseudo-stat only
 		1900:   true,  // Weapon - Crusader: effect code
-		912:    false, // Weapon - Demonslaying: in the database, no effect code, nothing to apply
-		1899:   false, // Weapon - Unholy Weapon: likewise
+		912:    true,  // Weapon - Demonslaying: effect code since v1.0.35 (Smite Demon on demons at 1.2 PPM, upstream #1470)
+		1899:   false, // Weapon - Unholy Weapon: in the database, no effect code, nothing to apply
 		909:    false, // Gloves - Advanced Herbalism: a profession skill, nothing a sim applies
 		999999: false, // not in the database at all
 	} {
