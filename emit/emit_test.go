@@ -162,6 +162,43 @@ eq(R.cases[3].best[16], 502, "pvp case main hand")
 `)
 }
 
+func TestTheRaidCaseIsKeyedByTheReferencesFiltersPlusEveryRaid(t *testing.T) {
+	// The raid case as main makes it: search.RaidCombinations over its pool (darkmoon hides only an item its best set
+	// doesn't wear, so it holds with darkmoon ticked or not), appended after the other cases. Prepped finds a case by
+	// the player's key; a key with only some raids ticked is no case (weights).
+	pool := []search.Candidate{
+		{ID: 901, Slot: "head", WeightRank: 1},
+		{ID: 105, Slot: "hands", WeightRank: 1, Filters: []string{"darkmoon"}},
+		{ID: 201, Slot: "hands", WeightRank: 2},
+	}
+	raidBest := search.Set{"head": 901, "hands": 201, "main hand": 501}
+	r := cat()
+	r.Reference = [][]string{{"pvp", "profession"}, {"pvp", "profession", "darkmoon"}}
+	r.Cases = []emit.Case{
+		{Filters: [][]string{{"reputation", "pvp", "profession"}}, Best: search.Set{"head": 102, "main hand": 501}},
+		{Filters: search.RaidCombinations(pool, raidBest, search.Options{Exclude: map[string]bool{"pvp": true, "profession": true}}),
+			Best: raidBest, Near: []search.Near{{Set: search.Set{"head": 902, "hands": 201, "main hand": 501}, Delta: -1.84}}},
+	}
+	check(t, lua(t, r), "FERAL_CAT.preraid.single", `
+eq(#R.cases, 3, "cases")
+eq(#R.cases[3].filters, 2, "raid combinations")
+eq(R.cases[3].filters[1], "barrow+darkmoon+hyjal+onyxia+profession+pvp", "raid 1")
+eq(R.cases[3].filters[2], "barrow+hyjal+onyxia+profession+pvp", "raid 2")
+eq(R.cases[3].best[1], 901, "raid head") eq(R.cases[3].best[10], 201, "raid hands") eq(R.cases[3].best[16], 501, "raid main hand")
+eq(R.cases[3].near[1].diff, -1.8, "raid near diff") eq(R.cases[3].near[1].swap[1], 902, "raid near head")
+local function find(key)
+  for i, c in ipairs(R.cases) do
+    for _, f in ipairs(c.filters) do if f == key then return i end end
+  end
+end
+eq(find("barrow+hyjal+onyxia+profession+pvp"), 3, "all raids")
+eq(find("barrow+darkmoon+hyjal+onyxia+profession+pvp"), 3, "all raids, darkmoon")
+eq(find("profession+pvp"), 1, "no raids: the reference")
+eq(find("hyjal+profession+pvp"), nil, "one raid: no case")
+eq(R.slots[1], nil, "the raid case adds no rows")
+`)
+}
+
 func TestNestsRunsByTierAndEncounter(t *testing.T) {
 	aoe := cat()
 	aoe.Encounter, aoe.EncounterName = "aoe", "4 targets"

@@ -197,6 +197,15 @@ For each spec, tier and encounter:
 6. **Filter cases:** group the filter combinations by **which best-set items they remove**. Expect 2–5 distinct cases per spec,
    not 16. For each case, open up the slots that lost an item and the slots tied to them (other set pieces, or slots that carried
    hit-cap gear), keep everything else fixed, and race them. That takes minutes per case. A row that fits no case is tagged "estimated".
+   **Raid case** (owner 2026-12-10; `search.Raid`): the raids that opened 2026-12-09 are three on/off filters in Prepped
+   (`onyxia`, `hyjal`, `barrow`; a ticked one lets its raid's loot in). The sim ranks **one** raid case per spec, every
+   raid ticked: Prepped's export with the raid filters ticked (`sim_export.lua <Class> <SPEC> raids`, the run's
+   `raid_candidates.json`) is its pool, and it searches like an allowing case, seeded from the reference best set with the
+   reference's exclusions: steps 1, 2, 3 (in an exhaustive run), 4 and 5b, **no rows** (the addon ranks raid items by
+   weights). Its keys are the filter states its best set serves (as the reference's, `ReferenceCombinations`) with all
+   three raids added, e.g. `barrow+hyjal+onyxia+profession+pvp`; any other raid state (one or two raids, or raids with
+   a hiding filter that hides one of its items) falls back to weights. An item a raid filter tags is never a
+   reference candidate. No raid item in the exports (a Prepped ref without raid loot): no raid case.
 7. **Consumable values:** for each consumable, one paired sim against the best set with full consumables, taking that one away.
    That is about 20–40 sims per spec. These values are used for tooltips and ordering (see §10 on readiness).
 

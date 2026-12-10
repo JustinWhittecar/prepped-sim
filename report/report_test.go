@@ -313,3 +313,34 @@ func TestAPreviousRunThatRecordedNoSettingsIsNotAssumedLikeForLike(t *testing.T)
 		t.Errorf("want the old K as not recorded in\n%s", md)
 	}
 }
+
+func TestTheRaidCaseIsReportedApartFromTheMoves(t *testing.T) {
+	// The raid case wears Raid Helm 901 for head 101 and keeps the gloves, 40 DPS ahead of the reference. It is no
+	// pick move: the changelog stays empty.
+	old := run(101, []report.Row{{ID: 101, Tie: true}})
+	next := run(101, []report.Row{{ID: 101, Tie: true}})
+	next.Names[901] = "Raid Helm"
+	next.Raid = &report.Raid{Filters: "barrow+hyjal+onyxia+profession+pvp", Best: map[string]int{"head": 901, "hands": 201},
+		BestDPS: 540, Added: 37}
+
+	md, changelog := report.Diff([]report.Run{old}, []report.Run{next})
+
+	if changelog != "" {
+		t.Errorf("changelog = %q, want none", changelog)
+	}
+	for _, want := range []string{
+		"### Raid case (barrow+hyjal+onyxia+profession+pvp)",
+		"(37 items) let in: 540.0 DPS, +40.0 against the reference's.",
+		"- head: Raid Helm (reference: Helm A)",
+	} {
+		if !strings.Contains(md, want) {
+			t.Errorf("report lacks %q:\n%s", want, md)
+		}
+	}
+	if strings.Contains(md, "hands: ") {
+		t.Errorf("report lists the unchanged hands:\n%s", md)
+	}
+	if md2, _ := report.Diff([]report.Run{old}, []report.Run{old}); strings.Contains(md2, "Raid case") {
+		t.Errorf("a run without a raid case reports one:\n%s", md2)
+	}
+}

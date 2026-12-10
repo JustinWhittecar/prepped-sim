@@ -54,6 +54,7 @@ import (
 
 func main() {
 	candPath := flag.String("candidates", "", "Prepped's candidate export (tools/sim_export.lua)")
+	raidPath := flag.String("raid-candidates", "", "Prepped's candidate export with every raid filter ticked (tools/sim_export.lua <Class> <SPEC> raids): the raid case's pool; none: the raid case only from raid-tagged items in -candidates, if any")
 	consPath := flag.String("consumables", "", "Prepped's consumable plan (tools/sim_export.lua <Class> <SPEC> consumables)")
 	enchPath := flag.String("enchants", "", "Prepped's allowed enchants per slot (§5 step 4); none: no enchant pass")
 	upstream := flag.String("upstream", "../src/forever", "the upstream checkout at the pinned tag")
@@ -99,6 +100,15 @@ func main() {
 	must(err)
 	var all []search.Candidate
 	must(json.Unmarshal(candBytes, &all))
+	// The raid case (owner 2026-12-10): one more filter case, every raid's loot let in (search.SplitRaid). A raid item
+	// is never a reference candidate.
+	var raidAll []search.Candidate
+	if *raidPath != "" {
+		b, err := os.ReadFile(*raidPath)
+		must(err)
+		must(json.Unmarshal(b, &raidAll))
+	}
+	all, raidAll, raidAdded := search.SplitRaid(all, raidAll)
 	// Only items the engine has are raced (it refuses any other); the rest are "estimated": ranked by weights.
 	// Upstream's items are db.json's and leftover_db.json's: its loader merges both into the engine's tables.
 	dbPath := filepath.Join(*upstream, "assets/database")
@@ -111,6 +121,21 @@ func main() {
 	unmodelled := crosscheck.Unmodelled(trinkets, core.HasItemEffect)
 	cands, estimated, estimatedRanks := splitCandidates(all, up, unmodelled)
 	fmt.Printf("upstream: %s db.json + leftover_db.json (%d items); %d of %d candidates estimated (not in them, or a trinket whose effect upstream has no code for)\n", dbPath, len(up), len(estimated), len(all))
+	var raidCands []search.Candidate
+	if len(raidAdded) > 0 {
+		var raidEstimated []int
+		raidCands, raidEstimated, _ = splitCandidates(raidAll, up, unmodelled)
+		missing := 0
+		for _, id := range raidEstimated {
+			if slices.Contains(raidAdded, id) {
+				missing++
+			}
+		}
+		fmt.Printf("raid case: %d raid items (filters %s), %d of them not raced (not upstream's, or an effect it has no code for)\n",
+			len(raidAdded), strings.Join(search.RaidFilters, "+"), missing)
+	} else {
+		fmt.Printf("raid case: none (no raid items in Prepped's exports)\n")
+	}
 	for _, c := range all {
 		if why, ok := unmodelled[c.ID]; ok && c.Slot == "trinket" {
 			if _, in := up[c.ID]; in {
@@ -124,6 +149,7 @@ func main() {
 		runHealer(healerFlags{Spec: hs, Upstream: *upstream, OutDir: *outDir, Previous: *previous, PlanIn: *planIn,
 			PlanOut: *planOut, MemoIn: *memoIn, MemoOut: *memoOut, EnchPath: *enchPath, Exhaustive: *exhaustive,
 			Seed: *seed, Iterations: *healerIterations, K: *k, Rows: *rows, Pct: *healerDemandPct, Cands: cands, All: all,
+			RaidCands: raidCands, RaidAdded: raidAdded,
 			Estimated: estimated, EstimatedRanks: estimatedRanks, ConsPath: *consPath, CandBytes: candBytes, Faction: *faction})
 		return
 	}
@@ -256,7 +282,7 @@ func main() {
 		return
 	}
 	name := map[int]string{}
-	for _, c := range all {
+	for _, c := range append(slices.Clone(all), raidAll...) {
 		name[c.ID] = c.Name
 	}
 	pos := slices.Sorted(maps.Keys(out.Best))
@@ -301,14 +327,15 @@ func main() {
 		}
 	}
 
-	// Step 6: the hiding filters' cases, then the allowing ones (owner 2026-12-06). The allowing ones run first:
-	// their step 3 may need shards.
+	// Step 6: the hiding filters' cases, then the allowing ones (owner 2026-12-06), then the raid case (owner
+	// 2026-12-10). The allowing ones run first: their step 3 may need shards.
 	start = time.Now()
 	allowing := search.Allowing(memo, cands, out.Best, opts)
 	caseOpts := search.Options{K: *k, Exclude: exclude, Near: true, Tasks: tasks}
 	refCombos := search.ReferenceCombinations(cands, out.Best, caseOpts)
 	var cases []emit.Case
 	caseMisses := [][]search.Near{out.Misses} // by case, the reference first, as emit orders them
+	var raid *report.Raid
 	for _, c := range search.Cases(memo, cands, out.Best, caseOpts) {
 		fmt.Printf("filter case %v (hides %v): %d positions differ\n", c.Filters, c.Removed, differ(out.Best, c.Best))
 		cases = append(cases, emit.Case{Filters: c.Combinations, Best: c.Best, Near: c.Near})
@@ -318,6 +345,22 @@ func main() {
 		fmt.Printf("allowing case %v (ticked %v): %.4f DPS, %d positions differ\n", c.Allowed, c.Filters, c.Outcome.BestDPS, differ(out.Best, c.Outcome.Best))
 		cases = append(cases, emit.Case{Filters: [][]string{c.Filters}, Best: c.Outcome.Best, Near: c.Outcome.Near})
 		caseMisses = append(caseMisses, c.Outcome.Misses)
+	}
+	// The raid case: seeded from the reference best set like the allowing cases, so in a sharded run its step 3 races
+	// in the same round as theirs.
+	if len(raidAdded) > 0 {
+		rc := search.Raid(memo, raidCands, raidAdded, out.Best, opts)
+		if rc.Filters != nil {
+			fmt.Printf("raid case %s: %.4f DPS, %d positions differ\n", caseLabel(rc.Filters), rc.Outcome.BestDPS, differ(out.Best, rc.Outcome.Best))
+			for _, p := range slices.Sorted(maps.Keys(rc.Outcome.Best)) {
+				if id := rc.Outcome.Best[p]; out.Best[p] != id {
+					fmt.Printf("  %-10s %6d %s (reference %d %s)\n", p, id, name[id], out.Best[p], name[out.Best[p]])
+				}
+			}
+			cases = append(cases, emit.Case{Filters: rc.Filters, Best: rc.Outcome.Best, Near: rc.Outcome.Near})
+			caseMisses = append(caseMisses, rc.Outcome.Misses)
+			raid = &report.Raid{Filters: caseLabel(rc.Filters), Best: rc.Outcome.Best, BestDPS: rc.Outcome.BestDPS, Added: len(raidAdded)}
+		}
 	}
 	fmt.Printf("filter cases: %s\n", time.Since(start).Round(time.Second))
 
@@ -445,7 +488,7 @@ func main() {
 
 	next := report.Run{Spec: specKey, Tier: "preraid", Encounter: "single", Provenance: prov, Best: out.Best,
 		BestDPS: out.BestDPS, Rows: map[string][]report.Row{}, Names: name, Estimated: estimated,
-		WeightRanks: estimatedRanks, Near: nears, Misses: misses}
+		WeightRanks: estimatedRanks, Near: nears, Misses: misses, Raid: raid}
 	for slot, rs := range out.Rows {
 		for _, r := range rs {
 			next.Rows[slot] = append(next.Rows[slot], report.Row{ID: r.ID, Delta: r.Delta, PairedErr: r.PairedErr, Tie: r.Tie})

@@ -152,6 +152,18 @@ jobs:
                   else
                       echo "::warning::Prepped's sim_export.lua at this ref has no enchants mode: no enchant pass"
                   fi
+                  # The raid case (owner 2026-12-10): the candidates with every raid filter ticked (onyxia, hyjal,
+                  # barrow), so each raid's loot is in. TODO(prepped raid-loot branch): the hook is a "raids" mode in
+                  # tools/sim_export.lua (`luajit tools/sim_export.lua <Class> <SPEC> raids`) that sets
+                  # ns.cdb.filters.onyxia, .hyjal and .barrow before Core.bisOptions and writes X.candidates as the
+                  # default mode does. As with enchants, an unknown mode falls through to the candidate export, so only
+                  # ask where the exporter has the mode; without it there is no raid case (prepped-sim also skips it
+                  # when the export adds no item the reference lacks).
+                  if grep -q '"raids"' tools/sim_export.lua; then
+                      luajit tools/sim_export.lua "$CLASS" "$SPECNAME" raids > "$IN/raid_candidates.json"
+                  else
+                      echo "::notice::Prepped's sim_export.lua at this ref has no raids mode: no raid case"
+                  fi
                   git rev-parse HEAD > "$IN/prepped-commit.txt"
 
             - name: Build prepped-sim
@@ -351,8 +363,8 @@ jobs:
                   slug: ${{ needs.prepare.outputs.slug }}
                   tank-hit-scale: ${{ inputs.tank_hit_scale }}
 
-    # Two rounds are enough: the reference's check, then the allowing cases' (each seeded from the reference's best
-    # set, so they wait for it, but not for each other). A third round would be a change to the search: fail.
+    # Two rounds are enough: the reference's check, then the allowing cases' and the raid case's (each seeded from the
+    # reference's best set, so they wait for it, but not for each other). A third round would be a change to the search: fail.
     combine-2:
         needs: [prepare, combine-1, shards-2]
         if: ${{ !cancelled() && needs.combine-1.outputs.pending == 'true' && needs.shards-2.result == 'success' }}
