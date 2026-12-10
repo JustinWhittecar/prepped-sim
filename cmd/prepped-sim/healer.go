@@ -46,8 +46,12 @@ var healerProfiles = []string{"tank", "group"}
 
 // healerInputs: one healer spec's run.
 type healerInputs struct {
-	Spec        heal.Spec
-	Cands       []search.Candidate // the ones upstream has (the rest are estimated)
+	Spec  heal.Spec
+	Cands []search.Candidate // the ones upstream has (the rest are estimated)
+	// RaidCands: the raid case's pool, the ones upstream has (search.SplitRaid); RaidAdded: its raid items. None
+	// added: no raid case.
+	RaidCands   []search.Candidate
+	RaidAdded   []int
 	Consumables []profile.Consumable
 	Upstream    string // the checkout
 	UpstreamTag string
@@ -69,7 +73,7 @@ type healerResult struct {
 }
 
 // healerRuns: the spec ranked against each profile: the quick search with rows and near alternatives, the hiding
-// filters' cases and the allowing ones, as the DPS run makes them.
+// filters' cases, the allowing ones and the raid case, as the DPS run makes them.
 func healerRuns(in healerInputs) (healerResult, error) {
 	var res healerResult
 	if in.Exhaustive {
@@ -113,6 +117,10 @@ func healerRuns(in healerInputs) (healerResult, error) {
 		for _, c := range search.Allowing(r, in.Cands, out.Best, opts) {
 			cases = append(cases, emit.Case{Filters: [][]string{c.Filters}, Best: c.Outcome.Best, Near: c.Outcome.Near})
 		}
+		if len(in.RaidAdded) > 0 {
+			c := search.Raid(r, in.RaidCands, in.RaidAdded, out.Best, opts)
+			cases = append(cases, emit.Case{Filters: c.Filters, Best: c.Outcome.Best, Near: c.Outcome.Near})
+		}
 		_, v := r.Verdict(out.Best, nil)
 		res.Sims += r.Sims.Load()
 		res.Verdicts = append(res.Verdicts, v)
@@ -146,6 +154,8 @@ type healerFlags struct {
 	Iterations, K, Rows                        int
 	Pct                                        float64
 	Cands, All                                 []search.Candidate
+	RaidCands                                  []search.Candidate // the raid case's pool (search.SplitRaid), the ones upstream has
+	RaidAdded                                  []int
 	Estimated                                  []int
 	EstimatedRanks                             map[int]int
 	ConsPath                                   string // Prepped's consumable plan; none: the build's own
@@ -188,11 +198,11 @@ func runHealer(f healerFlags) {
 		f.Spec.Prepped, f.Spec.Build, len(f.Cands), f.Seed, f.Iterations, f.K, f.Pct)
 	res, err := healerRuns(healerInputs{Spec: f.Spec, Cands: f.Cands, Consumables: cons, Upstream: f.Upstream, Faction: f.Faction,
 		UpstreamTag: tag, Date: now, Seed: f.Seed, Iterations: f.Iterations, K: f.K, Rows: f.Rows, Pct: f.Pct, Memo: memo,
-		Exhaustive: f.Exhaustive})
+		Exhaustive: f.Exhaustive, RaidCands: f.RaidCands, RaidAdded: f.RaidAdded})
 	healerSims.Add(res.Sims)
 	must(err)
 	name := map[int]string{}
-	for _, c := range f.All {
+	for _, c := range append(slices.Clone(f.All), f.RaidCands...) {
 		name[c.ID] = c.Name
 	}
 	for i, r := range res.Runs {

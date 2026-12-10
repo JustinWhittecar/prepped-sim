@@ -85,6 +85,9 @@ runs:
                   -candidates "$RUN/inputs/candidates.json" -consumables "$RUN/inputs/consumables.json"
                   -exhaustive-chunk "$CHUNK" -exhaustive-slots "$SLOTS")
               if [ -f "$RUN/inputs/enchants.json" ]; then args+=(-enchants "$RUN/inputs/enchants.json"); fi
+              # The raid case's pool (run.yml's export, when Prepped has a raids mode): every job of the run reads it,
+              # so each replays the same raid case.
+              if [ -f "$RUN/inputs/raid_candidates.json" ]; then args+=(-raid-candidates "$RUN/inputs/raid_candidates.json"); fi
               # A tank spec (tank/specs.json, spec §6 "Tanks") runs in tank mode against the UBRS calibration. Only
               # the specs marked ship run on CI (Feral bear, owner 2026-12-07), and in quick mode: tank races cull
               # nothing, so the exhaustive check would race its whole field.

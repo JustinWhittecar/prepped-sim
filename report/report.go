@@ -70,6 +70,16 @@ type Run struct {
 	// Misses: alternatives that beat a case's best set outside the tie group (search step 5b) and were not adopted
 	// (the reference keeps its best set): a warning in the report, never shown to players.
 	Misses []Near `json:",omitempty"`
+	// Raid: the raid case (search.Raid), for the report only; nil when the run had none.
+	Raid *Raid `json:",omitempty"`
+}
+
+// Raid is the raid case's result (search.RaidCase): the best set with every raid's loot let in.
+type Raid struct {
+	Filters string         // its first filter state, as Prepped keys it ("barrow+hyjal+onyxia+profession+pvp")
+	Best    map[string]int // set position -> item ID
+	BestDPS float64
+	Added   int // the raid items Prepped's export added
 }
 
 // Near is one near alternative to a filter case's best set (search.Near): for the report only.
@@ -165,9 +175,40 @@ func section(md *strings.Builder, old []Run, n Run) (changelog []string) {
 		fmt.Fprintf(md, "\nEstimated (missing upstream, or a trinket effect it has no code for): %s\n", list)
 	}
 	enchantSection(md, o, ok, n)
+	raidSection(md, n)
 	nearSection(md, n)
 	md.WriteString("\n")
 	return changelog
+}
+
+// raidSection: the raid case's best set where it differs from the reference's, and its DPS against it. For the
+// report only: the case is in the data file, and the addon ranks raid items by weights.
+func raidSection(md *strings.Builder, n Run) {
+	if n.Raid == nil {
+		return
+	}
+	r := n.Raid
+	fmt.Fprintf(md, "\n### Raid case (%s)\n\n", r.Filters)
+	fmt.Fprintf(md, "Best set with the raids' loot (%d items) let in: %.1f DPS, %+.1f against the reference's.\n", r.Added,
+		r.BestDPS, r.BestDPS-n.BestDPS)
+	var swaps []string
+	for _, pos := range slices.Sorted(maps.Keys(r.Best)) {
+		if id := r.Best[pos]; n.Best[pos] != id {
+			swaps = append(swaps, fmt.Sprintf("- %s: %s (reference: %s)\n", pos, n.name(id), n.name(n.Best[pos])))
+		}
+	}
+	for _, pos := range slices.Sorted(maps.Keys(n.Best)) {
+		if _, ok := r.Best[pos]; !ok {
+			swaps = append(swaps, fmt.Sprintf("- %s: empty (reference: %s)\n", pos, n.name(n.Best[pos])))
+		}
+	}
+	if len(swaps) == 0 {
+		md.WriteString("Same items as the reference's best set.\n")
+	}
+	md.WriteString("\n")
+	for _, s := range swaps {
+		md.WriteString(s)
+	}
 }
 
 // nearSection: a line per near alternative: the case, what it swaps in, its DPS against the case's best set, and

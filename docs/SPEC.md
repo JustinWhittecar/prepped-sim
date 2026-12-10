@@ -197,6 +197,15 @@ For each spec, tier and encounter:
 6. **Filter cases:** group the filter combinations by **which best-set items they remove**. Expect 2–5 distinct cases per spec,
    not 16. For each case, open up the slots that lost an item and the slots tied to them (other set pieces, or slots that carried
    hit-cap gear), keep everything else fixed, and race them. That takes minutes per case. A row that fits no case is tagged "estimated".
+   **Raid case** (owner 2026-12-10; `search.Raid`): the raids that opened 2026-12-09 are three on/off filters in Prepped
+   (`onyxia`, `hyjal`, `barrow`; a ticked one lets its raid's loot in). The sim ranks **one** raid case per spec, every
+   raid ticked: Prepped's export with the raid filters ticked (`sim_export.lua <Class> <SPEC> raids`, the run's
+   `raid_candidates.json`) is its pool, and it searches like an allowing case, seeded from the reference best set with the
+   reference's exclusions: steps 1, 2, 3 (in an exhaustive run), 4 and 5b, **no rows** (the addon ranks raid items by
+   weights). Its keys are the filter states its best set serves (as the reference's, `ReferenceCombinations`) with all
+   three raids added, e.g. `barrow+hyjal+onyxia+profession+pvp`; any other raid state (one or two raids, or raids with
+   a hiding filter that hides one of its items) falls back to weights. An item a raid filter tags is never a
+   reference candidate. No raid item in the exports (a Prepped ref without raid loot): no raid case.
 7. **Consumable values:** for each consumable, one paired sim against the best set with full consumables, taking that one away.
    That is about 20–40 sims per spec. These values are used for tooltips and ordering (see §10 on readiness).
 
@@ -531,10 +540,30 @@ No best set came near the 589 TPS floor, so nothing fell below it in these runs.
 
 ## 7. Tiers
 
-Cumulative candidate lists: **Pre-raid** (dungeons, rep, crafted, T0.5, PvP), then "up to raid 1", "up to raid 2",
-and so on. Each tier gets its own best set and per-slot rankings. A raid tier is added once Prepped has its loot data.
-There is **no tier selector until a second tier exists**. After that it defaults to "Auto", with a manual override in Setups.
-Inferring the tier from attunements and progress is an open item (§12).
+Owner decisions, 2026-12-10 (supersede the earlier cumulative-tier plan):
+
+- **Raids are filters, not tiers.** Each raid (`onyxia`, `hyjal`, `barrow`) is its own tick in Prepped's Raid loot box,
+  off by default; a raid's drops count toward BiS only while it is ticked. There is no tier selector.
+- **One raid case per spec.** The run adds one filter case: the reference's candidates plus every raid's loot (keys
+  are the reference's filter states plus all raids, e.g. `barrow+darkmoon+hyjal+onyxia+profession+pvp`). Best set and
+  near ties only; raid items get no per-slot rows.
+- **Partial raid mixes** use that case's best set: Prepped keeps its pieces that are still allowed and fills the
+  slots whose pick came from an unticked raid by weights.
+
+### When a new raid opens: rerun everything and recheck
+
+Do all of this every time a raid (or a raid's loot) is added:
+
+1. Add its loot to Prepped (`tools/build_raid_loot.py`, `Prepped/data/RaidLoot.lua`) and its filter name to the raid
+   case key here and in Prepped's `Sim.filterKey`.
+2. Bump the upstream pin if a newer wowsims/forever release models the raid's items.
+3. Rerun **every** spec in `.github/sim-specs.txt` (simgear-follow or a dispatch per line), not only the ones whose
+   gear looks affected: a new raid changes every spec's best set.
+4. Recheck which specs need a sim at all (owner rule, 2026-12-10): the sim exists to catch what stat weights get
+   wrong. A DPS spec keeps its sim only while weights-only BiS costs more than **1%** of the sim's best set, measured
+   on pre-raid **and** on the raid case. Tanks and healers always keep theirs. Measure with the weights-only vs sim
+   comparison (first run 2026-12-10: under 1% only Shadow, Demonology, Destruction; kept through the raid rerun).
+5. Record the result and any spec dropped or added in this section.
 
 ## 8. Getting Forever right
 
