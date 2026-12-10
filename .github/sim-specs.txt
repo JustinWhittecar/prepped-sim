@@ -1,8 +1,10 @@
 # Every spec a SimGear update reruns (.github/workflows/simgear-follow.yml), one run.yml dispatch per line:
-# "<Class> <SPEC>|<extra run.yml inputs as key=value, space-separated>". Healers and the tank run in quick mode
-# (run.yml's limits); every DPS spec runs the exhaustive check. Same list as the 2026-12-09 full rerun.
+# "<Class> <SPEC>|<extra run.yml inputs as key=value, space-separated>". Healers and the tanks run in quick mode
+# (run.yml's limits); every DPS spec runs the exhaustive check. The 2026-12-09 full rerun's list plus the Protection tanks (#39).
 # When a new raid opens, rerun every line here and recheck which specs need a sim: docs/SPEC.md §7.
 Druid FERAL_BEAR|k=8 exhaustive=false
+Warrior PROTECTION|k=8 exhaustive=false
+Paladin PROTECTION|k=8 exhaustive=false
 Priest HOLY|exhaustive=false
 Priest DISCIPLINE|exhaustive=false
 Druid FERAL_CAT|exhaustive=true

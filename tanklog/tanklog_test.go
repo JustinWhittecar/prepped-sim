@@ -99,6 +99,9 @@ func TestAKillsTankBossProfileAndTopDPS(t *testing.T) {
 	if want := []tanklog.Item{{ID: 13404, Enchant: 1508}, {ID: 15062}}; len(k.TankGear) != 2 || k.TankGear[0] != want[0] || k.TankGear[1] != want[1] {
 		t.Errorf("tank gear %+v, want %+v from its COMBATANT_INFO", k.TankGear, want)
 	}
+	if len(k.TankCasts) != 1 || k.TankCasts["Maul"] != 1 {
+		t.Errorf("tank casts %v, want Maul once", k.TankCasts)
+	}
 	if len(k.DPS) != 2 || k.DPS[0].PerSecond != 300 || k.DPS[0].Melee || k.DPS[1].PerSecond != 200 || !k.DPS[1].Melee {
 		t.Errorf("DPS %+v, want the mage 300 (ranged) then the rogue 200 (melee); not the tank", k.DPS)
 	}
