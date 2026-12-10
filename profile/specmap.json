@@ -1,5 +1,5 @@
 {
-  "engine": "wowsims/forever v1.0.30",
+  "engine": "wowsims/forever v1.0.37",
   "comment": "Spec map (spec §4): Prepped spec key -> upstream player (protojson: class, talents, the spec oneof and its options, race) and APL file (under the upstream checkout). Values are upstream's own presets at the pinned tag (ui/specs/*/presets.ts, spec.ts, builds/). confidence: confident = one upstream preset is the obvious match; unsure = a guess between presets, or upstream's default rotation is a Simple rotation built on the APL, not the APL itself. settings (optional): an upstream setup (full .siml or .build.json) whose player options, reaction and channel-clip timings, distance and facing the row takes; the row's own player fields win. apl: .siml (an .apl.siml or a full setup), .apl.json or .build.json. Only rows with a race (owner's choice per spec; milestone 2's are provisional, upstream's own) can run.",
   "specs": [
     {"prepped": "Druid FERAL_CAT", "confidence": "confident",
@@ -76,10 +76,10 @@
      "settings": "ui/specs/shaman/elemental/defaults.siml",
      "player": {"class": "ClassShaman", "talentsString": "5500331023001351-05500001-053", "elementalShaman": {}, "race": "RaceWindshaperSkyborne"}},
     {"prepped": "Shaman ENHANCEMENT", "confidence": "confident",
-     "source": "shaman/enhancement: builds/default.build.json (its player.rotation); settings: the same build (Windfury Weapon imbue); race: upstream preset's, provisional (milestone 2, 2026-12-07: owner to confirm)",
-     "apl": "ui/specs/shaman/enhancement/builds/default.build.json",
-     "settings": "ui/specs/shaman/enhancement/builds/default.build.json",
-     "player": {"class": "ClassShaman", "talentsString": "053303102-053030310051012251-02", "enhancementShaman": {}, "race": "RaceDwarf"}},
+     "source": "shaman/enhancement: defaults.siml (the Default build since v1.0.34, which replaced builds/default.build.json; talents and rotation); settings: defaults.siml (Windfury Weapon imbue, reaction 100 ms); race: upstream preset's, provisional (milestone 2, 2026-12-07: owner to confirm)",
+     "apl": "ui/specs/shaman/enhancement/defaults.siml",
+     "settings": "ui/specs/shaman/enhancement/defaults.siml",
+     "player": {"class": "ClassShaman", "talentsString": "053303102-055030110051212151-01", "enhancementShaman": {}, "race": "RaceDwarf"}},
     {"prepped": "Warlock AFFLICTION", "confidence": "unsure",
      "source": "warlock/dps: builds/aff_wrack.build.json (Aff (Wrack)); SM/Ruin (sm_ruin.build.json) is the other affliction-heavy build; settings: the same build (demon, armor, shards); channel clip: OtherDefaults; reaction: player.ts's default; race: upstream preset's, provisional (milestone 2, 2026-12-07: owner to confirm)",
      "apl": "ui/specs/warlock/dps/builds/aff_wrack.build.json",

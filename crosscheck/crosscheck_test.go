@@ -166,7 +166,7 @@ func TestSetNamesByID(t *testing.T) {
 
 // Upstream keeps a second item database, leftover_db.json, of items its "simmable" filters leave out of db.json; its
 // loader (assets/database/loader.go) merges it in, so the engine races them. An item only there is upstream's, not
-// missing: Idol of Shifting Tides 263411, as v1.0.30 has it.
+// missing: Idol of Shifting Tides 263411, as v1.0.30 had it (v1.0.37 ships it in db.json).
 func TestAnItemOnlyInLeftoverDBIsUpstreams(t *testing.T) {
 	dir := t.TempDir()
 	idol := `{"items":[{"id":263411,"name":"Idol of Shifting Tides","type":14,"rangedWeaponType":6,"setId":0,
@@ -198,7 +198,7 @@ func TestAnItemOnlyInLeftoverDBIsUpstreams(t *testing.T) {
 	}
 }
 
-// The pinned checkout's own files: the idol is in leftover_db.json only, and LoadUpstreamDir has it.
+// The pinned checkout's own files: LoadUpstreamDir has the idol (in leftover_db.json up to v1.0.36, db.json since v1.0.37).
 func TestPinnedUpstreamHasTheIdolOfShiftingTides(t *testing.T) {
 	up, _, err := crosscheck.LoadUpstreamDir(filepath.Join(upstreamDir(), "assets", "database"))
 	if err != nil {

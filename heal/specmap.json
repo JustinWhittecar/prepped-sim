@@ -1,5 +1,5 @@
 {
-  "engine": "wowsims/forever v1.0.30",
+  "engine": "wowsims/forever v1.0.37",
   "comment": "Healer spec map (spec §6, milestone 5), apart from profile/specmap.json. status simmed: upstream has the spec's heals and a healing rotation, taken from the build file (its player: rotation, options, consumables, race) with the talents of presets.ts. status unsupported: upstream can't sim the spec's healing; reason says what is missing. Race: the build's own until the owner picks one per spec (spec §4).",
   "specs": [
     {"prepped": "Priest HOLY", "status": "simmed", "confidence": "unsure",
