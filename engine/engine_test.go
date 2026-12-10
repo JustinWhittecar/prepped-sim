@@ -158,18 +158,19 @@ func TestSimmedIsWhatUpstreamCanModel(t *testing.T) {
 }
 
 // An item only in upstream's leftover_db.json races like any other (its loader merges that database into the
-// engine's tables): Idol of Shifting Tides 263411 against no idol, a finite result.
+// engine's tables): Mark of Urs'endris 263435, a druid idol only there at v1.0.37, against no idol, a finite result.
+// (Idol of Shifting Tides 263411, this test's item up to v1.0.36, ships in db.json since v1.0.37.)
 func TestAnItemOnlyInLeftoverDBRaces(t *testing.T) {
 	player, err := profile.SpecPlayer("Druid FERAL_CAT", upstreamDir())
 	if err != nil {
 		t.Fatal(err)
 	}
 	r := &engine.Racer{Player: player, Seed: 7, Precision: 1}
-	got := r.Race(search.Set{"main hand": 18420}, []search.Set{{"main hand": 18420, "ranged": 263411}})
+	got := r.Race(search.Set{"main hand": 18420}, []search.Set{{"main hand": 18420, "ranged": 263435}})
 	if len(got) != 1 || math.IsInf(got[0].Delta, 0) || math.IsNaN(got[0].Delta) {
-		t.Fatalf("racing 263411: %+v", got)
+		t.Fatalf("racing 263435: %+v", got)
 	}
-	t.Logf("Idol of Shifting Tides vs none: %+.3f ± %.3f DPS", got[0].Delta, got[0].PairedErr)
+	t.Logf("Mark of Urs'endris vs none: %+.3f ± %.3f DPS", got[0].Delta, got[0].PairedErr)
 }
 
 // upstreamDir: the upstream checkout the tests read upstream's files from: $PREPPED_SIM_UPSTREAM, or ../src/forever
