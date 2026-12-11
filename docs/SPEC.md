@@ -62,7 +62,9 @@ Every ranking is made against one shared reference profile. CI never sees a play
   for every role.
 - **Encounter, AoE:** 4 targets (`Encounter.targets` is a list), `duration 60`. No longer than about 1 min.
 - **Raid:** one faction-neutral raid with a standard 40-player raid's class buffs. Both factions have paladins and shamans, so the raid
-  gets blessings **and** totems. **No world buffs**, because they don't apply in Forever raids.
+  gets blessings **and** totems. **No world buffs**, because they don't apply in Forever raids. From the Forever raid logs
+  (owner, 2026-12-10; 2 own and 105 public kills): **no Moonkin Aura or Blood Pact** (up in 20-40% and under 20% of kills),
+  and the boss's armor comes from **Sunder Armor and Faerie Fire only** (no Expose Armor, no Curse of Recklessness).
 - **Consumables:** read from Prepped's own consumables data for the spec, with the same role, floor and Jujus-filter
   rules, so gear and consumable recommendations can't disagree. Requests built by `prepped-sim` set them explicitly (siml runs
   leave out the potions and conjured items the upstream site adds). Weapon buffs go on **both hands**: each hand
@@ -376,9 +378,10 @@ measured demand, not a full healing sim". See Prepped's `docs/prepped-sim-spec.m
 - Start milestone 4 now, calibrated from the maintainer's existing dungeon logs, **UBRS** especially. Re-check against the raid
   that opens 2026-12-09.
 - **Rank by TMI** among sets whose threat per second is at or above a floor.
-- **Raid-sized hits for every tank** (owner, 2026-12-08): the ranking boss swings `tank.RaidHitScale` (1.68) times the
+- **Raid-sized hits for every tank** (owner, 2026-12-08): the ranking boss swings `tank.RaidHitScale` (2.6) times the
   UBRS fit, healing scaled with intake, so Defense is valued as against a raid boss (run 48153554632: +27 Defense in the
-  bear's best set). From upstream's level 63 Custom Boss target; BWL-anchored, re-fit on raid logs after 2026-12-09.
+  bear's best set). Was 1.68 from upstream's level 63 Custom Boss target (BWL-anchored); 2.6 from the Forever raid logs
+  (owner, 2026-12-10: Hyjal bosses hit tanks about 2.6× as hard as UBRS's). One value for every tank spec.
 - **Threat floor from the logs:** the threat needed to stay ahead of the top DPS in the UBRS logs, with the usual pull margins:
   110% in melee range, 130% at range.
 - **TMI is computed in `prepped-sim`** from single sims' metrics (upstream's `UnitMetrics` reports TMI per iteration). No upstream
