@@ -523,7 +523,7 @@ a loaded desktop. All three ran to the end and wrote a tank `SimRankings.lua`.
 
 | Spec | Reference race, talents, rotation | Best set TMI | Best set TPS | Wall time | Status |
 |---|---|---|---|---|---|
-| Druid FERAL_BEAR | Tauren; 050022-5023030212310112501-055; upstream `adaptive` APL | 2296 | 1823 | 29 min | Boss model checked (bear logs). Quick mode misses Feralheart combinations (`MISS` lines) |
+| Druid FERAL_BEAR | Tauren; -50230332123110125511-055 (upstream v1.0.37, owner 2026-12-11; the numbers here are from 050022-5023030212310112501-055); upstream `adaptive` APL | 2296 | 1823 | 29 min | Boss model checked (bear logs). Quick mode misses Feralheart combinations (`MISS` lines) |
 | Warrior PROTECTION | Orc (placeholder); upstream's Balanced talents; default APL, Defensive Stance | 2597 | 1478 | 16 min | Runs. Boss model **over-predicts warrior damage taken** (above). Misses Battlegear of Heroism combinations |
 | Paladin PROTECTION | Human (placeholder); upstream's talents; default APL | 2514 | 1301 | 38 min | Runs. **No paladin-tanked logs**, so nothing is checked. Misses Soulforge combinations |
 
