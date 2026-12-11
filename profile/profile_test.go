@@ -77,6 +77,25 @@ func TestTheRaidHasBlessingsAndTotems(t *testing.T) {
 	}
 }
 
+func TestTheRaidMatchesTheForeverRaidLogs(t *testing.T) {
+	// Owner, 2026-12-10, from the raid logs: no Moonkin Aura or Blood Pact; boss armor from Sunder and Faerie Fire only.
+	req, err := profile.Build(cat(), search.Set{}, nil, 7)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raid := req.GetRaid()
+	if raid.GetBuffs().GetMoonkinAura() || raid.GetParties()[0].GetBuffs().GetBloodPact() {
+		t.Fatalf("raid buffs = %v, party = %v: want no Moonkin Aura or Blood Pact", raid.GetBuffs(), raid.GetParties()[0].GetBuffs())
+	}
+	d := raid.GetDebuffs()
+	if !d.GetSunderArmor() || !d.GetFaerieFire() || d.GetExposeArmor() || d.GetCurseOfRecklessness() {
+		t.Fatalf("debuffs = %v, want Sunder Armor and Faerie Fire, no Expose Armor or Curse of Recklessness", d)
+	}
+	if !raid.GetBuffs().GetTrueshotAura() || !d.GetCurseOfElements() {
+		t.Fatalf("the rest of the full raid must stay: buffs %v, debuffs %v", raid.GetBuffs(), d)
+	}
+}
+
 func TestNoRaidLootBuffsInThePreRaidProfile(t *testing.T) {
 	// Atiesh is Naxxramas loot: no Pre-raid raid has one.
 	req, err := profile.Build(cat(), search.Set{}, nil, 7)

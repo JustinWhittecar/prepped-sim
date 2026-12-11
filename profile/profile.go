@@ -50,8 +50,8 @@ func Build(player *proto.Player, set search.Set, enchants search.Enchants, seed 
 	return &proto.RaidSimRequest{
 		Raid: &proto.Raid{
 			Parties: []*proto.Party{{Players: []*proto.Player{p}, Buffs: partyBuffs()}},
-			Buffs:   clone(core.FullRaidBuffs),
-			Debuffs: clone(core.FullDebuffs),
+			Buffs:   raidBuffs(),
+			Debuffs: debuffs(),
 		},
 		Encounter: &proto.Encounter{
 			Duration: 300, DurationVariation: 60, ExecuteProportion_20: 0.2, ExecuteProportion_35: 0.35,
@@ -62,11 +62,29 @@ func Build(player *proto.Player, set search.Set, enchants search.Enchants, seed 
 }
 
 // The raid (spec §4): upstream's full 40-player buffs and debuffs, blessings and totems both (paladins and shamans
-// are on both factions in Forever). Upstream has no world buff fields, so none can be set. Pre-raid: no Atiesh.
+// are on both factions in Forever), less what the Forever raid logs show is rarely there (owner, 2026-12-10: 2 own
+// and 105 public kills). Upstream has no world buff fields, so none can be set. Pre-raid: no Atiesh.
+// Blood Pact was up in under 20% of kills.
 func partyBuffs() *proto.PartyBuffs {
 	b := clone(core.FullPartyBuffs)
 	b.AtieshDruid, b.AtieshMage, b.AtieshPriest, b.AtieshWarlock = 0, 0, 0, 0
+	b.BloodPact = false
 	return b
+}
+
+// raidBuffs: Moonkin Aura was up in 20-40% of 20-player kills and neither of the maintainer's.
+func raidBuffs() *proto.RaidBuffs {
+	b := clone(core.FullRaidBuffs)
+	b.MoonkinAura = false
+	return b
+}
+
+// debuffs: the boss's armor comes from Sunder Armor and Faerie Fire only. Expose Armor was up in no kill and Curse of
+// Recklessness in almost none.
+func debuffs() *proto.Debuffs {
+	d := clone(core.FullDebuffs)
+	d.ExposeArmor, d.CurseOfRecklessness = false, false
+	return d
 }
 
 func clone[T googleProto.Message](m T) T { return googleProto.Clone(m).(T) }
