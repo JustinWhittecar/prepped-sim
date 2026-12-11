@@ -89,8 +89,8 @@ runs:
               # so each replays the same raid case.
               if [ -f "$RUN/inputs/raid_candidates.json" ]; then args+=(-raid-candidates "$RUN/inputs/raid_candidates.json"); fi
               # A tank spec (tank/specs.json, spec §6 "Tanks") runs in tank mode against the UBRS calibration. Only
-              # the specs marked ship run on CI (Feral bear, owner 2026-12-07), and in quick mode: tank races cull
-              # nothing, so the exhaustive check would race its whole field.
+              # the specs marked ship run on CI (every tank spec, owner 2026-12-10, #39), and in quick mode: tank
+              # races cull nothing, so the exhaustive check would race its whole field.
               tank="$(jq -r --arg s "$SPEC" '.specs[] | select(.prepped == $s) | if .ship then "ship" else "hold" end' tank/specs.json)"
               if [ -z "$tank" ] && [ -n "$HIT_SCALE" ] && [ "$HIT_SCALE" != 1 ]; then
                   echo "::error::tank_hit_scale is for tank specs; $SPEC is not one"
@@ -98,7 +98,7 @@ runs:
               fi
               case "$tank" in
                   hold)
-                      echo "::error::$SPEC: tank rankings ship for Feral bear only (owner 2026-12-07); the others stay on weights"
+                      echo "::error::$SPEC: its tank/specs.json row isn't marked ship, so it stays on weights"
                       exit 1 ;;
                   ship)
                       if [ "$EXHAUSTIVE" = true ]; then

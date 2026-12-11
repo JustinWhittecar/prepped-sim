@@ -452,7 +452,8 @@ isn't found yet. On Emberseer, whose melee is fire, the warriors took 270 melee 
 That points to resistance the check doesn't give them: a group's Fire Resistance Aura or totem, or a potion. The check runs with no buffs.
 Other suspects: upstream's warrior APL keeps Shield Block up less than the logged warriors did; the logged warriors
 used Last Stand, Shield Wall or a shield swap; or the spec map's talents differ from theirs. **The warrior ranking is not
-checked until this is explained.** No paladin-tanked kills are in the logs.
+checked until this is explained.** No paladin-tanked kills were in the logs then. 2026-12-10: see "Warrior and paladin
+check" below.
 
 **Threat floor:** each kill's floor is the most threat per second any other player made on the boss (1 threat per point of
 damage, no class threat modifiers, so the floor errs high) divided by their pull margin (1.1 melee, 1.3 ranged). Across the 46 UBRS
@@ -478,10 +479,53 @@ taken). Items whose set falls under the floor go to `belowFloor = { [itemID] = t
 `prepped-sim -spec "Druid FERAL_BEAR" -tank calibration/ubrs.json ...`; the tank spec map is `tank/specs.json` (§4's map holds
 DPS specs).
 
-**Shipping: Feral bear only** (owner 2026-12-07, #12). Warrior and Paladin PROTECTION stay on SimGear weights in Prepped
-(#13). `tank/specs.json` marks the bear `ship`; the Run workflow's action runs a shipping tank spec with `-tank
-calibration/ubrs.json` through the same staged workflow and handoff as any spec (`data/sim/FERAL_BEAR.lua`), and refuses the
-others, an exhaustive tank run and K below 8.
+**Shipping: every tank spec** (owner 2026-12-10, #39; from 2026-12-07 to 12-10 the bear only, #12). `tank/specs.json`
+marks every row `ship`; the Run workflow's action runs a shipping tank spec with `-tank calibration/ubrs.json` through the
+same staged workflow and handoff as any spec, and refuses a row not marked ship, an exhaustive tank run and K below 8.
+Each spec's file is `data/sim/<key>.lua` and its handoff branch `sim/<key>`, where the key is the row's `key` if it has
+one, else the spec name: Warrior and Paladin both have PROTECTION, so their rows say `WARRIOR_PROTECTION` and
+`PALADIN_PROTECTION` (`tank.Key`; run.yml's handoff step reads the same field). Prepped has to look those keys up
+(`ns.SimRankings.WARRIOR_PROTECTION`) and list the two files in its toc before their first handoff lands.
+Open for the owner (#39): the reference races (Orc and Human are upstream's placeholders, and Orc is Horde while the runs
+are Alliance), and whether Protection Paladin takes v1.0.34+'s preset (talents `-05302102313501531-50233000201` and
+Protection Warrior's healing model; its row keeps v1.0.30's). Protection Warrior's row already has that healing model:
+it is the one v1.0.34 gave every tank. The bear keeps its own (#41).
+
+**Warrior and paladin check, 2026-12-10** (#13, #39). Logs now run to 2026-12-09: 68 distinct UBRS kills (34 warrior-,
+29 bear-, 4 paladin-tanked, 1 by a tank of unknown class; copies across the archives counted once) and 2 Hyjal Summit kills (Bandalar and Old
+Gloomlurker, both warrior-tanked; Ancient of Decay was wipes only). No Barrow Deeps or Onyxia pulls are in the logs.
+What the logs say about the 12-07 warrior gap (+18.3% pooled), without new sims:
+- **It is not the warriors' sheet.** Upstream's unbuffed sheet for each logged warrior's own gear and the spec map's
+  talents gives 6100-6450 armor against 5900-8600 logged in UBRS (per-kill medians; buffs and Greater Stoneshield on top, as
+  for the bears, whose logged armor is 2-6% over the sheet), 9-11% dodge, 12-15% parry and 12-15% block. Physical hits on
+  warriors lose 0.59 of their base on average, which is upstream's armor formula with Defensive Stance's 10%.
+- **Half of it is magic.** Pooled, the sim's magic on warriors was 179.7/s against 151.7 logged (+28/s, +18.5%), the
+  melee 188.6 against 169.1 (+19.5/s, +11.5%). The model's one magic spell is fitted to every tank class's kills of a
+  boss, bear kills included, and the logged warriors take 15-45% less boss magic per second than the logged bears on
+  every UBRS boss (Emberseer 86 against 123, Rend 32 against 59, The Beast 247 against 291, Drakkisath 95 against 114,
+  Valthalak 123 against 196). Defensive Stance's 10% is in the sim; partial resists are about the same for both classes
+  (Emberseer's fire: 0.15 of warriors' spell base resisted against 0.12 of bears'). The rest is play the model doesn't
+  have (on Rend, boss spells land on warriors at 0.18 a second against 0.25 on bears, Gyth's Corrosive Acid Breath 0.08
+  against 0.11; ground effects like Flamestrike).
+- **The melee half is mostly active blocking.** About half of every boss swing on a logged warrior is a partial block
+  (Rend 0.47, The Beast 0.54, Drakkisath 0.51, Valthalak 0.56, Hyjal 0.52-0.60 of attempts): the logged warriors cast
+  Shield Block 8.9 times a minute in UBRS and 10.8 in Hyjal, every 6-7 s. Upstream's default warrior APL casts it only
+  at 40 rage or more, or to set up Revenge. A block takes off about 78 (the logs' average, 54-111 by tank), so this is
+  worth a few percent of melee; the rest is avoidance on few swings (Emberseer: 80 logged attempts over 10 kills, 36% avoided
+  against about 30% on the sheet).
+- **Emberseer** (+37.7%, fire melee): no blocks either way (fire swings are never blocked in the logs), so the gap there
+  is the avoidance sample above and fire resistance (0.17 of the warriors' fire swings resisted against 0.125 of the
+  bears'). Six kills then, ten now.
+- **Next** (queued locally, runs only with WoW closed): `tankcheck -v` now prints each boss's melee outcome table and
+  the tank's Shield Block or Holy Shield casts a minute for log and sim, so the Shield Block rate and the block share can
+  be compared directly; then the same check on the 12-09 calibration for warriors and paladins (with the paladin's
+  v1.0.30 and v1.0.37 presets).
+- **Paladin:** 4 kills (Rend, The Beast, Drakkisath twice). Logged sheet armor 6520-6744 against upstream's 6311-6326
+  for the same gear; Holy Shield 4.8 casts a minute; 0.25-0.67 of swings partially blocked. The logged paladins use Seal
+  of Fury and have Iron Creed, Shieldsworn, Redoubt, Reckoning and Templar's Bulwark, all of which upstream models.
+- **Raid hits** (#6): Hyjal's two bosses swing 6712 ± 435 and 6284 ± 364 before armor every 3.35-3.39 s at level 63,
+  about 3 times UBRS's pooled swing per hit and 2.6 times per second; `tank.RaidHitScale` is 1.68 (BWL-anchored). One
+  kill each, and the shipped bear's model is the owner's call (#41), so nothing here changes it.
 
 **Tank run settings** (#12, 2026-12-07):
 - **Quick mode, K 8.** At K 2 quick mode missed Feralheart: its best piece per slot ranks up to 5th by weights (chest 1st,
@@ -524,8 +568,8 @@ a loaded desktop. All three ran to the end and wrote a tank `SimRankings.lua`.
 | Spec | Reference race, talents, rotation | Best set TMI | Best set TPS | Wall time | Status |
 |---|---|---|---|---|---|
 | Druid FERAL_BEAR | Tauren; -50230332123110125511-055 (upstream v1.0.37, owner 2026-12-11; the numbers here are from 050022-5023030212310112501-055); upstream `adaptive` APL | 2296 | 1823 | 29 min | Boss model checked (bear logs). Quick mode misses Feralheart combinations (`MISS` lines) |
-| Warrior PROTECTION | Orc (placeholder); upstream's Balanced talents; default APL, Defensive Stance | 2597 | 1478 | 16 min | Runs. Boss model **over-predicts warrior damage taken** (above). Misses Battlegear of Heroism combinations |
-| Paladin PROTECTION | Human (placeholder); upstream's talents; default APL | 2514 | 1301 | 38 min | Runs. **No paladin-tanked logs**, so nothing is checked. Misses Soulforge combinations |
+| Warrior PROTECTION | Orc (upstream's, owner 2026-12-11); upstream's Balanced talents; default APL, Defensive Stance | 2597 | 1478 | 16 min | Runs. Boss model **over-predicts warrior damage taken** (above; 2026-12-10 check). Misses Battlegear of Heroism combinations at K 2 |
+| Paladin PROTECTION | Human (upstream's, owner 2026-12-11); upstream v1.0.37 talents; default APL | 2514 | 1301 | 38 min | Runs. 4 paladin-tanked kills by 2026-12-09, check queued. Misses Soulforge combinations at K 2 |
 
 No best set came near the 589 TPS floor, so nothing fell below it in these runs.
 
@@ -539,7 +583,7 @@ No best set came near the 589 TPS floor, so nothing fell below it in these runs.
 - The healing model's HPS is a fixed logged average, so TMI measures spikes net of steady healing.
 - ~~Potions in tank mode look wrong~~: **fixed** (#12, "Tank run settings" above): exclusive potions.
 - ~~Quick mode at K = 2 misses tier-set combinations~~: **fixed for the bear** (#12): K 8. Warrior and paladin (Battlegear
-  of Heroism, Soulforge) need their own K check when they ship (#13).
+  of Heroism, Soulforge) need their own K check on their first runs (#39): K 8, then look for `MISS` lines.
 
 ## 7. Tiers
 

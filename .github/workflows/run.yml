@@ -10,7 +10,7 @@ on:
                 type: string
                 default: ''
             spec:
-                description: Prepped spec, a key of profile/specmap.json, heal/specmap.json (a healer, quick mode only; both demand profiles in one run) or tank/specs.json (Druid FERAL_BEAR only, quick mode, k 8 or more)
+                description: Prepped spec, a key of profile/specmap.json, heal/specmap.json (a healer, quick mode only; both demand profiles in one run) or tank/specs.json (a row marked ship; quick mode, k 8 or more)
                 type: string
                 default: Druid FERAL_CAT
             exhaustive:
@@ -443,7 +443,10 @@ jobs:
                   ARTIFACT_NAME: prepped-sim-${{ needs.prepare.outputs.slug }}-${{ github.run_id }}
                   ARTIFACT_URL: ${{ steps.artifact.outputs.url }}
               run: |
-                  export SPEC_KEY="${SPEC##* }"
+                  # The spec's file and branch key: a tank row's key where the spec name alone collides (Warrior and
+                  # Paladin PROTECTION, tank/specs.json; tank.Key), else the spec name.
+                  key="$(jq -r --arg s "$SPEC" '.specs[] | select(.prepped == $s) | .key // empty' tank/specs.json)"
+                  export SPEC_KEY="${key:-${SPEC##* }}"
                   export RUN_URL="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
                   export SIM_COMMIT="$GITHUB_SHA"
                   PREPPED_COMMIT="$(cat "$RUNNER_TEMP/run/inputs/prepped-commit.txt")"

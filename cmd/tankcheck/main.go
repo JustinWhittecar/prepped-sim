@@ -134,7 +134,7 @@ func main() {
 			simmed = append(simmed, res.RaidMetrics.Parties[0].Players[0].Dtps.Avg)
 			logged = append(logged, taken(k)/k.Seconds)
 			lp.addLog(k)
-			sp.addSim(res, k.Seconds*float64(*iterations))
+			sp.addSim(res, k.Seconds*float64(*iterations), *class)
 		}
 		lm, lse := meanSE(logged)
 		sm, _ := meanSE(simmed)
@@ -155,6 +155,10 @@ func main() {
 				(lp.taken[0]+lp.taken[1])/lp.seconds, sp.taken[0]/sp.seconds, lp.attempts[0]/lp.seconds, lp.attempts[1]/lp.seconds, sp.attempts[0]/sp.seconds)
 			fmt.Printf("    magic            taken/s log %7.1f sim %7.1f   attempts/s log %.3f sim %.3f\n",
 				lp.taken[2]/lp.seconds, sp.taken[2]/sp.seconds, lp.attempts[2]/lp.seconds, sp.attempts[2]/sp.seconds)
+			fmt.Printf("    melee outcomes   log%s\n                     sim%s\n", lp.table(), sp.table())
+			if b, ok := blockSpell[*class]; ok {
+				fmt.Printf("    %-16s casts/min log %.2f sim %.2f\n", b.name, 60*lp.defensive/lp.seconds, 60*sp.defensive/sp.seconds)
+			}
 		}
 	}
 	for _, bo := range cal.Bosses {
@@ -224,6 +228,44 @@ func request(pl *proto.Player, healing *proto.HealingModel, k *tanklog.Kill, m t
 type parts struct {
 	seconds         float64
 	taken, attempts [3]float64
+	outcomes        map[string]float64 // melee attempts on the tank by outcome (a partial block counts as a block)
+	defensive       float64            // the tank's casts of its class's active block spell (Shield Block, Holy Shield)
+}
+
+// Outcomes in the order -v prints them.
+var outcomeOrder = []string{tanklog.Miss, tanklog.Dodge, tanklog.Parry, tanklog.Block, tanklog.Crit, tanklog.Crush, tanklog.Hit}
+
+// blockSpell: each class's active block spell, by the logs' name and upstream's spell IDs (every rank).
+var blockSpell = map[string]struct {
+	name string
+	ids  map[int32]bool
+}{
+	tanklog.Warrior: {"Shield Block", map[int32]bool{2565: true}},
+	tanklog.Paladin: {"Holy Shield", map[int32]bool{20925: true, 20927: true, 20928: true, 1239570: true}},
+}
+
+func (p *parts) outcome(o string, n float64) {
+	if p.outcomes == nil {
+		p.outcomes = map[string]float64{}
+	}
+	p.outcomes[o] += n
+}
+
+// table: the melee outcome shares, in outcomeOrder.
+func (p *parts) table() string {
+	total := 0.0
+	for _, v := range p.outcomes {
+		total += v
+	}
+	out := ""
+	for _, o := range outcomeOrder {
+		share := 0.0
+		if total > 0 {
+			share = p.outcomes[o] / total
+		}
+		out += fmt.Sprintf(" %s %.3f", o, share)
+	}
+	return out
 }
 
 func (p *parts) addLog(k *tanklog.Kill) {
@@ -231,6 +273,14 @@ func (p *parts) addLog(k *tanklog.Kill) {
 	for _, s := range k.Swings {
 		p.taken[0] += float64(s.Taken)
 		p.attempts[0]++
+		o := s.Outcome
+		if s.Blocked > 0 && (o == tanklog.Hit || o == tanklog.Crit) {
+			o = tanklog.Block
+		}
+		p.outcome(o, 1)
+	}
+	if b, ok := blockSpell[k.TankClass]; ok {
+		p.defensive += float64(k.TankCasts[b.name])
 	}
 	for _, s := range k.Spells {
 		i := 2
@@ -244,7 +294,7 @@ func (p *parts) addLog(k *tanklog.Kill) {
 
 // addSim: the boss's actions on the tank: its auto attack (the specials folded in) and upstream's Custom Boss magic
 // spell (18282). Action metrics are totals over every iteration, so seconds is the kill's length × iterations.
-func (p *parts) addSim(res *proto.RaidSimResult, seconds float64) {
+func (p *parts) addSim(res *proto.RaidSimResult, seconds float64, class string) {
 	p.seconds += seconds
 	for _, a := range res.EncounterMetrics.Targets[0].Actions {
 		i := 0
@@ -254,6 +304,25 @@ func (p *parts) addSim(res *proto.RaidSimResult, seconds float64) {
 		for _, t := range a.Targets {
 			p.taken[i] += t.Damage
 			p.attempts[i] += float64(t.Casts)
+			if i == 0 {
+				blocks := float64(t.Blocks + t.BlockedCrits)
+				p.outcome(tanklog.Miss, float64(t.Misses))
+				p.outcome(tanklog.Dodge, float64(t.Dodges))
+				p.outcome(tanklog.Parry, float64(t.Parries))
+				p.outcome(tanklog.Block, blocks)
+				p.outcome(tanklog.Crit, float64(t.Crits))
+				p.outcome(tanklog.Crush, float64(t.Crushes))
+				p.outcome(tanklog.Hit, float64(t.Casts-t.Misses-t.Dodges-t.Parries-t.Crits-t.Crushes)-blocks)
+			}
+		}
+	}
+	if b, ok := blockSpell[class]; ok {
+		for _, a := range res.RaidMetrics.Parties[0].Players[0].Actions {
+			if b.ids[a.Id.GetSpellId()] {
+				for _, t := range a.Targets {
+					p.defensive += float64(t.Casts)
+				}
+			}
 		}
 	}
 }

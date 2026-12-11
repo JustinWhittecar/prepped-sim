@@ -91,6 +91,9 @@ type Kill struct {
 	// TankGear: the tank's COMBATANT_INFO gear at the pull, in inventory order (head first), for simming a logged
 	// set (cmd/tankcheck). Item IDs only; never written to the calibration.
 	TankGear []Item
+	// TankCasts: the tank's successful casts over the kill, by the game's spell name (Shield Block, Holy Shield...),
+	// for comparing a logged tank's defensive play with the sim's (cmd/tankcheck -v). Never written to the calibration.
+	TankCasts map[string]int
 }
 
 // Item: one equipped slot of COMBATANT_INFO: the item and its permanent enchant.
@@ -312,7 +315,7 @@ func (s *state) finish(seconds float64) *Kill {
 	}
 	k := &Kill{Key: s.key, Encounter: s.enc, Boss: s.boss, Start: s.start, Seconds: seconds, BossLevel: s.level,
 		TankShare: float64(tank.attempts) / float64(s.attempts), Swings: tank.swings, Spells: tank.spells,
-		TankArmor: tank.armor, TankClass: classOf(tank.casts), TankGear: tank.gear}
+		TankArmor: tank.armor, TankClass: classOf(tank.casts), TankGear: tank.gear, TankCasts: tank.casts}
 	for i := 1; i < len(tank.at); i++ {
 		k.SwingGaps = append(k.SwingGaps, tank.at[i].Sub(tank.at[i-1]).Seconds())
 	}

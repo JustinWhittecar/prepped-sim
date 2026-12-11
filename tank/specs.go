@@ -18,6 +18,7 @@ var specsJSON []byte
 
 type specRow struct {
 	Prepped    string          `json:"prepped"`
+	Key        string          `json:"key"`
 	Confidence string          `json:"confidence"`
 	APL        string          `json:"apl"`
 	Healing    json.RawMessage `json:"healing"`
@@ -53,6 +54,23 @@ func Row(key string) ([]byte, error) {
 		}
 	}
 	return nil, fmt.Errorf("tank spec map has no %q", key)
+}
+
+// Key: the spec's file and table key in Prepped (data/sim/<key>.lua, ns.SimRankings[key]): the row's key where
+// the spec name alone collides (Warrior and Paladin both have PROTECTION), else the spec name ("FERAL_BEAR").
+func Key(spec string) (string, error) {
+	raw, err := Row(spec)
+	if err != nil {
+		return "", err
+	}
+	var r specRow
+	if err := json.Unmarshal(raw, &r); err != nil {
+		return "", err
+	}
+	if r.Key != "" {
+		return r.Key, nil
+	}
+	return spec[strings.LastIndex(spec, " ")+1:], nil
 }
 
 // Player: the tank spec map's player for key with its APL read from the upstream checkout, and the spec's healing

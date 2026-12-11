@@ -466,6 +466,10 @@ func main() {
 		Settings: &report.Settings{K: *k, Exhaustive: *exhaustive, ExhaustiveChunk: *chunk, ExhaustiveSlots: *slotsCap},
 	}
 	specKey := (*spec)[strings.LastIndex(*spec, " ")+1:]
+	if tankProfile != nil {
+		specKey, err = tank.Key(*spec)
+		must(err)
+	}
 	run := emit.Run{
 		Spec: specKey, Tier: "preraid", Encounter: "single",
 		Provenance: emit.Provenance{Upstream: prov.UpstreamTag, Date: now, Seed: *seed, TierName: "Pre-raid", EncounterName: "single target", Faction: *faction,
