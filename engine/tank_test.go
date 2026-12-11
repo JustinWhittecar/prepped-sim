@@ -69,9 +69,11 @@ func TestTankRaceFloorDecidesFirst(t *testing.T) {
 // Potions in tank mode (2026-12-07: the first bear run valued Major Healing Potion at -272 TMI and Greater
 // Stoneshield at exactly 0). Both are defensive potions, of which upstream drinks only the first picked; each is
 // valued against no potion, so each takes damage off the bear. Stoneshield's 2000 armor is worth far more.
+// Precision 0.25: upstream's tank healing model (v1.0.34, cadence 0.3 s) leaves Major Healing Potion's gain inside
+// 3 paired SE at 2% and 1% (190 ± 175, 244 ± 144 TMI; 2026-12-11).
 func TestTankPotionsEachTakeDamageOff(t *testing.T) {
 	r := bearRacer(t, 0)
-	r.Precision = 2
+	r.Precision = 0.25
 	r.Consumables = []profile.Consumable{
 		{ID: 13446, Name: "Major Healing Potion", Family: "potion"},
 		{ID: 13442, Name: "Mighty Rage Potion", Family: "potion"},
