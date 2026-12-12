@@ -297,3 +297,95 @@ func Unmodelled(trinkets map[int]Trinket, registered func(int32) bool) map[int]s
 	}
 	return out
 }
+
+// Upstream's proto enums RowClass reads (proto/common.proto): ItemType and RangedWeaponType.
+const (
+	itemTypeWeapon = 13
+	itemTypeRanged = 14
+	rangedIdol     = 6
+	rangedSigil    = 9 // idol, libram, totem, sigil: 6 to 9
+)
+
+// Item: what upstream's database says about an item's kind, for RowClass.
+type Item struct {
+	Type       int // proto ItemType: 12 trinket, 13 weapon (shields and held-in-off-hand items too), 14 ranged
+	RangedType int // proto RangedWeaponType: 6 idol, 7 libram, 8 totem, 9 sigil
+	SetID      int
+	// From its itemEffects (db.json only: leftover_db.json carries none): an on-use, a proc, a stacking aura; an
+	// equip aura with stats of its own (StatAura); an aura with nothing but a buff ID (BareAura: the generator wrote
+	// its stats into the item's, or it does nothing a sim counts).
+	OnUse, Proc, Stacking, StatAura, BareAura bool
+}
+
+// LoadItemsDir: every item in upstream's database directory (db.json and, when present, leftover_db.json), by ID,
+// as RowClass reads it. db.json wins where both hold an item.
+func LoadItemsDir(dir string) (map[int]Item, error) {
+	out := map[int]Item{}
+	for _, name := range []string{"leftover_db.json", "db.json"} { // db.json last: it wins
+		b, err := os.ReadFile(filepath.Join(dir, name))
+		if errors.Is(err, fs.ErrNotExist) && name == "leftover_db.json" {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		var db struct {
+			Items []struct {
+				ID          int `json:"id"`
+				Type        int `json:"type"`
+				RangedType  int `json:"rangedWeaponType"`
+				SetID       int `json:"setId"`
+				ItemEffects []struct {
+					OnUse          json.RawMessage            `json:"onUse"`
+					Proc           json.RawMessage            `json:"proc"`
+					ScalingOptions map[string]json.RawMessage `json:"scalingOptions"`
+					StackingAura   json.RawMessage            `json:"stackingAura"`
+				} `json:"itemEffects"`
+			} `json:"items"`
+		}
+		if err := json.Unmarshal(b, &db); err != nil {
+			return nil, fmt.Errorf("%s: %w", name, err)
+		}
+		for _, it := range db.Items {
+			item := Item{Type: it.Type, RangedType: it.RangedType, SetID: it.SetID}
+			for _, e := range it.ItemEffects {
+				switch {
+				case e.OnUse != nil:
+					item.OnUse = true
+				case e.Proc != nil:
+					item.Proc = true
+				case e.StackingAura != nil:
+					item.Stacking = true
+				case len(e.ScalingOptions) > 0:
+					item.StatAura = true
+				default:
+					item.BareAura = true
+				}
+			}
+			out[it.ID] = item
+		}
+	}
+	return out, nil
+}
+
+// RowClass (owner, prepped-sim#48): why a narrowed (DPS) run ranks the item per slot, or "" when Prepped's stat
+// weights can score it and it gets no row. Rows go to what weights can't score: set pieces ("set"), weapons, shields
+// and held-in-off-hand items included ("weapon"), relics ("relic": idols, librams, totems, sigils), every trinket,
+// with or without an effect ("trinket"), and any other item with an on-use, a proc or a stacking aura in upstream's
+// data, or effect code upstream registered for it (registered: core.HasItemEffect) ("effect"). An equip aura that is
+// only stats, or a bare one, is a plain stat: weights score it.
+func RowClass(it Item, registered bool) string {
+	switch {
+	case it.SetID != 0:
+		return "set"
+	case it.Type == itemTypeRanged && it.RangedType >= rangedIdol && it.RangedType <= rangedSigil:
+		return "relic"
+	case it.Type == itemTypeWeapon || it.Type == itemTypeRanged:
+		return "weapon"
+	case it.Type == itemTypeTrinket:
+		return "trinket"
+	case it.OnUse || it.Proc || it.Stacking || registered:
+		return "effect"
+	}
+	return ""
+}

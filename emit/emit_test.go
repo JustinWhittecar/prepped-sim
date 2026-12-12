@@ -116,14 +116,42 @@ eq(mh[3][1], 503, "two-hander") eq(mh[3][4], nil, "two-hander off hand")
 `)
 }
 
-func TestKeepsTheTop15RowsPerSlot(t *testing.T) {
+func TestWritesEveryRowTheSearchRanked(t *testing.T) {
+	// The search caps the rows (-rows: 15 by default, more for tanks and healers); emit writes them all.
 	r := cat()
 	for id := 1; id <= 20; id++ {
 		r.Outcome.Rows = map[string][]search.Row{"neck": append(r.Outcome.Rows["neck"], search.Row{ID: 200 + id, Delta: -float64(id)})}
 	}
 	check(t, lua(t, r), "FERAL_CAT.preraid.single", `
-eq(#R.slots[2], 15, "neck rows")
-eq(R.slots[2][15][1], 215, "last kept")
+eq(#R.slots[2], 20, "neck rows")
+eq(R.slots[2][20][1], 220, "last kept")
+`)
+}
+
+func TestTheRaidCaseCarriesItsOwnRows(t *testing.T) {
+	// #48: the raid case's rows, raced against its own best set, under the case; the run's slots stay the
+	// reference's. Other cases have none.
+	r := cat()
+	r.Outcome.Rows = map[string][]search.Row{"head": {{ID: 101, Tie: true}}}
+	r.Reference = [][]string{{"profession", "pvp"}}
+	r.Cases = []emit.Case{
+		{Filters: [][]string{{"profession", "pvp", "reputation"}}, Best: search.Set{"head": 102}},
+		{Filters: [][]string{{"barrow", "hyjal", "onyxia", "profession", "pvp"}}, Best: search.Set{"head": 901, "trinket 1": 902},
+			Rows: map[string][]search.Row{
+				"head":      {{ID: 901, Tie: true}, {ID: 101, Delta: -12.34}},
+				"trinket":   {{ID: 902, Tie: true}, {ID: 401, Delta: -3.21, Tie: true}},
+				"main hand": {{ID: 501, Delta: -1, OffHand: 503}},
+			}},
+	}
+	check(t, lua(t, r), "FERAL_CAT.preraid.single", `
+eq(#R.slots[1], 1, "reference head rows")
+eq(R.cases[2].slots, nil, "a hiding case's rows")
+local raid = R.cases[3]
+eq(raid.filters[1], "barrow+hyjal+onyxia+profession+pvp", "raid key")
+eq(raid.slots[1][1][1], 901, "raid head first") eq(raid.slots[1][1][2], 0, "its DPS") eq(raid.slots[1][1][3], true, "tie")
+eq(raid.slots[1][2][1], 101, "raid head second") eq(raid.slots[1][2][2], -12.3, "its DPS") eq(raid.slots[1][2][3], nil, "no tie")
+eq(raid.slots[13][2][1], 401, "trinket under 13") eq(raid.slots[13][2][3], true, "trinket tie")
+eq(raid.slots[16][1][4], 503, "main hand off hand")
 `)
 }
 
