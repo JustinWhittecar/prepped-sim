@@ -182,8 +182,9 @@ For each spec, tier and encounter:
      fill most armour slots), but the uncapped trinkets (~100 per spec, each in two positions) bring it to ~345;
      Combat rogue goes 465 to ~440 (weapons dominate).
    - **Full (every candidate, as before):** the tanks (Druid FERAL_BEAR, Warrior and Paladin PROTECTION) and healers
-     (Priest HOLY, DISCIPLINE), and Rogue ASSASSINATION and Hunter SURVIVAL_MELEE until they have a setrace result
-     (#48). Tanks and healers rank **more per slot**: tanks 20, healers 30 (the run-time estimate below the cost basis).
+     (Priest HOLY, DISCIPLINE), Rogue ASSASSINATION and Hunter SURVIVAL_MELEE until they have a setrace result
+     (#48), and Warrior ARMS and Shaman ENHANCEMENT, whose narrowed rows skew Prepped's DPS-per-point fit (+24% and
+     -40% against full rows, after #213's weapon-setup fix; owner 2026-12-12). Tanks and healers rank **more per slot**: tanks 20, healers 30 (the run-time estimate below the cost basis).
    Narrowed or full, the reference **and the raid case** have rows (§7); the other filter cases have none.
    **5b. Near alternatives** (decision: **near-ties within 0.5% of the best set's figure, shared by every role, owner
    2026-12-07**, was 2 DPS, user 2026-12-06; `search/near.go`). The rows only swap one
