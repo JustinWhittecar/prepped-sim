@@ -82,7 +82,7 @@ func TestRaidTaggedItemsInTheReferenceExportAreOnlyTheRaidCases(t *testing.T) {
 
 func TestTheRaidCaseIsTheBestSetWithRaidLootIn(t *testing.T) {
 	// Reference best: head 101 + hands 201. The raid pool adds head 901 (80) and hands 902 (20, worse than 201);
-	// PvP 903 (99) stays out, as in the reference. The case wears 901 and keeps 201, and ranks no rows.
+	// PvP 903 (99) stays out, as in the reference. The case wears 901 and keeps 201, and ranks its rows against that set.
 	ref := []search.Candidate{
 		{ID: 903, Slot: "head", WeightRank: 1, Filters: []string{"pvp"}},
 		{ID: 101, Slot: "head", WeightRank: 2}, {ID: 201, Slot: "hands", WeightRank: 1},
@@ -103,8 +103,9 @@ func TestTheRaidCaseIsTheBestSetWithRaidLootIn(t *testing.T) {
 	if c.Outcome.Best["head"] != 901 || c.Outcome.Best["hands"] != 201 || len(c.Outcome.Best) != 2 {
 		t.Fatalf("raid best = %v, want head 901 + hands 201", c.Outcome.Best)
 	}
-	if c.Outcome.Rows != nil {
-		t.Fatalf("raid case rows = %v, want none (the addon weighs raid items)", c.Outcome.Rows)
+	// Its rows are raced against its own best set: 901 is the head's 0, 101 behind it by 20.
+	if h := c.Outcome.Rows["head"]; len(h) != 2 || h[0].ID != 901 || h[0].Delta != 0 || h[1].ID != 101 || h[1].Delta != -20 {
+		t.Fatalf("raid head rows = %+v, want 901 at 0, 101 at -20", h)
 	}
 	if c.Outcome.BestDPS != 110 {
 		t.Fatalf("raid best DPS = %v, want 110", c.Outcome.BestDPS)
@@ -159,5 +160,54 @@ func TestTheRaidCaseKeysAreTheReferencesPlusEveryRaid(t *testing.T) {
 		if want := strings.Join(parts, "+"); raidKeys[i] != want {
 			t.Fatalf("raid key %d = %q, want %q (reference %q plus every raid)", i, raidKeys[i], want, k)
 		}
+	}
+}
+
+func TestTheRaidCaseAdoptsAMissThenRanksItsRowsAgainstIt(t *testing.T) {
+	// Raid set 7: head 902 and feet 912 each lose 1 in place to 901 and 911, together +3. Step 2 tries one slot at a
+	// time, so it misses the pair; step 5b finds it. The raid case adopts it (the reference would keep its set and
+	// report the miss), and its rows are raced against the adopted set: 902 is the head's 0, 901 at -2.
+	ref := []search.Candidate{{ID: 101, Slot: "head", WeightRank: 1}, {ID: 301, Slot: "feet", WeightRank: 1}}
+	raid := []search.Candidate{
+		{ID: 901, Slot: "head", WeightRank: 1, Filters: []string{"hyjal"}},
+		{ID: 902, Slot: "head", WeightRank: 2, SetID: 7, Filters: []string{"hyjal"}},
+		{ID: 101, Slot: "head", WeightRank: 3},
+		{ID: 911, Slot: "feet", WeightRank: 1, Filters: []string{"hyjal"}},
+		{ID: 912, Slot: "feet", WeightRank: 2, SetID: 7, Filters: []string{"hyjal"}},
+		{ID: 301, Slot: "feet", WeightRank: 3},
+	}
+	racer := fakeRacer{value: map[int]float64{101: 40, 301: 20, 901: 50, 902: 49, 911: 30, 912: 29}, pairedErr: 0.1,
+		bonus: setBonus([]int{902, 912}, 2, 3)}
+	opts := search.Options{K: 1, Exclude: reference, Rows: 15, Near: true}
+	refOut, pool, added := search.SplitRaid(ref, raid)
+	best := search.Run(racer, refOut, opts).Best
+
+	c := search.Raid(racer, pool, added, best, opts)
+
+	if c.Outcome.Best["head"] != 902 || c.Outcome.Best["feet"] != 912 {
+		t.Fatalf("raid best = %v, want the adopted set 902 + 912", c.Outcome.Best)
+	}
+	if h := c.Outcome.Rows["head"]; len(h) != 3 || h[0].ID != 902 || h[0].Delta != 0 || h[1].ID != 901 || h[1].Delta != -2 {
+		t.Fatalf("raid head rows = %+v, want 902 at 0, then 901 at -2", h)
+	}
+}
+
+func TestNarrowedRaidRowsRankOnlyTheirItems(t *testing.T) {
+	// Narrowed rows (a DPS spec): the raid head 901 is no row item, so the head ranks only what the raid best set
+	// wears there; hands rank both of theirs.
+	pool := []search.Candidate{
+		{ID: 901, Slot: "head", WeightRank: 1}, {ID: 101, Slot: "head", WeightRank: 2},
+		{ID: 902, Slot: "hands", WeightRank: 1}, {ID: 201, Slot: "hands", WeightRank: 2},
+	}
+	racer := fakeRacer{value: map[int]float64{101: 60, 901: 80, 201: 30, 902: 20}, pairedErr: 1}
+	opts := search.Options{K: 5, Rows: 15, Near: true, RowItems: map[int]bool{101: true, 902: true, 201: true}}
+
+	c := search.Raid(racer, pool, []int{901, 902}, search.Set{"head": 101, "hands": 201}, opts)
+
+	if h := c.Outcome.Rows["head"]; len(h) != 2 || h[0].ID != 901 || h[1].ID != 101 {
+		t.Fatalf("head rows = %+v, want worn 901 then row item 101", h)
+	}
+	if h := c.Outcome.Rows["hands"]; len(h) != 2 || h[0].ID != 201 || h[1].ID != 902 {
+		t.Fatalf("hands rows = %+v, want 201 then 902", h)
 	}
 }

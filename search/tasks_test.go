@@ -89,9 +89,32 @@ func taskWorld() ([]search.Candidate, batchEnchantRacer) {
 			search.Candidate{ID: id + 2, Slot: slot, WeightRank: 2, SetID: 7})
 		br.value[id+1], br.value[id+2] = 30, 29
 	}
+	// The raid case (#48: it ranks rows too): raid set 8, feet 802 and ranged 812 (Onyxia), each 1 behind the
+	// slot's best and 10th by weights, so outside K and step 3; together +6, a win outside the tie group. Only step
+	// 5b finds it, and the raid case adopts it, then ranks its rows against it in the same task.
+	for i, slot := range []string{"feet", "ranged"} {
+		id := 800 + 10*i
+		cands = append(cands, search.Candidate{ID: id + 1, Slot: slot, WeightRank: 1},
+			search.Candidate{ID: id + 3, Slot: slot, WeightRank: 2}, search.Candidate{ID: id + 4, Slot: slot, WeightRank: 3},
+			search.Candidate{ID: id + 2, Slot: slot, WeightRank: 10, SetID: 8, Filters: []string{"onyxia"}})
+		br.value[id+1], br.value[id+2], br.value[id+3], br.value[id+4] = 30, 29, 20, 20
+	}
 	bonus := br.bonus
-	br.bonus = func(s search.Set) float64 { return bonus(s) + setBonus([]int{702, 712, 722}, 3, 1.2)(s) }
+	br.bonus = func(s search.Set) float64 {
+		return bonus(s) + setBonus([]int{702, 712, 722}, 3, 1.2)(s) + setBonus([]int{802, 812}, 2, 6)(s)
+	}
 	return cands, br
+}
+
+// taskRowItems: narrowed rows (#48) for the task world: set pieces and the head, feet and ranged slots' items.
+func taskRowItems(cands []search.Candidate) map[int]bool {
+	out := map[int]bool{}
+	for _, c := range cands {
+		if c.SetID != 0 || c.Slot == "head" || c.Slot == "feet" || c.Slot == "ranged" {
+			out[c.ID] = true
+		}
+	}
+	return out
 }
 
 // flowOut: what the command makes of one spec: the reference, the allowing and hiding cases, the enchant values.
@@ -99,16 +122,22 @@ type flowOut struct {
 	Ref    search.Outcome
 	Allow  []search.AllowCase
 	Cases  []search.Case
+	Raid   search.RaidCase
 	Values map[string][]search.EnchantValue
 }
 
-// flow: the command's order (cmd/prepped-sim): the reference, then everything that needs only its best set.
-func flow(r search.Racer, cands []search.Candidate, o search.Options) flowOut {
+// flow: the command's order (cmd/prepped-sim): the reference, then everything that needs only its best set. The
+// candidates' raid items (search.SplitRaid) make the raid case.
+func flow(r search.Racer, all []search.Candidate, o search.Options) flowOut {
 	var out flowOut
+	cands, pool, added := search.SplitRaid(all, nil)
 	if out.Ref = search.Run(r, cands, o); out.Ref.Pending {
 		return out
 	}
 	out.Allow = search.Allowing(r, cands, out.Ref.Best, o)
+	if len(added) > 0 {
+		out.Raid = search.Raid(r, pool, added, out.Ref.Best, o)
+	}
 	out.Cases = search.Cases(r, cands, out.Ref.Best, search.Options{K: o.K, Exclude: o.Exclude, Near: true, Tasks: o.Tasks})
 	o.Tasks.Do(r, "enchant values", search.CostEnchants, func() {
 		out.Values = search.EnchantValues(r.(search.EnchantRacer), out.Ref.Best, out.Ref.Enchants, shardEnchants())
@@ -119,6 +148,8 @@ func flow(r search.Racer, cands []search.Candidate, o search.Options) flowOut {
 func taskOpts() search.Options {
 	o := shardOpts()
 	o.Near = true
+	cands, _ := taskWorld()
+	o.RowItems = taskRowItems(cands)
 	return o
 }
 
@@ -187,6 +218,12 @@ func shardedTasks(t *testing.T, cands []search.Candidate, r batchEnchantRacer, o
 	if a := want.Allow[0].Outcome; a.Best["neck"] != 299 || len(a.Near) == 0 {
 		t.Fatalf("the allowing case doesn't wear the PvP neck or has no near alternatives: %+v", a)
 	}
+	if r := want.Raid.Outcome; r.Best["feet"] != 802 || r.Best["ranged"] != 812 || len(r.Rows["feet"]) == 0 || r.Rows["feet"][0].ID != 802 {
+		t.Fatalf("the raid case didn't adopt set 8 or rank its rows against it: best %v, feet rows %+v", r.Best, r.Rows["feet"])
+	}
+	if _, ok := want.Ref.Rows["neck"]; !ok || len(want.Ref.Rows["neck"]) != 1 {
+		t.Fatalf("narrowed neck rows = %+v, want the worn neck alone", want.Ref.Rows["neck"])
+	}
 	for _, shards := range []int{1, 2, 3, 8, 13} {
 		t.Run(fmt.Sprint(shards, " shards"), func(t *testing.T) {
 			got, raced := pipeline(t, cands, r, opts, shards)
@@ -220,6 +257,9 @@ func emittedAll(t *testing.T, f flowOut) string {
 	}
 	for _, c := range f.Allow {
 		run.Cases = append(run.Cases, emit.Case{Filters: [][]string{c.Filters}, Best: c.Outcome.Best, Near: c.Outcome.Near})
+	}
+	if c := f.Raid; c.Filters != nil {
+		run.Cases = append(run.Cases, emit.Case{Filters: c.Filters, Best: c.Outcome.Best, Near: c.Outcome.Near, Rows: c.Outcome.Rows})
 	}
 	b, err := emit.Lua([]emit.Run{run})
 	if err != nil {

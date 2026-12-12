@@ -441,3 +441,56 @@ func TestTiesSortTogetherWornFirst(t *testing.T) {
 		{ID: 103, Delta: -10, PairedErr: 1},
 	})
 }
+
+func TestNarrowedRowsRankOnlyTheirItemsAndWhatTheBestSetWears(t *testing.T) {
+	// Narrowed rows (#48, DPS specs): only RowItems are ranked, Rows of them by weights, beside each slot's worn
+	// item at 0. Head: 101 and 103 are row items (an effect, a set piece), 102 is worn, 104 is plain stats. Trinkets:
+	// every one is a row item, the cap of 2 keeps the top 2 by weights. Hands: nothing but the worn item, which is
+	// raced against nothing.
+	cands := []search.Candidate{
+		{ID: 101, Slot: "head", WeightRank: 1}, {ID: 102, Slot: "head", WeightRank: 2},
+		{ID: 103, Slot: "head", WeightRank: 3}, {ID: 104, Slot: "head", WeightRank: 4},
+		{ID: 201, Slot: "hands", WeightRank: 1}, {ID: 202, Slot: "hands", WeightRank: 2},
+		{ID: 351, Slot: "trinket", WeightRank: 1}, {ID: 352, Slot: "trinket", WeightRank: 2}, {ID: 353, Slot: "trinket", WeightRank: 3},
+	}
+	value := map[int]float64{101: 50, 102: 60, 103: 55, 104: 58, 201: 30, 202: 20, 351: 40, 352: 30, 353: 20}
+	var calls []int
+	racer := countingRacer{fakeRacer{value: value, pairedErr: 1}, &calls}
+	only := map[int]bool{101: true, 103: true, 351: true, 352: true, 353: true}
+
+	out := search.Run(racer, cands, search.Options{K: 5, Rows: 2, RowItems: only})
+
+	ids := func(rs []search.Row) []int {
+		var out []int
+		for _, r := range rs {
+			out = append(out, r.ID)
+		}
+		return out
+	}
+	if out.Best["head"] != 102 || out.Best["hands"] != 201 {
+		t.Fatalf("best = %v, want head 102, hands 201", out.Best)
+	}
+	for slot, want := range map[string][]int{"head": {102, 103, 101}, "hands": {201}, "trinket": {351, 352}} {
+		if got := ids(out.Rows[slot]); !slices.Equal(got, want) {
+			t.Errorf("%s rows = %v, want %v", slot, got, want)
+		}
+	}
+	// The rows' races: head (2 challengers) and nothing for hands or the trinkets (both worn); never an empty race.
+	if slices.Contains(calls, 0) {
+		t.Fatalf("a race with no challengers: %v", calls)
+	}
+}
+
+func TestNarrowedRowsKeepTheWornItemPastTheCap(t *testing.T) {
+	// The worn head 103 is a row item but third by weights: with Rows 1 the head ranks 101 and 103, not 101 alone.
+	cands := []search.Candidate{
+		{ID: 101, Slot: "head", WeightRank: 1}, {ID: 102, Slot: "head", WeightRank: 2}, {ID: 103, Slot: "head", WeightRank: 3},
+	}
+	racer := fakeRacer{value: map[int]float64{101: 50, 102: 55, 103: 60}, pairedErr: 1}
+
+	out := search.Run(racer, cands, search.Options{K: 5, Rows: 1, RowItems: map[int]bool{101: true, 102: true, 103: true}})
+
+	if got := out.Rows["head"]; len(got) != 2 || got[0].ID != 103 || got[1].ID != 101 {
+		t.Fatalf("head rows = %+v, want 103 (worn, 0) then 101", got)
+	}
+}
