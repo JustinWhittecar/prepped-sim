@@ -118,12 +118,18 @@ func (t *Tasks) try(name string, cost float64, f func()) (done bool) {
 // the balance of the shards reads them.
 const (
 	CostNear     = 4   // a case's step 5b: the in-place race of every unworn set piece, then the alternatives
-	CostRows     = 0.3 // one slot's rows
+	CostRows     = 0.3 // one slot's rows, at rowsAt items per slot (rowsCost scales it)
 	CostCase     = 5   // a hiding case: its reopen and its step 5b
 	CostValues   = 0.2 // the consumable values
 	CostEnchants = 1   // the enchant values
 	costChunk    = 1.0
 )
+
+// rowsAt: the rows per slot CostRows was measured at (emit.Rows).
+const rowsAt = 15
+
+// rowsCost: one slot's rows at n items per slot: CostRows, scaled with n.
+func rowsCost(n int) float64 { return CostRows * float64(max(n, 1)) / rowsAt }
 
 // unit: one piece of a shard round's work, a chunk race or a task.
 type unit struct {

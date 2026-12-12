@@ -277,3 +277,73 @@ func TestUnmodelledTrinkets(t *testing.T) {
 		t.Error("no leftover_db.json, yet its gadget is listed")
 	}
 }
+
+// Which items get per-slot rows in a narrowed (DPS) run (owner, #48): the kinds stat weights can't score. Shapes as
+// wowsims/forever v1.0.37's db.json has them.
+func TestRowClass(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		item       crosscheck.Item
+		registered bool
+		want       string
+	}{
+		{"set piece", crosscheck.Item{Type: 1, SetID: 512}, false, "set"},
+		{"set piece with an effect: the set first", crosscheck.Item{Type: 5, SetID: 512, OnUse: true}, false, "set"},
+		{"one-handed or two-handed weapon", crosscheck.Item{Type: 13}, false, "weapon"},
+		{"shield or held in off hand (upstream's weapons)", crosscheck.Item{Type: 13}, false, "weapon"},
+		{"bow", crosscheck.Item{Type: 14, RangedType: 1}, false, "weapon"},
+		{"wand", crosscheck.Item{Type: 14, RangedType: 5}, false, "weapon"},
+		{"idol", crosscheck.Item{Type: 14, RangedType: 6}, false, "relic"},
+		{"libram", crosscheck.Item{Type: 14, RangedType: 7}, false, "relic"},
+		{"totem", crosscheck.Item{Type: 14, RangedType: 8}, false, "relic"},
+		{"trinket with a use", crosscheck.Item{Type: 12, OnUse: true}, false, "trinket"},
+		{"stat-only trinket", crosscheck.Item{Type: 12}, false, "trinket"},
+		{"chest with a use (Robes of Insight)", crosscheck.Item{Type: 5, OnUse: true}, false, "effect"},
+		{"gloves with a proc", crosscheck.Item{Type: 7, Proc: true}, false, "effect"},
+		{"ring with a stacking aura", crosscheck.Item{Type: 11, Stacking: true}, false, "effect"},
+		{"neck whose effect upstream has code for", crosscheck.Item{Type: 2}, true, "effect"},
+		{"plain stats", crosscheck.Item{Type: 1}, false, ""},
+		{"an equip aura that is only stats", crosscheck.Item{Type: 11, StatAura: true}, false, ""},
+		{"a bare equip aura (its stats are the item's)", crosscheck.Item{Type: 9, BareAura: true}, false, ""},
+	} {
+		if got := crosscheck.RowClass(tc.item, tc.registered); got != tc.want {
+			t.Errorf("%s: %q, want %q", tc.name, got, tc.want)
+		}
+	}
+}
+
+// LoadItemsDir reads what RowClass needs from both databases; leftover_db.json has no effect data.
+func TestLoadItemsDir(t *testing.T) {
+	dir := t.TempDir()
+	db := `{"items":[
+ {"id":16707,"name":"Shadowcraft Cap","type":1,"setId":184},
+ {"id":940,"name":"Robes of Insight","type":5,"itemEffects":[{"buffId":18820,"onUse":{"cooldownMs":600000}}]},
+ {"id":1,"name":"Proc gloves","type":7,"itemEffects":[{"buffId":3,"proc":{"procChance":0.15}}]},
+ {"id":2,"name":"Stacking ring","type":11,"itemEffects":[{"buffId":4,"stackingAura":{}}]},
+ {"id":3,"name":"Stat aura ring","type":11,"itemEffects":[{"buffId":5,"scalingOptions":{"0":{"stats":{"13":16}}}}]},
+ {"id":4,"name":"Bare aura legs","type":9,"itemEffects":[{"buffId":6}]},
+ {"id":22397,"name":"Idol of Ferocity","type":14,"rangedWeaponType":6}]}`
+	leftover := `{"items":[{"id":25,"name":"Worn Shortsword","type":13},{"id":16707,"name":"older copy","type":1}]}`
+	for name, s := range map[string]string{"db.json": db, "leftover_db.json": leftover} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(s), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	items, err := crosscheck.LoadItemsDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[int]crosscheck.Item{
+		16707: {Type: 1, SetID: 184}, 940: {Type: 5, OnUse: true}, 1: {Type: 7, Proc: true},
+		2: {Type: 11, Stacking: true}, 3: {Type: 11, StatAura: true}, 4: {Type: 9, BareAura: true},
+		22397: {Type: 14, RangedType: 6}, 25: {Type: 13},
+	}
+	if len(items) != len(want) {
+		t.Errorf("%d items, want %d: %v", len(items), len(want), items)
+	}
+	for id, w := range want {
+		if items[id] != w {
+			t.Errorf("%d: %+v, want %+v", id, items[id], w)
+		}
+	}
+}

@@ -60,7 +60,8 @@ func main() {
 	upstream := flag.String("upstream", "../src/forever", "the upstream checkout at the pinned tag")
 	spec := flag.String("spec", "Druid FERAL_CAT", "the Prepped spec, a key of the spec map (profile/specmap.json)")
 	k := flag.Int("k", 5, "candidates tried per slot")
-	rows := flag.Int("rows", emit.Rows, "items ranked per slot")
+	rows := flag.Int("rows", emit.Rows, "items ranked per slot (row items, with -row-items narrow)")
+	rowItems := flag.String("row-items", "full", "which items get per-slot rows: full (every candidate: tanks, healers) or narrow (#48, DPS: only what weights can't score, crosscheck.RowClass: set pieces, weapons, relics, trinkets, on-use/proc items; plus the best set's own item)")
 	seed := flag.Int64("seed", 20261204, "the fixed RNG seed")
 	precision := flag.Float64("precision", 0.2, "target error, percent of the mean")
 	exhaustive := flag.Bool("exhaustive", false, "run §5 step 3, the exhaustive check around step 2's set")
@@ -120,6 +121,17 @@ func main() {
 	must(err)
 	unmodelled := crosscheck.Unmodelled(trinkets, core.HasItemEffect)
 	cands, estimated, estimatedRanks := splitCandidates(all, up, unmodelled)
+	// Narrowed rows (owner, #48): only the items weights can't score get a row, in the reference and the raid case.
+	var rowOnly map[int]bool
+	switch *rowItems {
+	case "full":
+	case "narrow":
+		items, err := crosscheck.LoadItemsDir(dbPath)
+		must(err)
+		rowOnly = narrowRows(append(slices.Clone(all), raidAll...), items, core.HasItemEffect)
+	default:
+		must(fmt.Errorf("-row-items %q: full or narrow", *rowItems))
+	}
 	fmt.Printf("upstream: %s db.json + leftover_db.json (%d items); %d of %d candidates estimated (not in them, or a trinket whose effect upstream has no code for)\n", dbPath, len(up), len(estimated), len(all))
 	var raidCands []search.Candidate
 	if len(raidAdded) > 0 {
@@ -148,7 +160,7 @@ func main() {
 	if hs, err := heal.SpecFor(*spec); err == nil {
 		runHealer(healerFlags{Spec: hs, Upstream: *upstream, OutDir: *outDir, Previous: *previous, PlanIn: *planIn,
 			PlanOut: *planOut, MemoIn: *memoIn, MemoOut: *memoOut, EnchPath: *enchPath, Exhaustive: *exhaustive,
-			Seed: *seed, Iterations: *healerIterations, K: *k, Rows: *rows, Pct: *healerDemandPct, Cands: cands, All: all,
+			Seed: *seed, Iterations: *healerIterations, K: *k, Rows: *rows, RowItems: rowOnly, Pct: *healerDemandPct, Cands: cands, All: all,
 			RaidCands: raidCands, RaidAdded: raidAdded,
 			Estimated: estimated, EstimatedRanks: estimatedRanks, ConsPath: *consPath, CandBytes: candBytes, Faction: *faction})
 		return
@@ -220,7 +232,7 @@ func main() {
 		tasks = &search.Tasks{Only: mine}
 	}
 	shardJob := tasks.Only != nil
-	fmt.Printf("candidates: %s (%d); spec: %s; seed %d; precision %.2f%%; K %d; exhaustive %v (chunk %d, slots cap %d)\n", *candPath, len(cands), *spec, *seed, *precision, *k, *exhaustive, *chunk, *slotsCap)
+	fmt.Printf("candidates: %s (%d); spec: %s; seed %d; precision %.2f%%; K %d; exhaustive %v (chunk %d, slots cap %d); rows %d per slot, %s\n", *candPath, len(cands), *spec, *seed, *precision, *k, *exhaustive, *chunk, *slotsCap, *rows, *rowItems)
 	// Every race goes through the memo: a stage replays what earlier stages raced (the engine is deterministic).
 	memo := engine.NewMemo(racer)
 	if *memoIn != "" {
@@ -274,7 +286,7 @@ func main() {
 
 	start := time.Now()
 	exclude := referenceFilters()
-	opts := search.Options{K: *k, Rows: *rows, Exclude: exclude, Exhaustive: *exhaustive, Enchants: known,
+	opts := search.Options{K: *k, Rows: *rows, RowItems: rowOnly, Exclude: exclude, Exhaustive: *exhaustive, Enchants: known,
 		Near: true, Checks: store, ExhaustiveChunk: *chunk, ExhaustiveSlots: *slotsCap, Tasks: tasks}
 	out := search.Run(memo, cands, opts)
 	// Step 3 still pending: the best set isn't final, so nothing else can run yet.
@@ -309,23 +321,7 @@ func main() {
 			fmt.Printf("  %-10s weights %d %s -> sim %d %s\n", p, seedSet[p], name[seedSet[p]], ids, name[ids])
 		}
 	}
-	for _, slot := range []string{"head", "trinket", "main hand"} {
-		fmt.Printf("%s rows:\n", slot)
-		for i, r := range out.Rows[slot] {
-			if i == 5 {
-				break
-			}
-			tie := ""
-			if r.Tie {
-				tie = " ≈"
-			}
-			off := ""
-			if r.OffHand != 0 {
-				off = fmt.Sprintf(" + %d %s", r.OffHand, name[r.OffHand])
-			}
-			fmt.Printf("  %6d %-36s %+9.4f ± %.4f%s%s\n", r.ID, name[r.ID], r.Delta, r.PairedErr, tie, off)
-		}
-	}
+	printRows("", out.Rows, name)
 
 	// Step 6: the hiding filters' cases, then the allowing ones (owner 2026-12-06), then the raid case (owner
 	// 2026-12-10). The allowing ones run first: their step 3 may need shards.
@@ -357,7 +353,8 @@ func main() {
 					fmt.Printf("  %-10s %6d %s (reference %d %s)\n", p, id, name[id], out.Best[p], name[out.Best[p]])
 				}
 			}
-			cases = append(cases, emit.Case{Filters: rc.Filters, Best: rc.Outcome.Best, Near: rc.Outcome.Near})
+			printRows("raid ", rc.Outcome.Rows, name)
+			cases = append(cases, emit.Case{Filters: rc.Filters, Best: rc.Outcome.Best, Near: rc.Outcome.Near, Rows: rc.Outcome.Rows})
 			caseMisses = append(caseMisses, rc.Outcome.Misses)
 			raid = &report.Raid{Filters: caseLabel(rc.Filters), Best: rc.Outcome.Best, BestDPS: rc.Outcome.BestDPS, Added: len(raidAdded)}
 		}
@@ -701,6 +698,53 @@ func gate() {
 		os.Exit(1)
 	}
 	fmt.Printf("ledger: %d engine facts hold\n", len(ledger.EngineFacts))
+}
+
+// printRows: the head, trinket and main hand rows' top 5, for the log.
+func printRows(label string, rows map[string][]search.Row, name map[int]string) {
+	for _, slot := range []string{"head", "trinket", "main hand"} {
+		fmt.Printf("%s%s rows:\n", label, slot)
+		for i, r := range rows[slot] {
+			if i == 5 {
+				break
+			}
+			tie := ""
+			if r.Tie {
+				tie = " ≈"
+			}
+			off := ""
+			if r.OffHand != 0 {
+				off = fmt.Sprintf(" + %d %s", r.OffHand, name[r.OffHand])
+			}
+			fmt.Printf("  %6d %-36s %+9.4f ± %.4f%s%s\n", r.ID, name[r.ID], r.Delta, r.PairedErr, tie, off)
+		}
+	}
+}
+
+// narrowRows (owner, #48): the candidates that get per-slot rows in a narrowed run, by crosscheck.RowClass over
+// upstream's items (registered: core.HasItemEffect). It prints how many of each class.
+func narrowRows(cands []search.Candidate, items map[int]crosscheck.Item, registered func(int32) bool) map[int]bool {
+	out := map[int]bool{}
+	count := map[string]int{}
+	for _, c := range cands {
+		if out[c.ID] {
+			continue
+		}
+		it, ok := items[c.ID]
+		if !ok {
+			continue // not upstream's: estimated, never raced
+		}
+		class := crosscheck.RowClass(it, registered(int32(c.ID)))
+		if class == "" {
+			count["weights"]++
+			continue
+		}
+		out[c.ID] = true
+		count[class]++
+	}
+	fmt.Printf("narrowed rows: %d items get rows (set %d, weapon %d, relic %d, trinket %d, effect %d); %d plain-stat items stay on weights\n",
+		len(out), count["set"], count["weapon"], count["relic"], count["trinket"], count["effect"], count["weights"])
+	return out
 }
 
 func must(err error) {

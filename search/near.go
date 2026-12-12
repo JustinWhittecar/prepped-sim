@@ -38,7 +38,7 @@ const MaxSubsets = 64
 // enumerated to (SlotOptions+1)^slots.
 const SlotOptions = 3
 
-// NearDepth: each slot's top candidates by weights that set completions draw pieces from (emit's Rows: the items a
+// NearDepth: each slot's top candidates by weights that set completions draw pieces from (emit's default Rows: the items a
 // player sees ranked).
 const NearDepth = 15
 

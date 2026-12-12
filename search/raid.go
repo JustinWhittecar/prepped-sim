@@ -58,13 +58,14 @@ type RaidCase struct {
 	Outcome Outcome
 }
 
-// Raid: the raid case, as an allowing case's search (steps 1, 2, 3 if asked, 4 and 5b; no rows: the addon ranks raid
-// items by weights) over pool, seeded from the reference best set ref, with the reference's exclusions (opts.Exclude)
-// and its own task names ("raid"). A case without rows adopts a missed alternative at step 5b, as the allowing cases
-// do.
+// Raid: the raid case, as an allowing case's search (steps 1, 2, 3 if asked, 4 and 5b) over pool, seeded from the
+// reference best set ref, with the reference's exclusions (opts.Exclude) and its own task names ("raid"), plus rows
+// as the reference ranks them (opts.Rows, opts.RowItems; #48: raid trinkets and the like get a sim value). It adopts
+// a missed alternative at step 5b, as the allowing cases do, and ranks its rows in that task, against the set it ends
+// on.
 func Raid(r Racer, pool []Candidate, added []int, ref Set, opts Options) RaidCase {
 	o := opts
-	o.Start, o.Rows, o.Case = ref, 0, "raid"
+	o.Start, o.Case = ref, "raid"
 	out := Run(r, pool, o)
 	c := RaidCase{Added: added, Outcome: out}
 	if !out.Pending && !out.Deferred {
