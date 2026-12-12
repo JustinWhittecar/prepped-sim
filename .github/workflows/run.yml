@@ -459,6 +459,8 @@ jobs:
                   K: ${{ inputs.k }}
                   EXHAUSTIVE: ${{ inputs.exhaustive }}
                   EXHAUSTIVE_SLOTS: ${{ inputs.exhaustive_slots }}
+                  ROW_ITEMS: ${{ inputs.row_items }}
+                  ROWS: ${{ inputs.rows }}
                   ARTIFACT_NAME: prepped-sim-${{ needs.prepare.outputs.slug }}-${{ github.run_id }}
                   ARTIFACT_URL: ${{ steps.artifact.outputs.url }}
               run: |

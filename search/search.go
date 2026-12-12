@@ -212,7 +212,7 @@ func Run(r Racer, cands []Candidate, opts Options) Outcome {
 	rankRows := func() {
 		rows = map[string][]Row{}
 		for _, slot := range slotRows(race, best, rowCands(cands, opts.RowItems, best), opts.Rows, opts.RowItems != nil, uniqueOf(cands)) {
-			if !opts.Tasks.Do(r, "rows "+name+" "+slot.slot, rowsCost(opts.Rows), func() { rows[slot.slot] = slot.rank() }) {
+			if !opts.Tasks.Do(r, "rows "+name+" "+slot.slot, rowsCost(max(opts.Rows, slot.items)), func() { rows[slot.slot] = slot.rank() }) {
 				rowsDeferred = true
 			}
 		}
@@ -289,23 +289,24 @@ func ranked(cands []Candidate) map[string][]Candidate {
 
 // slotRow: one slot's rows, to race (one race per slot).
 type slotRow struct {
-	slot string
-	rank func() []Row
+	slot  string
+	items int // how many it ranks, for its task's cost
+	rank  func() []Row
 }
 
 // slotRows: each slot's top n by weights, raced in place against the best set, best first, a slot at a time (by
-// name). What the best set wears is 0; with keepWorn it is ranked even past the top n (narrowed rows: rowCands puts
-// it last when it is no row item). A ring or trinket replaces whichever worn one costs least. A main hand row is
+// name). What the best set wears is 0. Narrowed rows: it is ranked even past the top n (rowCands puts it last when
+// it is no row item), and every trinket is ranked, uncapped (owner, #48: all trinkets get rows). A ring or trinket replaces whichever worn one costs least. A main hand row is
 // a whole weapon setup (a two-hander alone, a one-hander with its best off hand); off hand rows only beside a
 // one-handed main hand. A ring or trinket never goes beside one of its unique-equipped group (unique: uniqueOf).
-func slotRows(race func(Set, []Set) []Result, best Set, bySlot map[string][]Candidate, n int, keepWorn bool, unique map[int]int) []slotRow {
+func slotRows(race func(Set, []Set) []Result, best Set, bySlot map[string][]Candidate, n int, narrowed bool, unique map[int]int) []slotRow {
 	worn := map[int]bool{}
 	for _, id := range best {
-		worn[id] = keepWorn
+		worn[id] = narrowed
 	}
 	top := func(slot string) []Candidate {
 		list := bySlot[slot]
-		if len(list) <= n {
+		if len(list) <= n || (narrowed && slot == "trinket") {
 			return list
 		}
 		out := slices.Clone(list[:n])
@@ -354,7 +355,7 @@ func slotRows(race func(Set, []Set) []Result, best Set, bySlot map[string][]Cand
 			}
 		}
 		list := top(slot)
-		out = append(out, slotRow{slot, func() []Row { return rank(race, best, list, worn, movesFor) }})
+		out = append(out, slotRow{slot, len(list), func() []Row { return rank(race, best, list, worn, movesFor) }})
 	}
 	return out
 }

@@ -445,7 +445,7 @@ func TestTiesSortTogetherWornFirst(t *testing.T) {
 func TestNarrowedRowsRankOnlyTheirItemsAndWhatTheBestSetWears(t *testing.T) {
 	// Narrowed rows (#48, DPS specs): only RowItems are ranked, Rows of them by weights, beside each slot's worn
 	// item at 0. Head: 101 and 103 are row items (an effect, a set piece), 102 is worn, 104 is plain stats. Trinkets:
-	// every one is a row item, the cap of 2 keeps the top 2 by weights. Hands: nothing but the worn item, which is
+	// every one is a row item and every one is ranked, past the cap of 2 (owner, #48: all trinkets). Hands: nothing but the worn item, which is
 	// raced against nothing.
 	cands := []search.Candidate{
 		{ID: 101, Slot: "head", WeightRank: 1}, {ID: 102, Slot: "head", WeightRank: 2},
@@ -470,12 +470,12 @@ func TestNarrowedRowsRankOnlyTheirItemsAndWhatTheBestSetWears(t *testing.T) {
 	if out.Best["head"] != 102 || out.Best["hands"] != 201 {
 		t.Fatalf("best = %v, want head 102, hands 201", out.Best)
 	}
-	for slot, want := range map[string][]int{"head": {102, 103, 101}, "hands": {201}, "trinket": {351, 352}} {
+	for slot, want := range map[string][]int{"head": {102, 103, 101}, "hands": {201}, "trinket": {351, 352, 353}} {
 		if got := ids(out.Rows[slot]); !slices.Equal(got, want) {
 			t.Errorf("%s rows = %v, want %v", slot, got, want)
 		}
 	}
-	// The rows' races: head (2 challengers) and nothing for hands or the trinkets (both worn); never an empty race.
+	// The rows' races: head (2 challengers) and trinket 353 (2 positions); nothing for hands; never an empty race.
 	if slices.Contains(calls, 0) {
 		t.Fatalf("a race with no challengers: %v", calls)
 	}

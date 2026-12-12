@@ -170,10 +170,11 @@ For each spec, tier and encounter:
      **on-use, a proc or a stacking aura** in its `itemEffects`, or effect code upstream registered for it
      (`core.HasItemEffect`: Naglering, Cloak of Flames). An item whose only "effect" is a plain stat (stats, an equip
      aura that is only stats, pseudo-stats) gets no row: Prepped scores it by weights. Each slot ranks its top `rows`
-     (15) of those by weights, plus what the best set wears there at 0 even when it is a plain-stat item or past the
+     (15) of those by weights (**every trinket**, uncapped: owner, all trinkets get rows), plus what the best set wears there at 0 even when it is a plain-stat item or past the
      cap, so Prepped can measure the other items against it. A slot with nothing but the worn item races nothing.
-     Main hand rows stay whole weapon setups. On cat this cuts the reference's row lanes by about a quarter (234 to
-     ~175: sets fill most armour slots); on Combat rogue by about 30% (465 to ~330, weapons dominate).
+     Main hand rows stay whole weapon setups. Capped, this would cut cat's row lanes by a quarter (234 to ~175: sets
+     fill most armour slots), but the uncapped trinkets (~100 per spec, each in two positions) bring it to ~345;
+     Combat rogue goes 465 to ~440 (weapons dominate).
    - **Full (every candidate, as before):** the tanks (Druid FERAL_BEAR, Warrior and Paladin PROTECTION) and healers
      (Priest HOLY, DISCIPLINE), and Rogue ASSASSINATION and Hunter SURVIVAL_MELEE until they have a setrace result
      (#48). Tanks and healers rank **more per slot**: tanks 20, healers 30 (the run-time estimate below the cost basis).
@@ -252,9 +253,10 @@ public repo's 20 concurrent jobs). The 2026-12-11 raid rerun took ~22 h because 
 once, and most of a run's time is its one-job stages (prepare, combine-1, combine-2): 5,700 job-minutes in all
 (4.8 h of 20 slots), but 2,590 minutes of critical path summed over the runs (43 h). Replaying its per-job timings
 through a 20-slot scheduler gives 23.4 h at 2 runs at once (it took ~22 h), 13.1 h at 4, 9.4 h at 5. With #48's
-changes (narrowed DPS rows; raid-case rows, about +10 min serial in `combine-2` per narrowed DPS run and +18 for the
-two full ones; tanks 20 rows and healers 30 with their raid rows) it gives 10.4 h at 5 (11.2 h with a 3 min gap per
-job), so simgear-follow's `max` is **5**. Tanks: rows go 15 to 20 per slot (main hand rows are setups, a main hand
+changes (narrowed DPS rows with every trinket uncapped, about 1.5x to 2x today's row lanes: cat 234 to ~345, Combat
+465 to ~440; raid-case rows, about +20 min serial in `combine-2` per narrowed DPS run and +18 for the two full ones,
+and +5 min on the shard that races the reference's trinket rows; tanks 20 rows and healers 30 with their raid rows) it
+gives 11.9 h at 5 (12.8 h with a 3 min gap per job) and 10.1 h at 6 (10.8 h), so simgear-follow's `max` is **6**. Tanks: rows go 15 to 20 per slot (main hand rows are setups, a main hand
 times the top off hands, so lanes grow about 1.55x: 457 to 707 on Paladin Protection); 30 would be 3x. Healers' whole
 run is one 3-5 min job, so 30 rows (about 3x the lanes, twice with the raid case) costs minutes.
 

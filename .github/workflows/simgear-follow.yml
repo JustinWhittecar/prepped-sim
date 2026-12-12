@@ -10,9 +10,9 @@ on:
     workflow_dispatch:
         inputs:
             max:
-                description: Most run.yml runs going at once (5, #48 - a full rerun of sim-specs.txt in about 11 h on 20 job slots)
+                description: Most run.yml runs going at once (6, #48 - a full rerun of sim-specs.txt in about 10-11 h on 20 job slots)
                 type: number
-                default: 5
+                default: 6
             dry_run:
                 description: Report what it would dispatch and merge, change nothing
                 type: boolean
@@ -43,7 +43,7 @@ jobs:
               env:
                   REPO: JustinWhittecar/prepped
                   SPECS: .github/sim-specs.txt
-                  MAX: ${{ inputs.max || 5 }}
+                  MAX: ${{ inputs.max || 6 }}
                   DRY_RUN: ${{ inputs.dry_run || false }}
                   FINISHED_RUN: ${{ inputs.finished_run }}
                   FINISHED_OK: ${{ inputs.finished_ok }}
