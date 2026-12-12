@@ -384,3 +384,42 @@ eq(R.upstream, "v1.0.25", "upstream")
 `)
 	check(t, lua(t, cat()), "FERAL_CAT.preraid.single", `eq(R.pipeline, nil, "no pipeline")`)
 }
+
+// prepped-sim#48: a capped spec's run carries its hit cap; Prepped reads it back as written. A run without one (an
+// uncapped spec, or a run from before) writes none, so older readers see the same file.
+func TestTheRunCarriesItsHitCap(t *testing.T) {
+	r := cat()
+	r.Hit = &emit.HitCap{Pool: "melee", Base: 2, HitBreaks: emit.HitBreaks{Caps: []float64{8, 27}, Past: []float64{0.33727810650887574}},
+		TwoHand: &emit.HitBreaks{Caps: []float64{8}}}
+	check(t, lua(t, r), "FERAL_CAT.preraid.single", `
+local h = R.hit
+eq(h.pool, "melee", "pool") eq(h.base, 2, "base")
+eq(#h.caps, 2, "caps") eq(h.caps[1], 8, "first cap") eq(h.caps[2], 27, "last cap")
+eq(#h.past, 1, "past shares") eq(h.past[1], 0.3373, "past share at 1e-4")
+eq(#h.twoHand.caps, 1, "two-hand caps") eq(h.twoHand.caps[1], 8, "two-hand cap") eq(#h.twoHand.past, 0, "two-hand past")
+eq(R.dps, 612.3, "the rest of the run")
+`)
+	r.Hit = &emit.HitCap{Pool: "spell", Base: 6, HitBreaks: emit.HitBreaks{Caps: []float64{17}}}
+	check(t, lua(t, r), "FERAL_CAT.preraid.single", `eq(R.hit.pool, "spell", "pool") eq(R.hit.caps[1], 17, "cap") eq(R.hit.twoHand, nil, "no two-hand breaks")`)
+	if b := lua(t, cat()); strings.Contains(string(b), "hit = ") {
+		t.Errorf("a run without a hit cap writes one")
+	}
+}
+
+func TestRefusesAMalformedHitCap(t *testing.T) {
+	for name, h := range map[string]emit.HitCap{
+		"pool":          {Pool: "melee hit", HitBreaks: emit.HitBreaks{Caps: []float64{8}}},
+		"no caps":       {Pool: "melee"},
+		"past count":    {Pool: "melee", HitBreaks: emit.HitBreaks{Caps: []float64{8, 27}}},
+		"descending":    {Pool: "melee", HitBreaks: emit.HitBreaks{Caps: []float64{27, 8}, Past: []float64{0.5}}},
+		"negative base": {Pool: "melee", Base: -1, HitBreaks: emit.HitBreaks{Caps: []float64{8}}},
+		"NaN past":      {Pool: "melee", HitBreaks: emit.HitBreaks{Caps: []float64{8, 27}, Past: []float64{math.NaN()}}},
+	} {
+		r := cat()
+		h := h
+		r.Hit = &h
+		if _, err := emit.Lua([]emit.Run{r}); err == nil {
+			t.Errorf("%s: wrote %+v", name, h)
+		}
+	}
+}

@@ -789,6 +789,21 @@ The report also produces a **plain-language player changelog entry** for the rel
   also in `run.json` (`Near`, per case) and in `report.md` ("Near alternatives": the swap's items, diff and the item set
   it completes); misses are in `run.json` (`Misses`) and are a warning in `report.md`.
 
+- **Hit cap** (#48, build step 3; `caps`, owner 2026-12-11/12: follow upstream): a spec upstream caps hit for carries
+  `hit = { pool, base, caps, past, twoHand }`. `caps` are upstream's breakpoints in total hit percent from its
+  `ui/specs/*/spec.ts` (`statCaps`, or `softCapBreakpoints` with their `postCapEPs`) at the pinned tag; `past[i]` is what
+  a percent between `caps[i]` and `caps[i+1]` is worth as a share of a percent below `caps[1]`: upstream's post-cap EP
+  over the HitRating EP of the preset its `spec.ts` defaults to (Fury 0.57/1.69, Rogue 3.06/2.42, Enhancement 2.24/7.7
+  and 1.73/7.7), so Prepped applies it to its own hit weight (its weights are MythicSim, Sixtysim, SimGear or Custom,
+  not upstream's EPs). Past the last breakpoint hit is worth nothing. `twoHand`: the breaks while the main hand is a
+  two-hander, where they differ (warrior/dps: its `updateSoftCaps` makes a hard cap at 8). `pool` is the sheet percent:
+  `melee`, `ranged`, or `spell` (the spec's school's hit, which includes spell hit). `base` is the reference profile's
+  hit with no gear (talents, race, raid buffs, the run's consumables), from the engine's `ComputeStats`; the gear needs
+  `caps[1] - base`. Mage: v1.0.37 caps Arcane school hit at 17; wowsims/forever#1549 caps spell hit at 17 for every mage,
+  so all three read their school's hit against 17. No cap upstream, no `hit`: Protection Paladin, the healers and
+  Survival (melee) (hunter/dps caps ranged hit only). `caps/caps_test.go` checks the table against the pinned checkout's
+  `spec.ts` and presets, so a new tag that moves a number fails the tests until the table follows.
+
 **Display**
 - Store the difference, but **show it as % of the best set's DPS**, which matches the existing "% of BiS" wording. The tooltip adds the raw figure.
 - Rows flagged "≈" show as **"≈ BiS"**, sort as ties, and **never trigger a bag arrow**.

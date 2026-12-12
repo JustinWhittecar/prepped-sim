@@ -477,6 +477,12 @@ func main() {
 	for _, v := range values {
 		run.Consumables = append(run.Consumables, emit.Consumable{ID: v.ID, DPS: v.Value})
 	}
+	run.Hit, err = hitCap(*spec, player, cons)
+	must(err)
+	if run.Hit != nil {
+		fmt.Printf("hit cap: %s %v past %v (two-hand %v), reference hit without gear %.2f%%\n",
+			run.Hit.Pool, run.Hit.Caps, run.Hit.Past, run.Hit.TwoHand, run.Hit.Base)
+	}
 	if tankProfile != nil {
 		tmi, tps := racer.TankFigures(out.Best, out.Enchants)
 		fmt.Printf("tank: best set %.1f TMI, %.1f TPS (floor %.1f)\n", tmi, tps, tankProfile.Floor)
