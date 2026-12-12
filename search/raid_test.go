@@ -211,3 +211,24 @@ func TestNarrowedRaidRowsRankOnlyTheirItems(t *testing.T) {
 		t.Fatalf("hands rows = %+v, want 201 then 902", h)
 	}
 }
+
+func TestNarrowedRaidRowsAddCalibrationRows(t *testing.T) {
+	// The raid case ranks calibration rows too: its head's top plain-stat item 903 (no row item, not worn) beside
+	// the worn 901 and the row item 101; 904, the second plain one, is past Calibration 1.
+	pool := []search.Candidate{
+		{ID: 901, Slot: "head", WeightRank: 1}, {ID: 903, Slot: "head", WeightRank: 2},
+		{ID: 101, Slot: "head", WeightRank: 3}, {ID: 904, Slot: "head", WeightRank: 4},
+	}
+	racer := fakeRacer{value: map[int]float64{101: 60, 901: 80, 903: 70, 904: 65}, pairedErr: 1}
+	opts := search.Options{K: 5, Rows: 15, Near: true, RowItems: map[int]bool{101: true}, Calibration: 1}
+
+	c := search.Raid(racer, pool, []int{901, 903, 904}, search.Set{"head": 101}, opts)
+
+	var got []int
+	for _, r := range c.Outcome.Rows["head"] {
+		got = append(got, r.ID)
+	}
+	if !slices.Equal(got, []int{901, 903, 101}) {
+		t.Fatalf("raid head rows = %v, want worn 901, calibration 903, row item 101", got)
+	}
+}

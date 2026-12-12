@@ -171,7 +171,13 @@ For each spec, tier and encounter:
      (`core.HasItemEffect`: Naglering, Cloak of Flames). An item whose only "effect" is a plain stat (stats, an equip
      aura that is only stats, pseudo-stats) gets no row: Prepped scores it by weights. Each slot ranks its top `rows`
      (15) of those by weights (**every trinket**, uncapped: owner, all trinkets get rows), plus what the best set wears there at 0 even when it is a plain-stat item or past the
-     cap, so Prepped can measure the other items against it. A slot with nothing but the worn item races nothing.
+     cap, so Prepped can measure the other items against it. **Calibration rows** (owner, #48 perPoint option 1,
+     2026-12-12): each slot also ranks its top 3 plain-stat items by weights (no row class, not worn; CLI
+     `-calibration-rows`, default 3), past the `rows` cap, in the reference and the raid case, so Prepped's DPS-per-point
+     fit (`Sim.perPoint`) still sees plain stats. They are ordinary rows in the output (not marked). An off hand ranked
+     only for calibration gets its off-hand row but joins no main-hand setup. That is +36 lanes per case (11 armour
+     slots and both ring positions), about +10% on cat's narrowed rows. A slot with nothing but the worn item and no
+     plain-stat candidate races nothing.
      Main hand rows stay whole weapon setups. Capped, this would cut cat's row lanes by a quarter (234 to ~175: sets
      fill most armour slots), but the uncapped trinkets (~100 per spec, each in two positions) bring it to ~345;
      Combat rogue goes 465 to ~440 (weapons dominate).

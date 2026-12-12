@@ -3,7 +3,7 @@
 # (run.yml's limits); every DPS spec runs the exhaustive check. The 2026-12-09 full rerun's list plus the Protection tanks (#39).
 # When a new raid opens, rerun every line here and recheck which specs need a sim: docs/SPEC.md §7.
 # Per-slot rows (#48, docs/SPEC.md §5 step 5): row_items=narrow ranks only what stat weights can't score (set pieces,
-# weapons, relics, trinkets, on-use/proc items); the default, full, ranks every candidate. DPS specs are narrow, except
+# weapons, relics, trinkets, on-use/proc items) plus each slot's top 3 plain-stat items as calibration rows; the default, full, ranks every candidate. DPS specs are narrow, except
 # Rogue ASSASSINATION and Hunter SURVIVAL_MELEE (full until they have a setrace result, owner 2026-12-11). Tanks and
 # healers keep full rows and rank more per slot (rows; default 15): tanks 20, healers 30.
 Druid FERAL_BEAR|k=8 exhaustive=false rows=20
