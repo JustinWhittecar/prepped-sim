@@ -60,3 +60,7 @@ jobs:
             - name: handoff.sh
               working-directory: prepped-sim
               run: bash .github/scripts/handoff_test.sh
+
+            - name: weekly-rerun.sh, sim-inputs.sh, simgear-follow.sh's branch choice
+              working-directory: prepped-sim
+              run: bash .github/scripts/weekly-rerun_test.sh

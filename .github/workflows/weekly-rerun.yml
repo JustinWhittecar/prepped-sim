@@ -1,0 +1,45 @@
+name: Weekly rerun
+# docs/SPEC.md §7, "Weekly rerun" (owner 2026-12-11, #48): a full rerun of every spec in .github/sim-specs.txt on
+# Tuesdays at 9pm US Pacific, only when a sim input changed since the last full rerun merged into Prepped's main
+# (.github/scripts/weekly-rerun.sh, sim-inputs.sh). It opens a weekly/<date> draft PR in Prepped and simgear-follow.yml
+# drives the runs. A newer wowsims/forever release alone only opens or updates an issue here: bumping the pin is a code
+# change for review. Merging into Prepped's main stays the owner's.
+on:
+    schedule:
+        # GitHub's cron is UTC. 9pm Tuesday Pacific is 04:00 UTC Wednesday in PDT and 05:00 UTC in PST: both fire, and
+        # weekly-rerun.sh goes on only for the one that fits today's offset (keep these two lines and its table in step).
+        - cron: "0 4 * * 3"
+        - cron: "0 5 * * 3"
+    workflow_dispatch:
+        inputs:
+            dry_run:
+                description: Print the sim inputs, the stored record and what it would do; change nothing
+                type: boolean
+                default: true
+permissions:
+    contents: read
+    actions: write # start simgear-follow
+    issues: write # the upstream release issue
+concurrency:
+    group: weekly-rerun
+    cancel-in-progress: false
+jobs:
+    check:
+        runs-on: ubuntu-latest
+        timeout-minutes: 10
+        steps:
+            - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+              with:
+                  persist-credentials: false
+            - name: Compare the sim inputs, start a rerun if they changed
+              env:
+                  PREPPED_REPO: JustinWhittecar/prepped
+                  SIM_REPO: ${{ github.repository }}
+                  GH_TOKEN: ${{ github.token }}
+                  PREPPED_TOKEN: ${{ secrets.PREPPED_TOKEN }}
+                  SCHEDULE: ${{ github.event.schedule }}
+                  # A scheduled pass is a real one; a manual one is a dry run unless unticked.
+                  DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
+                  RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+                  SUMMARY: ${{ github.step_summary }}
+              run: .github/scripts/weekly-rerun.sh
