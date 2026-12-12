@@ -81,7 +81,12 @@ type Options struct {
 	// weights first), plus what the best set wears there, at 0. nil: full rows, every candidate (tanks, healers, and
 	// the specs whose line in .github/sim-specs.txt keeps them).
 	RowItems map[int]bool
-	K        int // candidates tried per slot: the top K of those given (already filtered), best by weights first
+	// Calibration: with RowItems, each slot also ranks its top Calibration plain-stat items by weights (not
+	// RowItems, not worn) past the Rows cap (owner, #48 perPoint option 1), so Prepped's DPS-per-point fit
+	// (Sim.perPoint) sees plain stats. They get their slot's rows only, never a main hand's weapon setups. Ignored
+	// with full rows.
+	Calibration int
+	K           int // candidates tried per slot: the top K of those given (already filtered), best by weights first
 
 	Start Set // step 1's seed when given (an allowing case starts from the reference best set); nil: weights' picks
 
@@ -211,7 +216,8 @@ func Run(r Racer, cands []Candidate, opts Options) Outcome {
 	rowsDeferred := false
 	rankRows := func() {
 		rows = map[string][]Row{}
-		for _, slot := range slotRows(race, best, rowCands(cands, opts.RowItems, best), opts.Rows, opts.RowItems != nil, uniqueOf(cands)) {
+		bySlot, calib := rowCands(cands, opts.RowItems, opts.Calibration, best)
+		for _, slot := range slotRows(race, best, bySlot, calib, opts.Rows, opts.RowItems != nil, uniqueOf(cands)) {
 			if !opts.Tasks.Do(r, "rows "+name+" "+slot.slot, rowsCost(max(opts.Rows, slot.items)), func() { rows[slot.slot] = slot.rank() }) {
 				rowsDeferred = true
 			}
@@ -249,30 +255,42 @@ func Run(r Racer, cands []Candidate, opts Options) Outcome {
 }
 
 // rowCands: each slot's candidates step 5 ranks, best by weights first: all of them (only nil, full rows), or only
-// those in only, plus whatever best wears last (its row is the slot's 0: Prepped measures the other items against
-// it), when only leaves it out.
-func rowCands(cands []Candidate, only map[int]bool, best Set) map[string][]Candidate {
+// those in only, then each slot's top calibration plain-stat items (neither in only nor worn; the IDs come back in
+// calib), then whatever best wears last (its row is the slot's 0: Prepped measures the other items against it),
+// when only leaves it out.
+func rowCands(cands []Candidate, only map[int]bool, calibration int, best Set) (map[string][]Candidate, map[int]bool) {
 	if only == nil {
-		return ranked(cands)
+		return ranked(cands), nil
 	}
 	worn := map[int]bool{}
 	for _, id := range best {
 		worn[id] = true
 	}
-	var kept, extra []Candidate
+	var kept, plain, extra []Candidate
 	for _, c := range cands {
 		switch {
 		case only[c.ID]:
 			kept = append(kept, c)
 		case worn[c.ID]:
 			extra = append(extra, c)
+		default:
+			plain = append(plain, c)
 		}
 	}
 	bySlot := ranked(kept)
+	calib := map[int]bool{}
+	for slot, list := range ranked(plain) {
+		for _, c := range list[:min(calibration, len(list))] {
+			if !calib[c.ID] {
+				calib[c.ID] = true
+				bySlot[slot] = append(bySlot[slot], c)
+			}
+		}
+	}
 	for _, c := range extra {
 		bySlot[c.Slot] = append(bySlot[c.Slot], c)
 	}
-	return bySlot
+	return bySlot, calib
 }
 
 // ranked: each export slot's candidates, best by weights first.
@@ -299,23 +317,32 @@ type slotRow struct {
 // it is no row item), and every trinket is ranked, uncapped (owner, #48: all trinkets get rows). A ring or trinket replaces whichever worn one costs least. A main hand row is
 // a whole weapon setup (a two-hander alone, a one-hander with its best off hand); off hand rows only beside a
 // one-handed main hand. A ring or trinket never goes beside one of its unique-equipped group (unique: uniqueOf).
-func slotRows(race func(Set, []Set) []Result, best Set, bySlot map[string][]Candidate, n int, narrowed bool, unique map[int]int) []slotRow {
+func slotRows(race func(Set, []Set) []Result, best Set, bySlot map[string][]Candidate, calib map[int]bool, n int, narrowed bool, unique map[int]int) []slotRow {
 	worn := map[int]bool{}
 	for _, id := range best {
 		worn[id] = narrowed
 	}
+	// top: the slot's row items, n of them (every trinket when narrowed), then its calibration items and its worn
+	// item past the cap.
 	top := func(slot string) []Candidate {
-		list := bySlot[slot]
-		if len(list) <= n || (narrowed && slot == "trinket") {
-			return list
+		var items, past []Candidate
+		for _, c := range bySlot[slot] {
+			if calib[c.ID] {
+				past = append(past, c)
+			} else {
+				items = append(items, c)
+			}
 		}
-		out := slices.Clone(list[:n])
-		for _, c := range list[n:] {
+		if len(items) <= n || (narrowed && slot == "trinket") {
+			return append(items, past...)
+		}
+		out := slices.Clone(items[:n])
+		for _, c := range items[n:] {
 			if worn[c.ID] {
 				out = append(out, c)
 			}
 		}
-		return out
+		return append(out, past...)
 	}
 	var out []slotRow
 	for _, slot := range sortedSlots(bySlot) {
@@ -323,7 +350,7 @@ func slotRows(race func(Set, []Set) []Result, best Set, bySlot map[string][]Cand
 		var movesFor func(Candidate) []move
 		switch slot {
 		case "main hand":
-			offs := top("off hand")
+			offs := slices.DeleteFunc(top("off hand"), func(c Candidate) bool { return calib[c.ID] })
 			worn = []string{"main hand"}
 			movesFor = func(c Candidate) []move {
 				if c.TwoHand || len(offs) == 0 {

@@ -62,6 +62,7 @@ func main() {
 	k := flag.Int("k", 5, "candidates tried per slot")
 	rows := flag.Int("rows", emit.Rows, "items ranked per slot (row items, with -row-items narrow)")
 	rowItems := flag.String("row-items", "full", "which items get per-slot rows: full (every candidate: tanks, healers) or narrow (#48, DPS: only what weights can't score, crosscheck.RowClass: set pieces, weapons, relics, trinkets, on-use/proc items; plus the best set's own item)")
+	calibration := flag.Int("calibration-rows", 3, "with -row-items narrow: each slot also ranks its top N plain-stat items by weights, past -rows, for Prepped's DPS-per-point fit (#48 perPoint option 1); 0: none")
 	seed := flag.Int64("seed", 20261204, "the fixed RNG seed")
 	precision := flag.Float64("precision", 0.2, "target error, percent of the mean")
 	exhaustive := flag.Bool("exhaustive", false, "run §5 step 3, the exhaustive check around step 2's set")
@@ -286,7 +287,7 @@ func main() {
 
 	start := time.Now()
 	exclude := referenceFilters()
-	opts := search.Options{K: *k, Rows: *rows, RowItems: rowOnly, Exclude: exclude, Exhaustive: *exhaustive, Enchants: known,
+	opts := search.Options{K: *k, Rows: *rows, RowItems: rowOnly, Calibration: *calibration, Exclude: exclude, Exhaustive: *exhaustive, Enchants: known,
 		Near: true, Checks: store, ExhaustiveChunk: *chunk, ExhaustiveSlots: *slotsCap, Tasks: tasks}
 	out := search.Run(memo, cands, opts)
 	// Step 3 still pending: the best set isn't final, so nothing else can run yet.

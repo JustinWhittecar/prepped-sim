@@ -3,8 +3,9 @@
 # (run.yml's limits); every DPS spec runs the exhaustive check. The 2026-12-09 full rerun's list plus the Protection tanks (#39).
 # When a new raid opens, rerun every line here and recheck which specs need a sim: docs/SPEC.md §7.
 # Per-slot rows (#48, docs/SPEC.md §5 step 5): row_items=narrow ranks only what stat weights can't score (set pieces,
-# weapons, relics, trinkets, on-use/proc items); the default, full, ranks every candidate. DPS specs are narrow, except
-# Rogue ASSASSINATION and Hunter SURVIVAL_MELEE (full until they have a setrace result, owner 2026-12-11). Tanks and
+# weapons, relics, trinkets, on-use/proc items) plus each slot's top 3 plain-stat items as calibration rows; the default, full, ranks every candidate. DPS specs are narrow, except
+# Rogue ASSASSINATION and Hunter SURVIVAL_MELEE (full until they have a setrace result, owner 2026-12-11), and Warrior
+# ARMS and Shaman ENHANCEMENT (full: narrowed rows skew Prepped's per-point fit +24% / -40%, owner 2026-12-12). Tanks and
 # healers keep full rows and rank more per slot (rows; default 15): tanks 20, healers 30.
 Druid FERAL_BEAR|k=8 exhaustive=false rows=20
 Warrior PROTECTION|k=8 exhaustive=false rows=20
@@ -26,9 +27,9 @@ Rogue ASSASSINATION|exhaustive=true
 Rogue COMBAT|exhaustive=true row_items=narrow
 Rogue SUBTLETY|exhaustive=true row_items=narrow
 Shaman ELEMENTAL|exhaustive=true row_items=narrow
-Shaman ENHANCEMENT|exhaustive=true row_items=narrow
+Shaman ENHANCEMENT|exhaustive=true
 Warlock AFFLICTION|exhaustive=true row_items=narrow
 Warlock DEMONOLOGY|exhaustive=true row_items=narrow
 Warlock DESTRUCTION|exhaustive=true row_items=narrow
-Warrior ARMS|exhaustive=true row_items=narrow
+Warrior ARMS|exhaustive=true
 Warrior FURY|exhaustive=true row_items=narrow

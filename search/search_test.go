@@ -494,3 +494,79 @@ func TestNarrowedRowsKeepTheWornItemPastTheCap(t *testing.T) {
 		t.Fatalf("head rows = %+v, want 103 (worn, 0) then 101", got)
 	}
 }
+
+func TestNarrowedRowsAddEachSlotsTopPlainStatItemsAsCalibrationRows(t *testing.T) {
+	// Calibration rows (owner, #48 perPoint option 1): beside the row items, each slot's top Calibration plain-stat
+	// items by weights (not RowItems, not worn) are ranked too, past the Rows cap, so Prepped's DPS-per-point fit
+	// sees plain stats. Head: 101 is the only row item, 102 worn; 103, 104 and 105 are plain, 106 plain but 4th.
+	cands := []search.Candidate{
+		{ID: 101, Slot: "head", WeightRank: 1}, {ID: 102, Slot: "head", WeightRank: 2},
+		{ID: 103, Slot: "head", WeightRank: 3}, {ID: 104, Slot: "head", WeightRank: 4},
+		{ID: 105, Slot: "head", WeightRank: 5}, {ID: 106, Slot: "head", WeightRank: 6},
+		{ID: 201, Slot: "hands", WeightRank: 1}, {ID: 202, Slot: "hands", WeightRank: 2},
+	}
+	value := map[int]float64{101: 50, 102: 60, 103: 55, 104: 54, 105: 53, 106: 52, 201: 30, 202: 20}
+	racer := fakeRacer{value: value, pairedErr: 1}
+
+	out := search.Run(racer, cands, search.Options{K: 6, Rows: 1, RowItems: map[int]bool{101: true}, Calibration: 3})
+
+	ids := func(rs []search.Row) []int {
+		var out []int
+		for _, r := range rs {
+			out = append(out, r.ID)
+		}
+		return out
+	}
+	for slot, want := range map[string][]int{"head": {102, 103, 104, 105, 101}, "hands": {201, 202}} {
+		if got := ids(out.Rows[slot]); !slices.Equal(got, want) {
+			t.Errorf("%s rows = %v, want %v", slot, got, want)
+		}
+	}
+}
+
+func TestCalibrationRowsAreForNarrowedRunsOnly(t *testing.T) {
+	// Full rows already rank plain-stat items: Calibration changes nothing there (Rows 1: the worn head alone).
+	cands := []search.Candidate{
+		{ID: 101, Slot: "head", WeightRank: 1}, {ID: 102, Slot: "head", WeightRank: 2}, {ID: 103, Slot: "head", WeightRank: 3},
+	}
+	racer := fakeRacer{value: map[int]float64{101: 60, 102: 50, 103: 40}, pairedErr: 1}
+
+	out := search.Run(racer, cands, search.Options{K: 5, Rows: 1, Calibration: 3})
+
+	if got := out.Rows["head"]; len(got) != 1 || got[0].ID != 101 {
+		t.Fatalf("head rows = %+v, want 101 alone", got)
+	}
+}
+
+func TestCalibrationOffHandsStayOutOfMainHandSetups(t *testing.T) {
+	// A plain off hand ranked for calibration gets its own off-hand row, but main-hand setups pair only with the
+	// off hands the Rows cap picks (row items): calibration adds one challenger (502 in the off hand), not weapon
+	// setups.
+	cands := []search.Candidate{
+		{ID: 401, Slot: "main hand", WeightRank: 1}, {ID: 402, Slot: "main hand", WeightRank: 2},
+		{ID: 501, Slot: "off hand", WeightRank: 1}, {ID: 502, Slot: "off hand", WeightRank: 2},
+	}
+	value := map[int]float64{401: 50, 402: 40, 501: 30, 502: 20}
+	challengers := func(calibration int) (int, search.Outcome) {
+		var calls []int
+		racer := countingRacer{fakeRacer{value: value, pairedErr: 1}, &calls}
+		out := search.Run(racer, cands, search.Options{K: 5, Rows: 5, RowItems: map[int]bool{401: true, 402: true, 501: true}, Calibration: calibration})
+		total := 0
+		for _, n := range calls {
+			total += n
+		}
+		return total, out
+	}
+	without, _ := challengers(0)
+	with, out := challengers(3)
+	if with-without != 1 {
+		t.Fatalf("calibration raced %d more challengers, want 1 (502 in the off hand alone)", with-without)
+	}
+	var off []int
+	for _, r := range out.Rows["off hand"] {
+		off = append(off, r.ID)
+	}
+	if !slices.Equal(off, []int{501, 502}) {
+		t.Fatalf("off hand rows = %v, want 501 then calibration 502", off)
+	}
+}
