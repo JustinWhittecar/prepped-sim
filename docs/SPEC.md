@@ -256,7 +256,7 @@ through a 20-slot scheduler gives 23.4 h at 2 runs at once (it took ~22 h), 13.1
 changes (narrowed DPS rows with every trinket uncapped, about 1.5x to 2x today's row lanes: cat 234 to ~345, Combat
 465 to ~440; raid-case rows, about +20 min serial in `combine-2` per narrowed DPS run and +18 for the two full ones,
 and +5 min on the shard that races the reference's trinket rows; tanks 20 rows and healers 30 with their raid rows) it
-gives 11.9 h at 5 (12.8 h with a 3 min gap per job) and 10.1 h at 6 (10.8 h), so simgear-follow's `max` is **6**. Tanks: rows go 15 to 20 per slot (main hand rows are setups, a main hand
+gives 11.9 h at 5 (12.8 h with a 3 min gap per job), 10.1 h at 6 (10.8 h) and 8.5 h at 8 (9.0 h). simgear-follow's `max` is **8** (owner 2026-12-12): a weekly run started Tuesday 9pm Pacific ends by about 6am. Every run still shares the account's 20 job slots with Prepped's CI and the owner's other repos, which wait while a rerun fills them. Tanks: rows go 15 to 20 per slot (main hand rows are setups, a main hand
 times the top off hands, so lanes grow about 1.55x: 457 to 707 on Paladin Protection); 30 would be 3x. Healers' whole
 run is one 3-5 min job, so 30 rows (about 3x the lanes, twice with the raid case) costs minutes.
 
