@@ -161,6 +161,23 @@ For each spec, tier and encounter:
    sharded run makes them in `shards-2`, as a task (step 3's tasks).
 5. **Per-slot rankings:** race each slot's alternatives with the best set as the **baseline**. Each row gets its delta and
    `paired_error_to_baseline`, and it is flagged **"≈"** when |delta| < 3 × that error. This is also the fallback order when a player filters an item out.
+   **Which items get rows** (owner, #48, 2026-12-11), a per-spec input (`row_items` and `rows` on each line of
+   `.github/sim-specs.txt`; run.yml inputs, CLI `-row-items`, `-rows`):
+   - **Narrowed (DPS specs):** rows only for what stat weights can't score, by `crosscheck.RowClass` over upstream's own
+     database (`db.json`, `leftover_db.json`) and effect code: **set pieces** (`setId`), **weapons** (upstream's
+     weapon and ranged types: main hand, off hand, two-hand, shields and held-in-off-hand items, ranged), **relics**
+     (idols, librams, totems, sigils), **every trinket** with or without an effect, and any other item with an
+     **on-use, a proc or a stacking aura** in its `itemEffects`, or effect code upstream registered for it
+     (`core.HasItemEffect`: Naglering, Cloak of Flames). An item whose only "effect" is a plain stat (stats, an equip
+     aura that is only stats, pseudo-stats) gets no row: Prepped scores it by weights. Each slot ranks its top `rows`
+     (15) of those by weights, plus what the best set wears there at 0 even when it is a plain-stat item or past the
+     cap, so Prepped can measure the other items against it. A slot with nothing but the worn item races nothing.
+     Main hand rows stay whole weapon setups. On cat this cuts the reference's row lanes by about a quarter (234 to
+     ~175: sets fill most armour slots); on Combat rogue by about 30% (465 to ~330, weapons dominate).
+   - **Full (every candidate, as before):** the tanks (Druid FERAL_BEAR, Warrior and Paladin PROTECTION) and healers
+     (Priest HOLY, DISCIPLINE), and Rogue ASSASSINATION and Hunter SURVIVAL_MELEE until they have a setrace result
+     (#48). Tanks and healers rank **more per slot**: tanks 20, healers 30 (the run-time estimate below the cost basis).
+   Narrowed or full, the reference **and the raid case** have rows (§7); the other filter cases have none.
    **5b. Near alternatives** (decision: **near-ties within 0.5% of the best set's figure, shared by every role, owner
    2026-12-07**, was 2 DPS, user 2026-12-06; `search/near.go`). The rows only swap one
    slot, so a multi-slot alternative such as a set bonus never reaches Prepped. After each filter case's best set is final
@@ -181,7 +198,7 @@ For each spec, tier and encounter:
    on cat, 7 TMI on bear),
    once each, best first, **at most 8** per case. Prepped treats one like a tie: a worn near alternative wins (§10).
    **A win is a miss, not a near tie:** an alternative that beats the best set outside the tie group (3 paired SE and
-   0.05 DPS) means the search missed it. A case without rows (allowing and hiding cases) adopts it as its best set and
+   0.05 DPS) means the search missed it. Every case but the reference (allowing, hiding and raid cases) adopts it as its best set and
    races step 5b again around it (at most 5 times). The reference keeps its best set, since its rows are raced against
    it, and the miss is a warning in `report.md`; it never goes to Prepped. A positive alternative inside the tie group
    stays near, listed at diff 0.
@@ -203,8 +220,13 @@ For each spec, tier and encounter:
    (`onyxia`, `hyjal`, `barrow`; a ticked one lets its raid's loot in). The sim ranks **one** raid case per spec, every
    raid ticked: Prepped's export with the raid filters ticked (`sim_export.lua <Class> <SPEC> raids`, the run's
    `raid_candidates.json`) is its pool, and it searches like an allowing case, seeded from the reference best set with the
-   reference's exclusions: steps 1, 2, 3 (in an exhaustive run), 4 and 5b, **no rows** (the addon ranks raid items by
-   weights). Its keys are the filter states its best set serves (as the reference's, `ReferenceCombinations`) with all
+   reference's exclusions: steps 1, 2, 3 (in an exhaustive run), 4, 5b and **rows** (#48, 2026-12-11: step 5's rows,
+   narrowed or full as the spec's are, raced against the raid case's own best set, so raid trinkets and the like get a
+   sim value; before, it had none and the addon ranked raid items by weights). Like the allowing cases it adopts a
+   missed alternative at step 5b; its rows are then raced inside that task, against the set it ends on (a task never
+   depends on another, so they can't be tasks of their own). In an exhaustive run that is in `combine-2`, the last
+   stage; in quick mode in `shards-1`. Emit writes them as the raid case's own `slots` (§10); a tank row under the
+   threat floor is left out there. Its keys are the filter states its best set serves (as the reference's, `ReferenceCombinations`) with all
    three raids added, e.g. `barrow+hyjal+onyxia+profession+pvp`; any other raid state (one or two raids, or raids with
    a hiding filter that hides one of its items) falls back to weights. An item a raid filter tags is never a
    reference candidate. No raid item in the exports (a Prepped ref without raid loot): no raid case.
@@ -224,6 +246,17 @@ Cost basis, measured 2026-12-04 with `wowsimcli` v1.0.25 on an i7-12700KF:
   enchants less those that don't fit or upstream lacks): measured 2026-12-06 on the desktop, **41 s wall on 20 threads**
   (about 12 CPU-minutes), against 3m23s for a whole K 1 quick run. Roughly the enchant pass's cost again; on a 4 vCPU
   runner expect a few minutes per spec, tier and encounter, small beside the gear search.
+
+**A full rerun's wall clock** (#48, owner target: about 12 h for every line of `.github/sim-specs.txt`, weekly, on a
+public repo's 20 concurrent jobs). The 2026-12-11 raid rerun took ~22 h because simgear-follow ran at most 2 run.yml at
+once, and most of a run's time is its one-job stages (prepare, combine-1, combine-2): 5,700 job-minutes in all
+(4.8 h of 20 slots), but 2,590 minutes of critical path summed over the runs (43 h). Replaying its per-job timings
+through a 20-slot scheduler gives 23.4 h at 2 runs at once (it took ~22 h), 13.1 h at 4, 9.4 h at 5. With #48's
+changes (narrowed DPS rows; raid-case rows, about +10 min serial in `combine-2` per narrowed DPS run and +18 for the
+two full ones; tanks 20 rows and healers 30 with their raid rows) it gives 10.4 h at 5 (11.2 h with a 3 min gap per
+job), so simgear-follow's `max` is **5**. Tanks: rows go 15 to 20 per slot (main hand rows are setups, a main hand
+times the top off hands, so lanes grow about 1.55x: 457 to 707 on Paladin Protection); 30 would be 3x. Healers' whole
+run is one 3-5 min job, so 30 rows (about 3x the lanes, twice with the raid case) costs minutes.
 
 **Desktop figures are only indicative.** A standard runner's 4 vCPUs are 2 cores with SMT. Throughput is measured on a GitHub
 runner in milestone 1, before any release cadence is promised.
@@ -592,8 +625,10 @@ Owner decisions, 2026-12-10 (supersede the earlier cumulative-tier plan):
 - **Raids are filters, not tiers.** Each raid (`onyxia`, `hyjal`, `barrow`) is its own tick in Prepped's Raid loot box,
   off by default; a raid's drops count toward BiS only while it is ticked. There is no tier selector.
 - **One raid case per spec.** The run adds one filter case: the reference's candidates plus every raid's loot (keys
-  are the reference's filter states plus all raids, e.g. `barrow+darkmoon+hyjal+onyxia+profession+pvp`). Best set and
-  near ties only; raid items get no per-slot rows.
+  are the reference's filter states plus all raids, e.g. `barrow+darkmoon+hyjal+onyxia+profession+pvp`). Best set,
+  near ties and **per-slot rows** (#48, 2026-12-11: narrowed for DPS specs, full for tanks and healers, as §5 step 5),
+  raced against the raid case's best set and written under that case (`cases[n].slots`). Until Prepped reads them it
+  ranks raid items by weights, as before.
 - **Partial raid mixes** use that case's best set: Prepped keeps its pieces that are still allowed and fills the
   slots whose pick came from an unticked raid by weights.
 
@@ -679,7 +714,7 @@ The report also produces a **plain-language player changelog entry** for the rel
   file and refuses a spec the toc doesn't list.
 - The best set per spec, tier, encounter and filter case, plus per-slot rankings. Each row carries its **DPS/TMI/HPS difference
   within the slot**, measured against the best set with the rest of that set equipped, plus an **"≈" flag**.
-- Keep the top 15 per slot, at 0.1 precision. That is about 5.5 KB per spec, tier and encounter, and about 300 KB per tier for all DPS specs and both encounters (`data/` is 336 KB today).
+- Keep the top 15 per slot (tanks 20, healers 30; DPS rows narrowed to what weights can't score, §5 step 5), at 0.1 precision. That is about 5.5 KB per spec, tier and encounter, and about 300 KB per tier for all DPS specs and both encounters (`data/` is 336 KB today).
 - Each consumable's simmed DPS value.
 - **Enchant values** (§5 step 4): `enchants[inventory slot] = { { enchant ID, gain, true|nil }, ... }`, best gain first,
   keyed like `slots` (rings under 11). A dual-wielder's off-hand weapon is under 17 (prepped#110 exports the Enchant

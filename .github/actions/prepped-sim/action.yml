@@ -47,6 +47,14 @@ inputs:
         description: 'Tank specs only: every boss swing this many times the fitted size (empty: tank.RaidHitScale; 1: as fitted).'
         required: false
         default: ''
+    row-items:
+        description: 'Which items get per-slot rows: full (every candidate) or narrow (#48, DPS: what weights cannot score). Every job of a run must agree.'
+        required: false
+        default: full
+    rows:
+        description: Items ranked per slot (of the row items). Every job of a run must agree.
+        required: false
+        default: '15'
 outputs:
     pending:
         description: 'Stage: true if step 3 or a task waits for a round of shards.'
@@ -76,6 +84,8 @@ runs:
               SHARD: ${{ inputs.shard }}
               FINAL: ${{ inputs.final }}
               HIT_SCALE: ${{ inputs.tank-hit-scale }}
+              ROW_ITEMS: ${{ inputs.row-items }}
+              ROWS: ${{ inputs.rows }}
           run: |
               set -o pipefail
               RUN="$RUNNER_TEMP/run"
@@ -83,7 +93,7 @@ runs:
               mkdir -p "$RUN/out" "$RUN/stages" "$RUNNER_TEMP/handoff"
               args=(-spec "$SPEC" -k "$K" -upstream "$GITHUB_WORKSPACE/src/forever"
                   -candidates "$RUN/inputs/candidates.json" -consumables "$RUN/inputs/consumables.json"
-                  -exhaustive-chunk "$CHUNK" -exhaustive-slots "$SLOTS")
+                  -exhaustive-chunk "$CHUNK" -exhaustive-slots "$SLOTS" -row-items "$ROW_ITEMS" -rows "$ROWS")
               if [ -f "$RUN/inputs/enchants.json" ]; then args+=(-enchants "$RUN/inputs/enchants.json"); fi
               # The raid case's pool (run.yml's export, when Prepped has a raids mode): every job of the run reads it,
               # so each replays the same raid case.
