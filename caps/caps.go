@@ -59,6 +59,8 @@ const (
 var (
 	warriorDPS = Hit{Pool: Melee, Breaks: Breaks{Caps: []float64{8, 27}, Past: []float64{0.57 * 10 / furyPreCap}},
 		TwoHand: &Breaks{Caps: []float64{8}}, Source: "warrior/dps"}
+	// Rogue's past share is 1.264 (post-cap EP above pre-cap), exported as is; Prepped clamps it to 1 as a stopgap
+	// until wowsims/forever#1552 is resolved.
 	rogueDPS = Hit{Pool: Melee, Breaks: Breaks{Caps: []float64{8, 27}, Past: []float64{3.06 * 10 / roguePreCap}}, Source: "rogue/dps"}
 	hunter   = Hit{Pool: Ranged, Breaks: Breaks{Caps: []float64{8}}, Source: "hunter/dps"}
 	warlock  = Hit{Pool: Spell, Breaks: Breaks{Caps: []float64{17}}, Source: "warlock/dps"}
