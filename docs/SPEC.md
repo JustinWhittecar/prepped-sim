@@ -606,10 +606,11 @@ Do all of this every time a raid (or a raid's loot) is added:
 2. Bump the upstream pin if a newer wowsims/forever release models the raid's items.
 3. Rerun **every** spec in `.github/sim-specs.txt` (simgear-follow or a dispatch per line), not only the ones whose
    gear looks affected: a new raid changes every spec's best set.
-4. Recheck which specs need a sim at all (owner rule, 2026-12-10): the sim exists to catch what stat weights get
-   wrong. A DPS spec keeps its sim only while weights-only BiS costs more than **1%** of the sim's best set, measured
-   on pre-raid **and** on the raid case. Tanks and healers always keep theirs. Measure with the weights-only vs sim
-   comparison (first run 2026-12-10: under 1% only Shadow, Demonology, Destruction; kept through the raid rerun).
+4. Every DPS spec keeps its sim (owner, 2026-12-11; #47). The earlier rule dropped a spec's sim while weights-only BiS
+   cost under 1% of the sim's best set. The recheck (setrace run 48903002025, v1.0.37) found only Feral Cat (0.50% /
+   0.60%) and Shadow (0.68% / 0.83%) under 1% on both the reference and the raid case, too thin a margin to drop.
+   Tanks and healers keep theirs too. Rerun setrace (`.github/workflows/setrace.yml`) whenever Prepped's weights or the
+   upstream engine change, and after each raid rerun. It is the gate for retiring overrides in #48.
 5. Record the result and any spec dropped or added in this section.
 
 ## 8. Getting Forever right
