@@ -62,7 +62,7 @@ jobs:
     race:
         needs: specs
         runs-on: ubuntu-latest
-        timeout-minutes: 120
+        timeout-minutes: 360 # #48: Survival (melee) hit 120 in run 48903002025; a standard runner's per-job limit
         strategy:
             fail-fast: false
             max-parallel: 4

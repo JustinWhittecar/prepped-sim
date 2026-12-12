@@ -13,6 +13,7 @@
 #   DEST            (optional) where the file goes in Prepped; default Prepped/data/sim/<SPEC_KEY>.lua, which
 #                   Prepped/Prepped.toc must list, or the addon would never load it
 #   RUN_URL, ARTIFACT_URL, ARTIFACT_NAME, K, EXHAUSTIVE, EXHAUSTIVE_SLOTS, PREPPED_COMMIT, SIM_COMMIT
+#   ROW_ITEMS, ROWS  which items got per-slot rows (full, narrow) and how many per slot (#48)
 #   GIT_URL         (tests) where to clone and push; default https://github.com/$REPO.git
 #   SUMMARY         where to write the outcome in Markdown (the step summary); default /dev/null
 #   WORK            scratch directory; default $RUNNER_TEMP/prepped (or a mktemp directory)
@@ -96,7 +97,7 @@ export GIT_COMMITTER_EMAIL="$GIT_AUTHOR_EMAIL"
 git commit --quiet -F - << EOF
 Sim rankings: $SPEC_KEY from prepped-sim run $run_id
 
-Regenerated $DEST by prepped-sim: upstream $tag, seed $seed, k ${K:-?}, exhaustive ${EXHAUSTIVE:-?}.
+Regenerated $DEST by prepped-sim: upstream $tag, seed $seed, k ${K:-?}, exhaustive ${EXHAUSTIVE:-?}, rows ${ROWS:-?} ${ROW_ITEMS:-?}.
 Run: $RUN_URL
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
@@ -124,6 +125,7 @@ body="$(mktemp)"
     echo "| Upstream tag | \`$tag\` |"
     echo "| Seed | $seed |"
     echo "| K | ${K:-?} |"
+    echo "| Rows | ${ROWS:-?} per slot, ${ROW_ITEMS:-?} |"
     echo "| Exhaustive | $([ "${EXHAUSTIVE:-false}" = true ] && echo yes || echo no)$([ "${EXHAUSTIVE_SLOTS:-0}" != 0 ] && echo " (TEST ONLY: first ${EXHAUSTIVE_SLOTS} slots)") |"
     echo "| Exported from Prepped | \`${PREPPED_COMMIT:-?}\` (base \`$BASE\` was \`$base_sha\` when this was pushed) |"
     echo "| prepped-sim | \`${SIM_COMMIT:-?}\` |"

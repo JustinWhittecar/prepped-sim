@@ -2,29 +2,33 @@
 # "<Class> <SPEC>|<extra run.yml inputs as key=value, space-separated>". Healers and the tanks run in quick mode
 # (run.yml's limits); every DPS spec runs the exhaustive check. The 2026-12-09 full rerun's list plus the Protection tanks (#39).
 # When a new raid opens, rerun every line here and recheck which specs need a sim: docs/SPEC.md §7.
-Druid FERAL_BEAR|k=8 exhaustive=false
-Warrior PROTECTION|k=8 exhaustive=false
-Paladin PROTECTION|k=8 exhaustive=false
-Priest HOLY|exhaustive=false
-Priest DISCIPLINE|exhaustive=false
-Druid FERAL_CAT|exhaustive=true
-Druid BALANCE|exhaustive=true
-Hunter BEAST_MASTERY|exhaustive=true
-Hunter MARKSMANSHIP|exhaustive=true
-Hunter SURVIVAL|exhaustive=true
+# Per-slot rows (#48, docs/SPEC.md §5 step 5): row_items=narrow ranks only what stat weights can't score (set pieces,
+# weapons, relics, trinkets, on-use/proc items); the default, full, ranks every candidate. DPS specs are narrow, except
+# Rogue ASSASSINATION and Hunter SURVIVAL_MELEE (full until they have a setrace result, owner 2026-12-11). Tanks and
+# healers keep full rows and rank more per slot (rows; default 15): tanks 20, healers 30.
+Druid FERAL_BEAR|k=8 exhaustive=false rows=20
+Warrior PROTECTION|k=8 exhaustive=false rows=20
+Paladin PROTECTION|k=8 exhaustive=false rows=20
+Priest HOLY|exhaustive=false rows=30
+Priest DISCIPLINE|exhaustive=false rows=30
+Druid FERAL_CAT|exhaustive=true row_items=narrow
+Druid BALANCE|exhaustive=true row_items=narrow
+Hunter BEAST_MASTERY|exhaustive=true row_items=narrow
+Hunter MARKSMANSHIP|exhaustive=true row_items=narrow
+Hunter SURVIVAL|exhaustive=true row_items=narrow
 Hunter SURVIVAL_MELEE|exhaustive=true
-Mage ARCANE|exhaustive=true
-Mage FIRE|exhaustive=true
-Mage FROST|exhaustive=true
-Paladin RETRIBUTION|exhaustive=true
-Priest SHADOW|exhaustive=true
+Mage ARCANE|exhaustive=true row_items=narrow
+Mage FIRE|exhaustive=true row_items=narrow
+Mage FROST|exhaustive=true row_items=narrow
+Paladin RETRIBUTION|exhaustive=true row_items=narrow
+Priest SHADOW|exhaustive=true row_items=narrow
 Rogue ASSASSINATION|exhaustive=true
-Rogue COMBAT|exhaustive=true
-Rogue SUBTLETY|exhaustive=true
-Shaman ELEMENTAL|exhaustive=true
-Shaman ENHANCEMENT|exhaustive=true
-Warlock AFFLICTION|exhaustive=true
-Warlock DEMONOLOGY|exhaustive=true
-Warlock DESTRUCTION|exhaustive=true
-Warrior ARMS|exhaustive=true
-Warrior FURY|exhaustive=true
+Rogue COMBAT|exhaustive=true row_items=narrow
+Rogue SUBTLETY|exhaustive=true row_items=narrow
+Shaman ELEMENTAL|exhaustive=true row_items=narrow
+Shaman ENHANCEMENT|exhaustive=true row_items=narrow
+Warlock AFFLICTION|exhaustive=true row_items=narrow
+Warlock DEMONOLOGY|exhaustive=true row_items=narrow
+Warlock DESTRUCTION|exhaustive=true row_items=narrow
+Warrior ARMS|exhaustive=true row_items=narrow
+Warrior FURY|exhaustive=true row_items=narrow

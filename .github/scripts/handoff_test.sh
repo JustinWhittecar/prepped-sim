@@ -13,6 +13,11 @@ mkdir -p "$tmp/bin"
 cat > "$tmp/bin/gh" << 'GH'
 #!/usr/bin/env bash
 echo "$*" >> "$GH_LOG"
+prev=
+for a in "$@"; do
+    if [ "$prev" = --body-file ]; then cat "$a" > "$GH_LOG.body"; fi
+    prev="$a"
+done
 case "$1 $2" in
     "api repos/"*) echo "owner/prepped" ;;
     "pr list") echo "" ;;
@@ -42,7 +47,7 @@ run() { # spec key, exhaustive
     : > "$tmp/gh.log"
     PATH="$tmp/bin:$PATH" GH_LOG="$tmp/gh.log" GH_TOKEN=fake REPO=owner/prepped BASE=main SPEC="X $1" SPEC_KEY="$1" \
         OUT="$out" RUN_URL=https://example.invalid/runs/7 GIT_URL="$tmp/prepped.git" WORK="$tmp/work-$1" \
-        EXHAUSTIVE="$2" EXHAUSTIVE_SLOTS=0 bash "$here/handoff.sh" > "$tmp/stdout-$1" 2>&1
+        EXHAUSTIVE="$2" EXHAUSTIVE_SLOTS=0 ROW_ITEMS=narrow ROWS=15 bash "$here/handoff.sh" > "$tmp/stdout-$1" 2>&1
 }
 
 # A full run: the PR goes into main, its branch changes only that spec's file, and it isn't a draft.
@@ -51,6 +56,7 @@ if run FIRE true; then
     [ "$files" = "Prepped/data/sim/FIRE.lua" ] || fail "sim/FIRE changes '$files', want only Prepped/data/sim/FIRE.lua"
     grep -q -- "--base main" "$tmp/gh.log" || fail "PR not opened into main: $(cat "$tmp/gh.log")"
     if grep -q -- "--draft" "$tmp/gh.log"; then fail "a full run opened a draft"; fi
+    grep -qF "| Rows | 15 per slot, narrow |" "$tmp/gh.log.body" || fail "the PR body doesn't record the rows: $(cat "$tmp/gh.log.body")"
 else
     fail "full FIRE run failed: $(cat "$tmp/stdout-FIRE")"
 fi

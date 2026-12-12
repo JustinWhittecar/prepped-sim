@@ -110,3 +110,24 @@ func TestThePipelineIsTheCommitBuilt(t *testing.T) {
 		})
 	}
 }
+
+// Narrowed rows (#48) on the pinned upstream's own data: a set piece, a chest with a use, gloves with a proc, a weapon, an idol and a
+// trinket get rows; a plain-stat neck stays on weights, and an item upstream lacks gets none (it is estimated).
+func TestPinnedUpstreamsNarrowedRows(t *testing.T) {
+	items, err := crosscheck.LoadItemsDir(filepath.Join(upstreamDir(), "assets", "database"))
+	if err != nil {
+		t.Fatalf("the pinned upstream checkout: %v", err)
+	}
+	cands := []search.Candidate{
+		{ID: 16707, Name: "Shadowcraft Cap"}, {ID: 940, Name: "Robes of Insight"}, {ID: 867, Name: "Gloves of Holy Might"}, {ID: 647, Name: "Destiny"},
+		{ID: 22397, Name: "Idol of Ferocity"}, {ID: 11815, Name: "Hand of Justice"},
+		{ID: 15411, Name: "Mark of Fordring"}, {ID: 999999999, Name: "not upstream's"},
+	}
+	got := narrowRows(cands, items, core.HasItemEffect)
+	for _, c := range cands {
+		want := c.ID != 15411 && c.ID != 999999999
+		if got[c.ID] != want {
+			t.Errorf("%s %d: row %v, want %v", c.Name, c.ID, got[c.ID], want)
+		}
+	}
+}

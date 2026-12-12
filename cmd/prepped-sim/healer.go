@@ -59,7 +59,8 @@ type healerInputs struct {
 	Seed        int64
 	Iterations  int
 	K, Rows     int
-	Pct         float64 // the demand's percentile of the kills
+	RowItems    map[int]bool // narrowed rows (search.Options.RowItems); nil: full rows
+	Pct         float64      // the demand's percentile of the kills
 	Memo        *heal.Memo
 	Exhaustive  bool   // refused: quick mode only
 	Faction     string // the export's side (spec §4), written as each run's faction
@@ -107,7 +108,7 @@ func healerRuns(in healerInputs) (healerResult, error) {
 			Seed: in.Seed, Iterations: in.Iterations, Memo: memo}
 		// Step 5b's near-tie window: search.NearShare of the best set's effective HPS (the run's hps).
 		search.NearBase = func(best search.Set) float64 { return r.DPS(best, nil) }
-		opts := search.Options{K: in.K, Rows: in.Rows, Exclude: exclude, Near: true}
+		opts := search.Options{K: in.K, Rows: in.Rows, RowItems: in.RowItems, Exclude: exclude, Near: true}
 		out := search.Run(r, in.Cands, opts)
 		caseOpts := search.Options{K: in.K, Exclude: exclude, Near: true}
 		var cases []emit.Case
@@ -119,7 +120,7 @@ func healerRuns(in healerInputs) (healerResult, error) {
 		}
 		if len(in.RaidAdded) > 0 {
 			c := search.Raid(r, in.RaidCands, in.RaidAdded, out.Best, opts)
-			cases = append(cases, emit.Case{Filters: c.Filters, Best: c.Outcome.Best, Near: c.Outcome.Near})
+			cases = append(cases, emit.Case{Filters: c.Filters, Best: c.Outcome.Best, Near: c.Outcome.Near, Rows: c.Outcome.Rows})
 		}
 		_, v := r.Verdict(out.Best, nil)
 		res.Sims += r.Sims.Load()
@@ -152,6 +153,7 @@ type healerFlags struct {
 	Exhaustive                                 bool
 	Seed                                       int64
 	Iterations, K, Rows                        int
+	RowItems                                   map[int]bool // narrowed rows (search.Options.RowItems); nil: full rows
 	Pct                                        float64
 	Cands, All                                 []search.Candidate
 	RaidCands                                  []search.Candidate // the raid case's pool (search.SplitRaid), the ones upstream has
@@ -197,7 +199,7 @@ func runHealer(f healerFlags) {
 	fmt.Printf("healer: %s (%s); candidates %d; seed %d; %d iterations per set; K %d; quick mode; demand percentile %v\n",
 		f.Spec.Prepped, f.Spec.Build, len(f.Cands), f.Seed, f.Iterations, f.K, f.Pct)
 	res, err := healerRuns(healerInputs{Spec: f.Spec, Cands: f.Cands, Consumables: cons, Upstream: f.Upstream, Faction: f.Faction,
-		UpstreamTag: tag, Date: now, Seed: f.Seed, Iterations: f.Iterations, K: f.K, Rows: f.Rows, Pct: f.Pct, Memo: memo,
+		UpstreamTag: tag, Date: now, Seed: f.Seed, Iterations: f.Iterations, K: f.K, Rows: f.Rows, RowItems: f.RowItems, Pct: f.Pct, Memo: memo,
 		Exhaustive: f.Exhaustive, RaidCands: f.RaidCands, RaidAdded: f.RaidAdded})
 	healerSims.Add(res.Sims)
 	must(err)
