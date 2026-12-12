@@ -712,7 +712,7 @@ func must(err error) {
 
 // noRace: a Racer that never moves the seed (every challenger loses).
 // referenceFilters (spec §4, owner 2026-12-04): no PvP and no profession-locked items.
-func referenceFilters() map[string]bool { return map[string]bool{"pvp": true, "profession": true} }
+func referenceFilters() map[string]bool { return search.ReferenceFilters() }
 
 type noRace struct{}
 

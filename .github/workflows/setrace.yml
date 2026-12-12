@@ -1,0 +1,171 @@
+name: Set race
+# Issue #40, SPEC §7's 1% rule: for every DPS spec in .github/sim-specs.txt (those in profile/specmap.json, not
+# tank/specs.json), race Prepped's weights-only BiS (Bis.pick on SimGear's weights, no sim) against the sim's best set,
+# whole, at common seeds, on the reference case and the raid case (cmd/setrace). The summary job puts every row in one
+# table in the job summary and the setrace-summary artifact. A DPS spec keeps its sim only while the gap is over 1% in
+# either case; tanks and healers always keep theirs.
+run-name: Set race @ ${{ inputs.prepped_ref }}
+on:
+    workflow_dispatch:
+        inputs:
+            prepped_ref:
+                description: Branch, tag or commit of JustinWhittecar/prepped to export from (its data/sim is the sim's best sets)
+                type: string
+                default: main
+            upstream_tag:
+                description: Upstream wowsims/forever tag (empty = the pinned one in UPSTREAM_TAG; use the sim runs' tag)
+                type: string
+                default: ''
+            specs:
+                description: Only these specs, comma-separated ("Priest SHADOW,Mage FROST"); empty = every DPS spec
+                type: string
+                default: ''
+            precision:
+                description: Target error, percent of the mean
+                type: string
+                default: '0.1'
+permissions:
+    contents: read
+env:
+    GOTOOLCHAIN: local
+jobs:
+    specs:
+        runs-on: ubuntu-latest
+        timeout-minutes: 5
+        outputs:
+            matrix: ${{ steps.list.outputs.matrix }}
+        steps:
+            - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+              with:
+                  persist-credentials: false
+            - name: DPS specs
+              id: list
+              env:
+                  ONLY: ${{ inputs.specs }}
+              run: |
+                  dps="$(jq -r '.specs[].prepped' profile/specmap.json)"
+                  tanks="$(jq -r '.specs[].prepped' tank/specs.json)"
+                  specs="$(grep -v '^#' .github/sim-specs.txt | cut -d'|' -f1 | sed 's/[[:space:]]*$//' | while read -r s; do
+                      [ -n "$s" ] || continue
+                      grep -qxF "$s" <<< "$dps" || continue
+                      ! grep -qxF "$s" <<< "$tanks" || continue
+                      if [ -n "$ONLY" ] && ! tr ',' '\n' <<< "$ONLY" | sed 's/^ *//;s/ *$//' | grep -qxF "$s"; then continue; fi
+                      echo "$s"
+                  done)"
+                  if [ -z "$specs" ]; then
+                      echo "::error::no DPS spec to race (specs input: '$ONLY')"
+                      exit 1
+                  fi
+                  echo "$specs"
+                  echo "matrix=$(jq -Rnc '[inputs]' <<< "$specs")" >> "$GITHUB_OUTPUT"
+
+    race:
+        needs: specs
+        runs-on: ubuntu-latest
+        timeout-minutes: 120
+        strategy:
+            fail-fast: false
+            max-parallel: 4
+            matrix:
+                spec: ${{ fromJSON(needs.specs.outputs.matrix) }}
+        steps:
+            - name: Check out prepped-sim
+              uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+              with:
+                  path: prepped-sim
+                  persist-credentials: false
+
+            - name: Upstream engine
+              id: upstream
+              uses: ./prepped-sim/.github/actions/upstream
+              with:
+                  tag: ${{ inputs.upstream_tag }}
+
+            - name: Check out Prepped
+              uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+              with:
+                  repository: JustinWhittecar/prepped
+                  ref: ${{ inputs.prepped_ref }}
+                  path: prepped
+                  persist-credentials: false
+
+            - name: Install luajit
+              run: sudo apt-get update -q && sudo apt-get install -y -q luajit
+
+            - name: Export from Prepped
+              id: export
+              working-directory: prepped
+              env:
+                  SPEC: ${{ matrix.spec }}
+                  # Prepped's own snapshot of SimGear's data, as run.yml's export reads it.
+                  PREPPED_TEST_DATA: backup
+              run: |
+                  read -r class specname <<< "$SPEC"
+                  slug="$(printf '%s_%s' "$class" "$specname" | tr '[:upper:]' '[:lower:]')"
+                  in="$RUNNER_TEMP/in"
+                  mkdir -p "$in" "$RUNNER_TEMP/rows"
+                  if ! grep -q '"setrace"' tools/sim_export.lua; then
+                      echo "::error::Prepped's sim_export.lua at ${{ inputs.prepped_ref }} has no setrace mode"
+                      exit 1
+                  fi
+                  luajit tools/sim_export.lua "$class" "$specname" setrace > "$in/sets.json"
+                  luajit tools/sim_export.lua "$class" "$specname" consumables > "$in/consumables.json"
+                  luajit tools/sim_export.lua "$class" "$specname" enchants > "$in/enchants.json"
+                  echo "slug=$slug" >> "$GITHUB_OUTPUT"
+
+            - name: Race
+              working-directory: prepped-sim
+              env:
+                  SPEC: ${{ matrix.spec }}
+                  SLUG: ${{ steps.export.outputs.slug }}
+                  PRECISION: ${{ inputs.precision }}
+              run: |
+                  go build --tags=with_db -o "$RUNNER_TEMP/setrace" ./cmd/setrace
+                  in="$RUNNER_TEMP/in"
+                  "$RUNNER_TEMP/setrace" -spec "$SPEC" -sets "$in/sets.json" -consumables "$in/consumables.json" \
+                      -enchants "$in/enchants.json" -upstream "$GITHUB_WORKSPACE/src/forever" -precision "$PRECISION" \
+                      -out "$RUNNER_TEMP/rows/$SLUG.json" | tee "$RUNNER_TEMP/rows/$SLUG.txt"
+                  cp "$in/sets.json" "$RUNNER_TEMP/rows/$SLUG.sets.json.txt"
+
+            - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+              if: always()
+              with:
+                  name: setrace-${{ steps.export.outputs.slug }}
+                  path: ${{ runner.temp }}/rows
+                  if-no-files-found: ignore
+                  retention-days: 30
+
+    summary:
+        needs: race
+        if: always() && needs.race.result != 'skipped'
+        runs-on: ubuntu-latest
+        timeout-minutes: 10
+        steps:
+            - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+              with:
+                  path: prepped-sim
+                  persist-credentials: false
+            - name: Upstream engine
+              uses: ./prepped-sim/.github/actions/upstream
+              with:
+                  tag: ${{ inputs.upstream_tag }}
+            - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+              with:
+                  pattern: setrace-*
+                  path: ${{ runner.temp }}/rows
+                  merge-multiple: true
+            - name: Summarize
+              working-directory: prepped-sim
+              run: |
+                  go run --tags=with_db ./cmd/setrace -summarize "$RUNNER_TEMP/rows" > "$RUNNER_TEMP/summary.md"
+                  {
+                      echo "### Weights-only BiS vs the sim's best set (prepped ${{ inputs.prepped_ref }})"
+                      echo
+                      cat "$RUNNER_TEMP/summary.md"
+                  } >> "$GITHUB_STEP_SUMMARY"
+                  cp "$RUNNER_TEMP/summary.md" "$RUNNER_TEMP/rows/"
+            - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+              with:
+                  name: setrace-summary
+                  path: ${{ runner.temp }}/rows
+                  retention-days: 30

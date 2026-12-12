@@ -263,3 +263,7 @@ func union(a, b []int) []int {
 	slices.Sort(out)
 	return out
 }
+
+// ReferenceFilters (spec §4, owner 2026-12-04): the filters the reference profile ticks, so no PvP and no
+// profession-locked items or enchants; every run's search and enchant pass leaves out what they hide.
+func ReferenceFilters() map[string]bool { return map[string]bool{"pvp": true, "profession": true} }
