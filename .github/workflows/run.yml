@@ -454,13 +454,13 @@ jobs:
                   export SUMMARY="$GITHUB_STEP_SUMMARY"
                   .github/scripts/handoff.sh
 
-    # A run for a SimGear update branch (simgear-follow.yml dispatched it): when it ends, however it ends, start the
-    # follower's next pass, so it merges this run's PR and dispatches the next spec now. GitHub's schedule for the
+    # A run for a SimGear update or weekly rerun branch (simgear-follow.yml dispatched it): when it ends, however it
+    # ends, start the follower's next pass, so it merges this run's PR and dispatches the next spec now. GitHub's schedule for the
     # follower is only a backstop: it never fired on its first day (owner 2026-12-09). workflow_dispatch is the one
     # event GITHUB_TOKEN may start.
     next:
         needs: [prepare, combine-1, combine-2, handoff]
-        if: ${{ always() && startsWith(inputs.prepped_ref, 'simgear/') }}
+        if: ${{ always() && (startsWith(inputs.prepped_ref, 'simgear/') || startsWith(inputs.prepped_ref, 'weekly/')) }}
         runs-on: ubuntu-latest
         timeout-minutes: 5
         permissions:

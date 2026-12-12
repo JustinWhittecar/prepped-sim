@@ -4,6 +4,8 @@ name: SimGear follow
 # merged there, then comment on the SimGear PR once all are in (.github/scripts/simgear-follow.sh). Every 15 minutes
 # (owner 2026-12-09: hourly left a freed slot idle ~30 min per hand-off); a pass with nothing to do takes ~15 s.
 # Merging the SimGear PR into Prepped's main stays the owner's.
+# It follows weekly-rerun.yml's weekly/<date> PRs the same way (PREFIXES; a simgear/ PR goes first), and puts the sim
+# inputs on each followed PR that has none (RECORD), for the weekly check (docs/SPEC.md §7, "Weekly rerun").
 on:
     schedule:
         - cron: "2,17,32,47 * * * *"
@@ -50,4 +52,6 @@ jobs:
                   GH_TOKEN: ${{ github.token }}
                   PREPPED_TOKEN: ${{ secrets.PREPPED_TOKEN }}
                   SUMMARY: ${{ github.step_summary }}
+                  PREFIXES: simgear/ weekly/
+                  RECORD: true
               run: .github/scripts/simgear-follow.sh
