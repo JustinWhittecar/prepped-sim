@@ -26,6 +26,8 @@ case "$*" in
     "pr list"*"--state open"*) out "${FX_OPEN:-[]}" ;;
     "pr list"*"--state merged"*) out "${FX_MERGED:-[]}" ;;
     "pr view"*) out "${FX_VIEW:-{\"body\":\"\",\"comments\":[]\}}" ;;
+    "api repos/"*"/contents/tools?ref="*) out "${FX_TOOLS:-$DEF_TOOLS}" ;;
+    "api repos/"*"/contents/Prepped/data?ref="*) out "${FX_DATA:-$DEF_DATA}" ;;
     "api repos/"*"/contents/tools/simgear-pin.txt"*) out "{\"content\":\"$(printf '# pin\n%s\n' "$FX_SIMGEAR" | base64 -w0)\"}" ;;
     "api repos/"*"/contents/Prepped/data/RaidLoot.lua"*) out "{\"sha\":\"$FX_RAIDLOOT\"}" ;;
     "api repos/"*"/commits/"*) out '{"sha":"0123456789abcdef"}' ;;
@@ -39,6 +41,12 @@ case "$*" in
 esac
 GH
 chmod +x "$tmp/bin/gh"
+# Prepped's tools/ and Prepped/data listings (contents API), for the export part.
+listing() { jq -n --args '$ARGS.positional as $a | [range(0; $a | length; 3) | {path: $a[.], sha: $a[. + 1], type: $a[. + 2]}]' "$@"; }
+DEF_TOOLS=$(listing tools/sim_export.lua x1 file tools/simexport_lib.lua x2 file tools/smoke.lua x3 file tools/simgear-pin.txt x4 file)
+DEF_DATA=$(listing Prepped/data/Excluded.lua e1 file Prepped/data/Overrides.lua o1 file Prepped/data/RaidLoot.lua r1 file \
+    Prepped/data/SimRankings.lua s1 file Prepped/data/sim d1 dir)
+export DEF_TOOLS DEF_DATA
 
 # A fixture prepped-sim: cmd/prepped-sim imports search, which imports profile; other/ is not imported.
 sim="$tmp/sim"
@@ -63,7 +71,7 @@ commit seed
 . "$here/sim-inputs.sh"
 export SIM_DIR="$sim"
 paths=$(sim_input_paths | tr '\n' ' ')
-[ "$paths" = ".github/actions/prepped-sim .github/sim-specs.txt UPSTREAM_TAG cmd/prepped-sim go.mod go.sum profile search " ] &&
+[ "$paths" = ".github/actions/prepped-sim UPSTREAM_TAG cmd/prepped-sim go.mod go.sum profile search " ] &&
     ok "input paths follow cmd/prepped-sim's imports, not tests' ($paths)" || fail "input paths: $paths"
 h0=$(sim_code_hash)
 change() { # file, content, label, want same|diff
@@ -78,8 +86,32 @@ change search/search_test.go "// t" "test-only change" same
 change other/other.go "// o" "change in a package the run doesn't import" same
 change profile/specmap.json '{"a":1}' "preset data change" diff
 change search/search.go "// s" "search code change" diff
-change .github/sim-specs.txt "Mage FIRE|exhaustive=true" "sim-specs change" diff
+change .github/sim-specs.txt "# a note on the list" "sim-specs comment-only edit" same
+change .github/sim-specs.txt "" "sim-specs blank line" same
+change .github/sim-specs.txt "Mage FIRE|exhaustive=true" "sim-specs line added" diff
 h_now=$(sim_code_hash)
+
+# The export part: the export scripts and Prepped/data, less RaidLoot, SimRankings and data/sim.
+xh() { env PATH="$tmp/bin:$PATH" GH_LOG=/dev/null "$@" bash -c ". '$here/sim-inputs.sh'; prepped_export_hash o/prepped main"; }
+x_now=$(xh)
+[ -n "$x_now" ] && ok "export hash: $x_now" || fail "export hash empty"
+xcase() { # label, want same|diff, FX_ overrides...
+    local label=$1 want=$2 h; shift 2
+    h=$(xh "$@")
+    if { [ "$want" = same ] && [ "$h" = "$x_now" ]; } || { [ "$want" = diff ] && [ -n "$h" ] && [ "$h" != "$x_now" ]; }; then ok "export: $label: $want"
+    else fail "export: $label should be $want ($x_now -> $h)"; fi
+}
+xcase "RaidLoot, SimRankings, data/sim change" same FX_DATA="$(listing Prepped/data/Excluded.lua e1 file Prepped/data/Overrides.lua o1 file \
+    Prepped/data/RaidLoot.lua r2 file Prepped/data/SimRankings.lua s2 file Prepped/data/sim d2 dir)"
+xcase "tools/smoke.lua or the pin change" same FX_TOOLS="$(listing tools/sim_export.lua x1 file tools/simexport_lib.lua x2 file tools/smoke.lua x9 file tools/simgear-pin.txt x8 file)"
+xcase "Excluded.lua change" diff FX_DATA="$(listing Prepped/data/Excluded.lua e2 file Prepped/data/Overrides.lua o1 file \
+    Prepped/data/RaidLoot.lua r1 file Prepped/data/SimRankings.lua s1 file Prepped/data/sim d1 dir)"
+xcase "a new data file" diff FX_DATA="$(listing Prepped/data/Excluded.lua e1 file Prepped/data/Overrides.lua o1 file Prepped/data/New.lua n1 file \
+    Prepped/data/RaidLoot.lua r1 file Prepped/data/SimRankings.lua s1 file Prepped/data/sim d1 dir)"
+xcase "sim_export.lua change" diff FX_TOOLS="$(listing tools/sim_export.lua x7 file tools/simexport_lib.lua x2 file tools/smoke.lua x3 file)"
+xcase "simexport_lib.lua change" diff FX_TOOLS="$(listing tools/sim_export.lua x1 file tools/simexport_lib.lua x7 file tools/smoke.lua x3 file)"
+h=$(xh FX_TOOLS="$(listing tools/sim_export.lua x1 file)")
+[ -z "$h" ] && ok "export: a missing export script gives no hash (the record then fails)" || fail "export with a missing script: $h"
 
 rec=$(printf 'notes\n```sim-inputs\nupstream v1\n```\nmore\n```sim-inputs\r\nupstream v2\r\nsimgear 0.19.3\r\n```\r\n' | last_record)
 [ "$(record_get upstream <<< "$rec")" = v2 ] && [ "$(record_get simgear <<< "$rec")" = 0.19.3 ] &&
@@ -94,7 +126,7 @@ weekly() {
 }
 logged() { grep -qF -- "$1" "$tmp/gh.log"; }
 stored() { # a merged rerun PR whose body records these inputs
-    local r; r=$(printf 'upstream v1.0.37\nprepped-sim %s\nsimgear %s\nraidloot %s\n' "$h_now" "$1" "$2")
+    local r; r=$(printf 'upstream v1.0.37\nprepped-sim %s\nsimgear %s\nraidloot %s\nexport %s\n' "$h_now" "$1" "$2" "${3:-$x_now}")
     jq -n --arg b "$(record_block "$r")" '{body: $b, comments: []}'
 }
 merged='[{"number":178,"headRefName":"simgear/raid-rerun","mergedAt":"2026-12-11T00:00:00Z"},{"number":100,"headRefName":"simgear/0.19.2","mergedAt":"2026-12-01T00:00:00Z"},{"number":120,"headRefName":"feature/x","mergedAt":"2026-12-12T00:00:00Z"}]'
@@ -129,6 +161,10 @@ weekly FX_MERGED="$merged" FX_VIEW="$(stored 0.19.2 r1)" NOW="2026-12-16 05:01 U
 grep -q "simgear (0.19.2 -> 0.19.3)" "$tmp/out" && ok "SimGear change detected" || fail "simgear change: $(cat "$tmp/out")"
 # (the fake answers every matching-refs call the same, so it can't show the -2 suffix landing; just that it looked)
 logged "git/matching-refs/heads/weekly/2026-12-15-2" && ok "a taken branch name moves on to -2" || fail "branch suffix: $(cat "$tmp/gh.log")"
+
+# Prepped's export side changed: a rerun.
+weekly FX_MERGED="$merged" FX_VIEW="$(stored 0.19.3 r1 0000)"
+grep -q "export (0000 -> $x_now)" "$tmp/out" && logged "pr create" && ok "export change: rerun" || fail "export change: $(cat "$tmp/out")"
 
 # No record on the newest merged rerun: counts as changed.
 weekly FX_MERGED="$merged"

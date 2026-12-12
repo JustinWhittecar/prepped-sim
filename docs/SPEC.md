@@ -619,9 +619,13 @@ only when a sim input changed since the last full rerun; otherwise nothing runs.
 (`.github/scripts/weekly-rerun.sh`):
 
 - **Inputs** (`.github/scripts/sim-inputs.sh`): `upstream`, the pinned tag (`UPSTREAM_TAG`); `prepped-sim`, a hash of
-  every package `cmd/prepped-sim` imports plus `go.mod`, `go.sum`, `UPSTREAM_TAG`, `.github/sim-specs.txt` and the
-  prepped-sim action, without tests, testdata or Markdown (so docs-only changes don't count); `simgear`, Prepped
-  main's SimGear pin; `raidloot`, the blob ID of Prepped's `Prepped/data/RaidLoot.lua` (a new raid).
+  every package `cmd/prepped-sim` imports plus `go.mod`, `go.sum`, `UPSTREAM_TAG` and the prepped-sim action, without
+  tests, testdata or Markdown (so docs-only changes don't count), and `.github/sim-specs.txt`'s non-comment lines;
+  `simgear`, Prepped main's SimGear pin; `raidloot`, the blob ID of Prepped's `Prepped/data/RaidLoot.lua` (a new
+  raid); `export`, a hash of the blob IDs of Prepped's export side, which decides every run's candidates:
+  `tools/sim_export.lua`, `tools/simexport_lib.lua` and `Prepped/data/*.lua` less `RaidLoot.lua` and the sim's own
+  output (`data/sim/`, `SimRankings.lua`). Prepped's addon code (`Core.lua`, `UI.lua`, ...) is not an input: it
+  changes almost daily.
 - **The record** of a full rerun is a ```` ```sim-inputs ```` block on its Prepped PR: in the body of a `weekly/<date>`
   PR, and as a comment simgear-follow adds to a `simgear/*` PR that has none. The check compares with the record on
   the newest `simgear/*` or `weekly/*` PR merged into Prepped's main, so a rerun counts once the owner merges it, and
