@@ -14,18 +14,52 @@
 #   FINISHED_RUN  a run.yml run that started this pass from its last job: counted as ended, not active
 #   FINISHED_OK   true when that run's handoff succeeded (success), else it counts as failed
 #   SUMMARY       where the pass's report goes (GITHUB_STEP_SUMMARY), default stdout
+#   PREFIXES      the rerun branch prefixes to follow, in priority order (default simgear/): the first prefix with an
+#                 open PR wins, newest PR first. The workflow adds weekly/ (weekly-rerun.yml's branches).
+#   RECORD        true: put the sim inputs (sim-inputs.sh) on a followed PR that has none yet, as a comment, so the
+#                 weekly check knows what this full rerun was made from once the PR is merged
 set -euo pipefail
 : "${REPO:?}" "${SPECS:?}" "${MAX:?}" "${GH_TOKEN:?}"
+here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+PREFIXES=${PREFIXES:-simgear/}
 DRY_RUN=${DRY_RUN:-false}
 SUMMARY=${SUMMARY:-/dev/stdout}
 say() { echo "$*"; echo "$*" >> "$SUMMARY"; }
 act() { if [ "$DRY_RUN" = true ]; then echo "(dry run) $*"; else "$@"; fi; }
 
-pr=$(gh pr list -R "$REPO" --state open --limit 50 --json number,headRefName,createdAt \
-    --jq '[.[] | select(.headRefName | startswith("simgear/"))] | sort_by(.createdAt) | last // empty | "\(.number) \(.headRefName)"')
-if [ -z "$pr" ]; then say "No open SimGear update PR in $REPO: nothing to do."; exit 0; fi
+open_prs=$(gh pr list -R "$REPO" --state open --limit 50 --json number,headRefName,createdAt)
+pr=
+for prefix in $PREFIXES; do
+    pr=$(jq -r --arg p "$prefix" '[.[] | select(.headRefName | startswith($p))] | sort_by(.createdAt) | last // empty | "\(.number) \(.headRefName)"' <<< "$open_prs")
+    [ -z "$pr" ] || break
+done
+if [ -z "$pr" ]; then
+    if [ "$PREFIXES" = simgear/ ]; then say "No open SimGear update PR in $REPO: nothing to do."
+    else say "No open rerun PR ($PREFIXES) in $REPO: nothing to do."; fi
+    exit 0
+fi
 read -r number branch <<< "$pr"
-say "### SimGear update $REPO#$number ($branch)"
+case "$branch" in
+    simgear/*) say "### SimGear update $REPO#$number ($branch)" ;;
+    *) say "### Sim rerun $REPO#$number ($branch)" ;;
+esac
+
+# 0. The sim inputs this full rerun is made from, once per PR (weekly-rerun.sh puts them in its PR's body).
+if [ "${RECORD:-false}" = true ] && [ -n "${PREPPED_TOKEN:-}" ]; then
+    # shellcheck source-path=SCRIPTDIR source=sim-inputs.sh
+    . "$here/sim-inputs.sh"
+    if [ -z "$(gh pr view "$number" -R "$REPO" --json body,comments --jq '.body, .comments[].body' | last_record)" ]; then
+        if record=$(PREPPED_REPO=$REPO PREPPED_REF=$branch sim_inputs); then
+            body="The sim inputs this full rerun is made from (prepped-sim \`docs/SPEC.md\` §7). prepped-sim's weekly rerun check compares against this record once this PR is merged.
+
+$(record_block "$record")"
+            GH_TOKEN=$PREPPED_TOKEN act gh pr comment "$number" -R "$REPO" --body "$body"
+            say "- recorded the sim inputs on $REPO#$number"
+        else
+            say "- **couldn't work out the sim inputs** for $branch: no record (the weekly check will count it as changed)"
+        fi
+    fi
+fi
 
 # 1. Sim PRs that landed in the branch: merge them (the quick runs open drafts; ready them first).
 if [ -n "${PREPPED_TOKEN:-}" ]; then

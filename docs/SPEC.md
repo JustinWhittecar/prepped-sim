@@ -612,6 +612,31 @@ Do all of this every time a raid (or a raid's loot) is added:
    comparison (first run 2026-12-10: under 1% only Shadow, Demonology, Destruction; kept through the raid rerun).
 5. Record the result and any spec dropped or added in this section.
 
+### Weekly rerun
+
+Owner decision, 2026-12-11 (#48): every line of `.github/sim-specs.txt` reruns weekly, Tuesdays at 9pm US Pacific, but
+only when a sim input changed since the last full rerun; otherwise nothing runs. `.github/workflows/weekly-rerun.yml`
+(`.github/scripts/weekly-rerun.sh`):
+
+- **Inputs** (`.github/scripts/sim-inputs.sh`): `upstream`, the pinned tag (`UPSTREAM_TAG`); `prepped-sim`, a hash of
+  every package `cmd/prepped-sim` imports plus `go.mod`, `go.sum`, `UPSTREAM_TAG` and the prepped-sim action, without
+  tests, testdata or Markdown (so docs-only changes don't count), and `.github/sim-specs.txt`'s non-comment lines;
+  `simgear`, Prepped main's SimGear pin; `raidloot`, the blob ID of Prepped's `Prepped/data/RaidLoot.lua` (a new
+  raid); `export`, a hash of the blob IDs of Prepped's export side, which decides every run's candidates:
+  `tools/sim_export.lua`, `tools/simexport_lib.lua` and `Prepped/data/*.lua` less `RaidLoot.lua` and the sim's own
+  output (`data/sim/`, `SimRankings.lua`). Prepped's addon code (`Core.lua`, `UI.lua`, ...) is not an input: it
+  changes almost daily.
+- **The record** of a full rerun is a ```` ```sim-inputs ```` block on its Prepped PR: in the body of a `weekly/<date>`
+  PR, and as a comment simgear-follow adds to a `simgear/*` PR that has none. The check compares with the record on
+  the newest `simgear/*` or `weekly/*` PR merged into Prepped's main, so a rerun counts once the owner merges it, and
+  a SimGear rerun counts as a full rerun. A merged rerun PR with no record (older than this) counts as changed.
+- **On a change**, with no rerun PR open in Prepped, it creates `weekly/<date>` from main (one empty commit), opens a
+  draft PR into main and starts simgear-follow, which runs every spec on that branch as it does for `simgear/*` (a
+  `simgear/*` PR goes first when both are open) and merges each sim PR into it. Merging into main stays the owner's.
+- **A newer wowsims/forever release** alone starts nothing: bumping the pin is a reviewed code change. The check opens
+  or updates one issue naming the release, and closes it once the pin is the latest.
+- `workflow_dispatch` defaults to `dry_run`: it prints the inputs, the stored record and what it would do.
+
 ## 8. Getting Forever right
 
 - **Forever facts ledger** in `prepped-sim`. Each entry records the fact, its source (in-game measurement, Blizzard post, log,
