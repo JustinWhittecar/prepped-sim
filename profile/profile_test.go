@@ -129,3 +129,20 @@ func TestAnEnchantWithoutAnItemIsRefused(t *testing.T) {
 		t.Fatal("an enchant on an empty back must be refused")
 	}
 }
+
+// Upstream's site fights in Hyjal Summit (ui/sim/raid/encounter.ts), so zone-gated bonuses such as the Natural
+// flasks' +2% count (owner 2026-12-14).
+func TestTheFightIsInHyjalSummitLikeUpstreamsSite(t *testing.T) {
+	req, err := profile.Build(cat(), search.Set{}, nil, 7)
+	if err != nil {
+		t.Fatal(err)
+	}
+	enc := req.GetEncounter()
+	if enc.GetZoneId() != 16597 {
+		t.Fatalf("zone = %d, want 16597 (Hyjal Summit)", enc.GetZoneId())
+	}
+	want := []proto.AreaType{proto.AreaType_AreaTypeForestGrassland, proto.AreaType_AreaTypeMountainous}
+	if got := enc.GetAreaTypes(); len(got) != 2 || got[0] != want[0] || got[1] != want[1] {
+		t.Fatalf("area types = %v, want %v", got, want)
+	}
+}
