@@ -799,7 +799,7 @@ The report also produces a **plain-language player changelog entry** for the rel
   two-hander, where they differ (warrior/dps: its `updateSoftCaps` makes a hard cap at 8). `pool` is the sheet percent:
   `melee`, `ranged`, or `spell` (the spec's school's hit, which includes spell hit). `base` is the reference profile's
   hit with no gear (talents, race, raid buffs, the run's consumables), from the engine's `ComputeStats`; the gear needs
-  `caps[1] - base`. Mage: v1.0.37 caps Arcane school hit at 17; wowsims/forever#1549 caps spell hit at 17 for every mage,
+  `caps[1] - base`. Mage: v1.0.52 caps spell hit at 17 for every mage (wowsims/forever#1549; v1.0.37 capped Arcane school hit),
   so all three read their school's hit against 17. No cap upstream, no `hit`: Protection Paladin, the healers and
   Survival (melee) (hunter/dps caps ranged hit only). `caps/caps_test.go` checks the table against the pinned checkout's
   `spec.ts` and presets, so a new tag that moves a number fails the tests until the table follows.

@@ -76,8 +76,9 @@ var bySpec = map[string]Hit{
 	"Hunter BEAST_MASTERY": hunter,
 	"Hunter MARKSMANSHIP":  hunter,
 	"Hunter SURVIVAL":      hunter,
-	// Mage: v1.0.37 caps SchoolHitPercentArcane at 17; wowsims/forever#1549 caps SpellHitPercent at 17 for every mage
-	// (owner, #48: treat the mage's 17% as the spell-hit cap). Read as the spec's school's hit, as for the others.
+	// Mage: SpellHitPercent at 17 for every mage since v1.0.52 (wowsims/forever#1549; v1.0.37 capped
+	// SchoolHitPercentArcane; owner, #48: treat the mage's 17% as the spell-hit cap). Read as the spec's school's hit,
+	// which includes spell hit, as for the others.
 	"Mage ARCANE":         {Pool: Spell, School: proto.PseudoStat_PseudoStatSchoolHitPercentArcane, Breaks: Breaks{Caps: []float64{17}}, Source: "mage/dps"},
 	"Mage FIRE":           {Pool: Spell, School: proto.PseudoStat_PseudoStatSchoolHitPercentFire, Breaks: Breaks{Caps: []float64{17}}, Source: "mage/dps"},
 	"Mage FROST":          {Pool: Spell, School: proto.PseudoStat_PseudoStatSchoolHitPercentFrost, Breaks: Breaks{Caps: []float64{17}}, Source: "mage/dps"},
