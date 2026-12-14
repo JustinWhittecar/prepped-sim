@@ -398,7 +398,7 @@ group (for example back −5.6 ± 0.2 and −6.1 ± 0.9, hands −0.5 ± 0.0 and
 |---|---|
 | Priest HOLY | Simmed (`holy_testing` build, HolyTalents). Confidence unsure: upstream calls the build a testing build; race Undead is the build's, not an owner choice. |
 | Priest DISCIPLINE | Simmed (`disc_testing` build, DiscTalents). Same caveats. Its shields count as raw healing, absorbing nothing. |
-| Paladin HOLY | Not simmed: no rotation upstream. A prepped-sim APL override (§4) could add one, with log evidence. |
+| Paladin HOLY | Simmed (`holy_testing` build from upstream 7720fb1, HolyTalents; owner 2026-12-14). Confidence unsure: upstream calls the build a testing build; race Human is the build's. Filed as `PALADIN_HOLY` (`data/sim/PALADIN_HOLY.lua`): `HOLY` is the Priest's. |
 | Shaman RESTORATION | Not simmed: no heals in upstream's build. Needs upstream work. |
 | Druid RESTORATION | Not simmed: no healing spells upstream. Needs upstream work. |
 
