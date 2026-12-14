@@ -3,8 +3,10 @@
 # .github/sim-specs.txt only when a sim input changed since the last full rerun Prepped merged.
 #
 #   1. Scheduled passes only go on at 9pm Tuesday US Pacific (the workflow has a cron for each UTC offset).
-#   2. A wowsims/forever release newer than UPSTREAM_TAG: open or update one issue here. Bumping the pin is a code
-#      change for review, so a new tag alone starts nothing.
+#   2. Upstream, Tuesdays only (owner 2026-12-13): the workflow's gate job (upstream-gate.sh) found SIM_UPSTREAM, the
+#      newest wowsims/forever tag prepped-sim builds and tests green on. The week's sims run on it; the rolling bump PR
+#      here (branch upstream/latest) moves UPSTREAM_TAG and go.mod to it for the owner to merge (never merged here); a
+#      newest tag that failed the gate gets one issue. SIM_UPSTREAM goes in the sim inputs, so a new tag alone reruns.
 #   3. A rerun PR (simgear/* or weekly/*) already open in Prepped: simgear-follow is on it, or it waits for the owner.
 #      Nothing to start.
 #   4. Compare this pass's sim inputs (sim-inputs.sh: for prepped-sim's checkout and Prepped's main) with the record
@@ -13,9 +15,13 @@
 #      the record in its body, and start simgear-follow, which reruns every spec on it and merges each sim PR into it.
 #      Merging the weekly PR into main stays the owner's.
 #
+#   PHASE         schedule: only step 1, writing go=true or go=false to GITHUB_OUTPUT (the gate job's first step)
+#   SIM_UPSTREAM  the gate's tag for this week's sims (default: the pin)
+#   UPSTREAM_NEWEST the newest upstream tag (default SIM_UPSTREAM)
+#   GATE_FAILURES the gate's failed tags, one per line ("v1.0.60: go test failed"); empty: none
 #   PREPPED_REPO  Prepped (JustinWhittecar/prepped)
 #   SIM_REPO      this repo (owner/name), for the issue and the simgear-follow dispatch
-#   GH_TOKEN      this repo's token: read Prepped (public) and wowsims/forever, issues, dispatch simgear-follow
+#   GH_TOKEN      this repo's token: read Prepped (public), issues, the bump branch and PR, dispatch simgear-follow
 #   PREPPED_TOKEN Prepped's PAT (contents + pull requests): the branch and the PR
 #   SCHEDULE      the cron that started a scheduled pass (github.event.schedule); empty for a manual one
 #   DRY_RUN       true: print the inputs, the stored record and what it would do, change nothing
@@ -43,42 +49,111 @@ if [ -n "${SCHEDULE:-}" ]; then
     esac
     if [ "$SCHEDULE" != "$want" ]; then
         say "Cron '$SCHEDULE' is not 9pm Tuesday Pacific today (offset $(pt +%z) wants '$want'): nothing to do."
+        [ "${PHASE:-}" != schedule ] || echo "go=false" >> "${GITHUB_OUTPUT:-/dev/stdout}"
         exit 0
     fi
 fi
+if [ "${PHASE:-}" = schedule ]; then
+    echo "go=true" >> "${GITHUB_OUTPUT:-/dev/stdout}"
+    exit 0
+fi
 say "### Weekly sim rerun check ($(pt '+%F %H:%M %Z'))"
 
-# 2. A newer upstream release: one issue, kept up to date, closed once the pin catches up.
-pinned=$(tr -d '[:space:]' < "${SIM_DIR:-$here/../..}/UPSTREAM_TAG")
-latest=$(gh api repos/wowsims/forever/releases/latest --jq .tag_name)
-newer=false
-if [ -n "$latest" ] && [ "$latest" != "$pinned" ] &&
-    [ "$(printf '%s\n%s\n' "$pinned" "$latest" | sort -V | tail -n1)" = "$latest" ]; then newer=true; fi
-issue_mark="<!-- weekly-rerun: upstream release -->"
-issue=$(gh issue list -R "$SIM_REPO" --state open --limit 100 --json number,body |
-    jq -r --arg m "$issue_mark" '[.[] | select(.body | contains($m))] | first | .number // empty')
-if [ "$newer" = true ]; then
-    say "- upstream: wowsims/forever **$latest** is out, pinned **$pinned**: a pin bump is a reviewed code change, so this alone starts no rerun"
-    title="wowsims/forever $latest available (pinned $pinned)"
-    body="$issue_mark
-wowsims/forever **[$latest](https://github.com/wowsims/forever/releases/tag/$latest)** is the latest release; prepped-sim pins **$pinned** (\`UPSTREAM_TAG\`, \`go.mod\`). Changes: https://github.com/wowsims/forever/compare/$pinned...$latest
+# 2. Upstream (owner 2026-12-13: prepped-sim follows the latest wowsims/forever release, moved up on Tuesdays only).
+# The gate job (upstream-gate.sh) picked SIM_UPSTREAM, the newest tag prepped-sim builds and tests green on, or the pin.
+# This week's sims run on it whatever becomes of the bump PR; the bump PR (one rolling branch) moves UPSTREAM_TAG and
+# go.mod to it for the owner to merge; a newest tag that failed the gate gets one issue.
+sim_dir=${SIM_DIR:-$here/../..}
+pinned=$(tr -d '[:space:]' < "$sim_dir/UPSTREAM_TAG")
+SIM_UPSTREAM=${SIM_UPSTREAM:-$pinned}
+UPSTREAM_NEWEST=${UPSTREAM_NEWEST:-$SIM_UPSTREAM}
+export SIM_UPSTREAM
+bump_branch=upstream/latest
+say "- upstream: this week's sims run on **$SIM_UPSTREAM** (pinned $pinned, newest $UPSTREAM_NEWEST)"
 
-The weekly rerun never bumps the pin. To take it: bump \`UPSTREAM_TAG\` and \`go.mod\` in a PR, review it, merge; the next Tuesday's check sees the new pin and reruns every spec.
+open_marked_issue() { # marker: the open issue here whose body holds it, if any
+    gh issue list -R "$SIM_REPO" --state open --limit 100 --json number,body |
+        jq -r --arg m "$1" '[.[] | select(.body | contains($m))] | first | .number // empty'
+}
 
-Kept up to date by \`.github/workflows/weekly-rerun.yml\`; it closes this issue once the pin is the latest release."
-    if [ -z "$issue" ]; then
-        act gh issue create -R "$SIM_REPO" --title "$title" --body "$body"
-        say "- opened an issue for it"
+# The old "release available" issue: the weekly run now takes new releases itself.
+old_issue=$(open_marked_issue "<!-- weekly-rerun: upstream release -->")
+if [ -n "$old_issue" ]; then
+    act gh issue close "$old_issue" -R "$SIM_REPO" --comment "The weekly run now moves to the latest wowsims/forever release itself (docs/SPEC.md §7): closing."
+    say "- closed the old upstream release issue #$old_issue"
+fi
+
+# The rolling bump PR: upstream/latest, one commit on main moving the pin to SIM_UPSTREAM.
+bump_pr=$(gh pr list -R "$SIM_REPO" --head "$bump_branch" --state open --json number --jq 'first | .number // empty')
+if [ "$SIM_UPSTREAM" != "$pinned" ]; then
+    main=$(gh api "repos/$SIM_REPO/git/ref/heads/main" --jq .object.sha)
+    main_tree=$(gh api "repos/$SIM_REPO/git/commits/$main" --jq .tree.sha)
+    gomod=$(gh api "repos/$SIM_REPO/contents/go.mod?ref=$main" --jq .content | base64 -d |
+        sed -E "s#^([[:space:]]*(require[[:space:]]+)?github\.com/wowsims/forever[[:space:]]+)v[0-9.]+#\1$SIM_UPSTREAM#")
+    grep -qE "github\.com/wowsims/forever[[:space:]]+$SIM_UPSTREAM\$" <<< "$gomod" ||
+        { say "**go.mod on main has no wowsims/forever require line to move**"; exit 1; }
+    title="Pin wowsims/forever $SIM_UPSTREAM"
+    pr_body="Moves prepped-sim's pin (\`UPSTREAM_TAG\`, \`go.mod\`) from **$pinned** to **$SIM_UPSTREAM**, the newest wowsims/forever tag prepped-sim's build and tests pass on (newest upstream: $UPSTREAM_NEWEST). Changes: https://github.com/wowsims/forever/compare/$pinned...$SIM_UPSTREAM
+
+The weekly rerun takes $SIM_UPSTREAM whether or not this merges (it records the tag it ran on): merging this changes no results and starts no rerun of its own. Review it, merge it by hand; prepped-sim never merges. A spec map that should follow a new upstream preset (talents, healing model, race) still needs its own change.
+
+The weekly gate ran test.yml's checks (gofmt, go vet, go test) on this tag${RUN_URL:+: $RUN_URL}. test.yml does not start on a PR the workflow's own token opens or pushes; close and reopen this PR to run it.
+
+Kept up to date by \`.github/workflows/weekly-rerun.yml\` (Tuesdays, 9pm Pacific)."
+    if [ "$DRY_RUN" = true ]; then
+        say "Would move $bump_branch to a commit pinning $SIM_UPSTREAM and ${bump_pr:+update #$bump_pr}${bump_pr:-open a draft PR}."
     else
-        act gh issue edit "$issue" -R "$SIM_REPO" --title "$title" --body "$body"
-        say "- updated issue #$issue"
+        tree=$(jq -n --arg base "$main_tree" --arg tag "$SIM_UPSTREAM" --arg gomod "$gomod" \
+            '{base_tree: $base, tree: [{path: "UPSTREAM_TAG", mode: "100644", type: "blob", content: ($tag + "\n")},
+                                      {path: "go.mod", mode: "100644", type: "blob", content: ($gomod + "\n")}]}' |
+            gh api "repos/$SIM_REPO/git/trees" --input - --jq .sha)
+        commit=$(gh api "repos/$SIM_REPO/git/commits" -f "message=$title" -f "tree=$tree" -f "parents[]=$main" --jq .sha)
+        if gh api "repos/$SIM_REPO/git/matching-refs/heads/$bump_branch" --jq "map(select(.ref == \"refs/heads/$bump_branch\")) | length" | grep -qx 1; then
+            gh api -X PATCH "repos/$SIM_REPO/git/refs/heads/$bump_branch" -f "sha=$commit" -F force=true --silent
+        else
+            gh api "repos/$SIM_REPO/git/refs" -f "ref=refs/heads/$bump_branch" -f "sha=$commit" --silent
+        fi
+        # A failed PR call doesn't stop the week's rerun: the branch is pushed, and the summary says what to fix.
+        if [ -n "$bump_pr" ]; then
+            if gh pr edit "$bump_pr" -R "$SIM_REPO" --title "$title" --body "$pr_body"; then
+                say "- bump PR #$bump_pr now pins $SIM_UPSTREAM"
+            else say "- **couldn't update bump PR #$bump_pr**; branch $bump_branch pins $SIM_UPSTREAM"; fi
+        elif url=$(gh pr create -R "$SIM_REPO" --base main --head "$bump_branch" --draft --title "$title" --body "$pr_body"); then
+            say "- opened the bump PR $url"
+        else
+            say "- **couldn't open the bump PR** (Settings > Actions > General: \"Allow GitHub Actions to create and approve pull requests\" must be on); branch $bump_branch pins $SIM_UPSTREAM"
+        fi
     fi
-else
-    say "- upstream: pinned $pinned is the latest release (${latest:-none found})"
-    if [ -n "$issue" ]; then
-        act gh issue close "$issue" -R "$SIM_REPO" --comment "The pin is $pinned, the latest release: closing."
-        say "- closed issue #$issue"
+elif [ -n "$bump_pr" ]; then
+    act gh pr close "$bump_pr" -R "$SIM_REPO" --comment "The pin is $pinned, this week's tag: nothing to bump. Closing."
+    say "- closed bump PR #$bump_pr (the pin is this week's tag)"
+fi
+
+# A tag the gate failed: one issue, kept up to date, closed once a week passes clean.
+gate_mark="<!-- weekly-rerun: upstream gate -->"
+gate_issue=$(open_marked_issue "$gate_mark")
+if [ -n "${GATE_FAILURES:-}" ]; then
+    title="wowsims/forever $UPSTREAM_NEWEST fails prepped-sim's checks (simming $SIM_UPSTREAM)"
+    body="$gate_mark
+The weekly run checks prepped-sim against the newest wowsims/forever tags before it runs the sims (docs/SPEC.md §7). These failed:
+
+\`\`\`
+$GATE_FAILURES
+\`\`\`
+
+This week's sims run on **$SIM_UPSTREAM** (pinned $pinned). Logs: ${RUN_URL:-see the gate-logs artifact of this weekly-rerun run}. Fix prepped-sim (or upstream) for the newest tag; the next Tuesday's run checks again.
+
+Kept up to date by \`.github/workflows/weekly-rerun.yml\`; it closes this issue once the newest tag passes."
+    if [ -z "$gate_issue" ]; then
+        act gh issue create -R "$SIM_REPO" --title "$title" --body "$body"
+        say "- **opened an issue: $title**"
+    else
+        act gh issue edit "$gate_issue" -R "$SIM_REPO" --title "$title" --body "$body"
+        say "- **updated issue #$gate_issue: $title**"
     fi
+elif [ -n "$gate_issue" ]; then
+    act gh issue close "$gate_issue" -R "$SIM_REPO" --comment "$UPSTREAM_NEWEST passes prepped-sim's checks: closing."
+    say "- closed issue #$gate_issue"
 fi
 
 # 3. A rerun already open.

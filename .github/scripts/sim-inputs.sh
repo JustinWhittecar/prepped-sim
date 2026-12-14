@@ -4,12 +4,15 @@
 # simgear-follow.sh; run directly it prints the record for Prepped's main (PREPPED_REF overrides).
 #
 # A record is five "key value" lines (lines starting with # are notes, not compared):
-#   upstream    UPSTREAM_TAG, the pinned wowsims/forever tag
+#   upstream    the wowsims/forever tag the rerun runs on: SIM_UPSTREAM (the weekly gate's tag, upstream-gate.sh)
+#               or UPSTREAM_TAG, the pin
 #   prepped-sim a hash of the code and data that change results: every package cmd/prepped-sim imports (followed
-#               through its imports), go.mod, go.sum, UPSTREAM_TAG and the prepped-sim action (it turns a spec's
-#               line into flags); test files, testdata and Markdown left out, so docs-only and test-only changes
-#               don't count. A hash of blob IDs, so it is the same for any commit with that content. Plus
-#               .github/sim-specs.txt's non-comment, non-blank lines, so comment edits there don't count either.
+#               through its imports), go.mod, go.sum and the prepped-sim action (it turns a spec's line into flags);
+#               test files, testdata and Markdown left out, so docs-only and test-only changes don't count. A hash of
+#               blob IDs, so it is the same for any commit with that content. Plus .github/sim-specs.txt's
+#               non-comment, non-blank lines, so comment edits there don't count either. The pin (UPSTREAM_TAG and
+#               go.mod's wowsims/forever line) is left out: upstream says which tag ran, so merging a bump PR to a
+#               tag the weekly run already simmed starts no second rerun.
 #   simgear     Prepped's SimGear pin (tools/simgear-pin.txt) at PREPPED_REF
 #   raidloot    the blob ID of Prepped's raid loot (Prepped/data/RaidLoot.lua) at PREPPED_REF: a new raid changes it
 #   export      a hash of the blob IDs of Prepped's export side at PREPPED_REF, which decides every run's candidates:
@@ -44,7 +47,7 @@ sim_input_paths() {
         queue=${queue# }
     done
     # shellcheck disable=SC2086 # one word per package
-    printf '%s\n' $seen go.mod go.sum UPSTREAM_TAG .github/actions/prepped-sim | LC_ALL=C sort
+    printf '%s\n' $seen go.mod go.sum .github/actions/prepped-sim | LC_ALL=C sort
 }
 
 sim_code_hash() {
@@ -54,7 +57,10 @@ sim_code_hash() {
     {
         # shellcheck disable=SC2086 # one word per path
         git -C "$dir" ls-tree -r HEAD -- $paths |
-            awk -F'\t' '$2 !~ /(_test\.go|\.md)$/ && $2 !~ /(^|\/)testdata\//'
+            awk -F'\t' '$2 !~ /(_test\.go|\.md)$/ && $2 !~ /(^|\/)testdata\// && $2 != "go.mod"'
+        # go.mod by content, less the pin line ("require github.com/wowsims/forever v..." or inside a require block).
+        echo "go.mod:"
+        git -C "$dir" show HEAD:go.mod | tr -d '\r' | grep -Ev '^[[:space:]]*(require[[:space:]]+)?github\.com/wowsims/forever[[:space:]]+v' || true
         echo "sim-specs.txt:"
         git -C "$dir" show HEAD:.github/sim-specs.txt | tr -d '\r' | grep -v '^[[:space:]]*#' | grep -v '^[[:space:]]*$' || true
     } | sha256sum | cut -c1-16
@@ -77,7 +83,7 @@ sim_inputs() {
     local repo=${PREPPED_REPO:-JustinWhittecar/prepped} ref=${PREPPED_REF:-main}
     local dir=${SIM_DIR:-$(git -C "$(dirname "${BASH_SOURCE[0]}")" rev-parse --show-toplevel)}
     local upstream code simgear raidloot exphash prepped_commit
-    upstream=$(tr -d '[:space:]' < "$dir/UPSTREAM_TAG")
+    upstream=${SIM_UPSTREAM:-$(tr -d '[:space:]' < "$dir/UPSTREAM_TAG")}
     code=$(sim_code_hash)
     simgear=$(gh api "repos/$repo/contents/tools/simgear-pin.txt?ref=$ref" --jq .content | base64 -d |
         grep -v '^[[:space:]]*#' | grep -m1 . | tr -d '[:space:]')

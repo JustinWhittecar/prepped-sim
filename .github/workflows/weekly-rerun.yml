@@ -1,9 +1,12 @@
 name: Weekly rerun
-# docs/SPEC.md §7, "Weekly rerun" (owner 2026-12-11, #48): a full rerun of every spec in .github/sim-specs.txt on
-# Tuesdays at 9pm US Pacific, only when a sim input changed since the last full rerun merged into Prepped's main
-# (.github/scripts/weekly-rerun.sh, sim-inputs.sh). It opens a weekly/<date> draft PR in Prepped and simgear-follow.yml
-# drives the runs. A newer wowsims/forever release alone only opens or updates an issue here: bumping the pin is a code
-# change for review. Merging into Prepped's main stays the owner's.
+# docs/SPEC.md §7, "Weekly rerun" (owner 2026-12-11, #48; 2026-12-13: follow the latest upstream, moved up on
+# Tuesdays): Tuesdays at 9pm US Pacific, and only then, prepped-sim moves to the newest wowsims/forever tag it builds
+# and tests green on (the gate job, .github/scripts/upstream-gate.sh) and reruns every spec in .github/sim-specs.txt on
+# it when a sim input changed since the last full rerun merged into Prepped's main (the check job,
+# .github/scripts/weekly-rerun.sh, sim-inputs.sh). The tag is a sim input, so a new tag alone reruns. The check job
+# opens or updates the rolling bump PR here (upstream/latest: UPSTREAM_TAG and go.mod), opens an issue for a newest tag
+# that fails the gate, opens a weekly/<date> draft PR in Prepped and starts simgear-follow.yml, which drives the runs.
+# Nothing else moves to a new tag: no per-tag or daily trigger. Merging the bump PR and Prepped's PR stays the owner's.
 on:
     schedule:
         # GitHub's cron is UTC. 9pm Tuesday Pacific is 04:00 UTC Wednesday in PDT and 05:00 UTC in PST: both fire, and
@@ -18,26 +21,95 @@ on:
                 default: true
 permissions:
     contents: read
-    actions: write # start simgear-follow
-    issues: write # the upstream release issue
 concurrency:
     group: weekly-rerun
     cancel-in-progress: false
+env:
+    # The gate builds against tags whose Go may be newer than the runner's.
+    GOTOOLCHAIN: auto
 jobs:
+    gate:
+        runs-on: ubuntu-latest
+        # Up to 3 tags at ~15 min each.
+        timeout-minutes: 75
+        outputs:
+            go: ${{ steps.when.outputs.go }}
+            tag: ${{ steps.gate.outputs.tag }}
+            newest: ${{ steps.gate.outputs.newest }}
+            failures: ${{ steps.gate.outputs.failures }}
+        steps:
+            # prepped-sim/ and src/forever/ side by side, as test.yml has them.
+            - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+              with:
+                  path: prepped-sim
+                  persist-credentials: false
+            - name: Tuesday 9pm Pacific?
+              id: when
+              working-directory: prepped-sim
+              env:
+                  PREPPED_REPO: JustinWhittecar/prepped
+                  SIM_REPO: ${{ github.repository }}
+                  GH_TOKEN: ${{ github.token }}
+                  SCHEDULE: ${{ github.event.schedule }}
+                  PHASE: schedule
+              run: .github/scripts/weekly-rerun.sh
+            - name: Install Go
+              if: steps.when.outputs.go == 'true'
+              uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+              with:
+                  go-version-file: prepped-sim/go.mod
+                  cache-dependency-path: prepped-sim/go.sum
+            # As .github/actions/upstream: protoc v36.2 and protoc-gen-go v1.36.12 for upstream's generated protos.
+            - name: Install protoc, its Go plugin and luajit
+              if: steps.when.outputs.go == 'true'
+              env:
+                  PROTOC_VERSION: '36.2'
+              run: |
+                  curl -fsSL --retry 5 --retry-all-errors -o "$RUNNER_TEMP/protoc.zip" "https://github.com/protocolbuffers/protobuf/releases/download/v$PROTOC_VERSION/protoc-$PROTOC_VERSION-linux-x86_64.zip"
+                  python3 -m zipfile -e "$RUNNER_TEMP/protoc.zip" "$RUNNER_TEMP/protoc"
+                  chmod +x "$RUNNER_TEMP/protoc/bin/protoc"
+                  echo "$RUNNER_TEMP/protoc/bin" >> "$GITHUB_PATH"
+                  go install google.golang.org/protobuf/cmd/protoc-gen-go@v1.36.12
+                  sudo apt-get update -q && sudo apt-get install -y -q luajit
+            - name: Newest upstream tag prepped-sim passes on
+              id: gate
+              if: steps.when.outputs.go == 'true'
+              working-directory: prepped-sim
+              env:
+                  LOG_DIR: ${{ runner.temp }}/gate-logs
+              run: .github/scripts/upstream-gate.sh
+            - name: Keep the gate logs
+              if: always() && steps.when.outputs.go == 'true'
+              uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+              with:
+                  name: gate-logs
+                  path: ${{ runner.temp }}/gate-logs/*.log
+                  if-no-files-found: ignore
+
     check:
+        needs: gate
+        if: needs.gate.outputs.go == 'true'
         runs-on: ubuntu-latest
         timeout-minutes: 10
+        permissions:
+            contents: write # the upstream/latest bump branch
+            pull-requests: write # the bump PR
+            issues: write # the gate failure issue
+            actions: write # start simgear-follow
         steps:
             - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
               with:
                   persist-credentials: false
-            - name: Compare the sim inputs, start a rerun if they changed
+            - name: Bump PR, gate issue; compare the sim inputs, start a rerun if they changed
               env:
                   PREPPED_REPO: JustinWhittecar/prepped
                   SIM_REPO: ${{ github.repository }}
                   GH_TOKEN: ${{ github.token }}
                   PREPPED_TOKEN: ${{ secrets.PREPPED_TOKEN }}
                   SCHEDULE: ${{ github.event.schedule }}
+                  SIM_UPSTREAM: ${{ needs.gate.outputs.tag }}
+                  UPSTREAM_NEWEST: ${{ needs.gate.outputs.newest }}
+                  GATE_FAILURES: ${{ needs.gate.outputs.failures }}
                   # A scheduled pass is a real one; a manual one is a dry run unless unticked.
                   DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
                   RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
