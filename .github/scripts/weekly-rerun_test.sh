@@ -232,10 +232,13 @@ weekly FX_MERGED="$merged" FX_VIEW="$(stored 0.19.3 r1)" FX_ISSUES='[{"number":7
 logged "issue close 7" && ok "the old release-available issue is closed" || fail "old issue: $(cat "$tmp/gh.log")"
 
 # The schedule phase: go=true or go=false, nothing else.
-weekly PHASE=schedule SCHEDULE="0 5 * * 3" NOW="2026-07-08 04:00 UTC"
-grep -qx "go=false" "$tmp/out" && [ ! -s "$tmp/gh.log" ] && ok "schedule phase: wrong cron, go=false" || fail "schedule phase false: $(cat "$tmp/out")"
-weekly PHASE=schedule SCHEDULE="0 4 * * 3" NOW="2026-07-08 04:00 UTC"
-grep -qx "go=true" "$tmp/out" && [ ! -s "$tmp/gh.log" ] && ok "schedule phase: Tuesday 9pm, go=true" || fail "schedule phase true: $(cat "$tmp/out")"
+# (GITHUB_OUTPUT set here: on a runner the environment already has one.)
+: > "$tmp/ghout"
+weekly PHASE=schedule SCHEDULE="0 5 * * 3" NOW="2026-07-08 04:00 UTC" GITHUB_OUTPUT="$tmp/ghout"
+grep -qx "go=false" "$tmp/ghout" && [ ! -s "$tmp/gh.log" ] && ok "schedule phase: wrong cron, go=false" || fail "schedule phase false: $(cat "$tmp/out" "$tmp/ghout")"
+: > "$tmp/ghout"
+weekly PHASE=schedule SCHEDULE="0 4 * * 3" NOW="2026-07-08 04:00 UTC" GITHUB_OUTPUT="$tmp/ghout"
+grep -qx "go=true" "$tmp/ghout" && [ ! -s "$tmp/gh.log" ] && ok "schedule phase: Tuesday 9pm, go=true" || fail "schedule phase true: $(cat "$tmp/out" "$tmp/ghout")"
 
 # upstream-gate.sh: the newest tag that passes, newest first, at most MAX_TRIES; else the pin.
 printf '#!/usr/bin/env bash\ncase " $FAIL_TAGS " in *" $1 "*) echo "go test"; exit 1 ;; esac\n' > "$tmp/bin/gatecheck"
