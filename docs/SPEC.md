@@ -678,8 +678,15 @@ only when a sim input changed since the last full rerun; otherwise nothing runs.
 - **On a change**, with no rerun PR open in Prepped, it creates `weekly/<date>` from main (one empty commit), opens a
   draft PR into main and starts simgear-follow, which runs every spec on that branch as it does for `simgear/*` (a
   `simgear/*` PR goes first when both are open) and merges each sim PR into it. Merging into main stays the owner's.
-- **A newer wowsims/forever release** alone starts nothing: bumping the pin is a reviewed code change. The check opens
+- **A newer wowsims/forever release** alone starts no rerun: bumping the pin is a reviewed code change. The check opens
   or updates one issue naming the release, and closes it once the pin is the latest.
+- **The pin bump** (owner 2026-12-14: stay on the newest wowsims/forever release at all times):
+  `.github/workflows/upstream-bump.yml` checks hourly. On a newer release it pushes `upstream/<tag>`, which moves
+  `UPSTREAM_TAG`, `go.mod` and the spec maps' `engine` lines, and opens a pull request listing the upstream
+  `ui/specs/` files that changed between the tags. The spec maps copy talents and options from them, so the reviewer
+  checks those copies. It starts test.yml on the branch. A tag that already has an `upstream/<tag>` pull request in any
+  state, or any release while an open pull request changes `UPSTREAM_TAG`, is left alone. Merging is the owner's; the
+  next weekly rerun then sees the new pin.
 - `workflow_dispatch` defaults to `dry_run`: it prints the inputs, the stored record and what it would do.
 
 ## 8. Getting Forever right
