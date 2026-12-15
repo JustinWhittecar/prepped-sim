@@ -82,6 +82,7 @@ func main() {
 	tankCal := flag.String("tank", "", "tank mode (spec §6): rank by TMI among sets at or above the threat floor, against the boss in this calibration (calibration/ubrs.json); -spec is a tank spec map key (tank/specs.json)")
 	tankFloor := flag.Float64("tank-floor", 0, "tank mode: the threat floor in TPS; 0: the calibration's")
 	tankHitScale := flag.Float64("tank-hit-scale", tank.RaidHitScale, "tank mode: every boss swing this many times the fitted size, healing on the tank scaled with its intake (default: a raid boss's, tank.RaidHitScale); 1: as fitted")
+	epPath := flag.String("ep", "", "the spec's stat weights (cmd/ep's -out, prepped#271), emitted with the run; none: the run has no ep")
 	faction := flag.String("faction", "Alliance", "the faction Prepped's export left the other side's items out for (spec §4: Alliance, the owner's); written as each run's faction")
 	flag.Parse()
 
@@ -159,6 +160,9 @@ func main() {
 
 	// A healer spec (heal/specmap.json) runs on the healer racer against both demand profiles (healer.go).
 	if hs, err := heal.SpecFor(*spec); err == nil {
+		if *epPath != "" {
+			must(fmt.Errorf("-ep %s: %s is a healer, which has no EP (package ep's Skipped)", *epPath, *spec))
+		}
 		runHealer(healerFlags{Spec: hs, Upstream: *upstream, OutDir: *outDir, Previous: *previous, PlanIn: *planIn,
 			PlanOut: *planOut, MemoIn: *memoIn, MemoOut: *memoOut, EnchPath: *enchPath, Exhaustive: *exhaustive,
 			Seed: *seed, Iterations: *healerIterations, K: *k, Rows: *rows, RowItems: rowOnly, Pct: *healerDemandPct, Cands: cands, All: all,
@@ -482,6 +486,11 @@ func main() {
 	if run.Hit != nil {
 		fmt.Printf("hit cap: %s %v past %v (two-hand %v), reference hit without gear %.2f%%\n",
 			run.Hit.Pool, run.Hit.Caps, run.Hit.Past, run.Hit.TwoHand, run.Hit.Base)
+	}
+	if *epPath != "" {
+		run.EP, err = readEP(*epPath, *spec, prov.UpstreamTag)
+		must(err)
+		fmt.Printf("ep: %s %s EP over %s on %s, %d stats\n", *epPath, run.EP.Metric, run.EP.Reference, run.EP.Gear, len(run.EP.Values))
 	}
 	if tankProfile != nil {
 		tmi, tps := racer.TankFigures(out.Best, out.Enchants)

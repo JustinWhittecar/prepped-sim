@@ -1,0 +1,51 @@
+package main
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/JustinWhittecar/prepped-sim/ep"
+)
+
+func writeEP(t *testing.T, f ep.File) string {
+	t.Helper()
+	b, err := json.Marshal(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := filepath.Join(t.TempDir(), "ep.json")
+	if err := os.WriteFile(p, b, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+func TestReadEPTakesOnlyThisSpecsAtTheRunsTag(t *testing.T) {
+	good := ep.File{Spec: "Druid FERAL_CAT", Upstream: "v1.0.57", Gear: "ui/specs/druid/feralcat/gear_sets/cat.gear.siml",
+		Metric: "dps", Reference: "StatStrength", EP: ep.Values{"StatStrength": 1, "StatAgility": 1.1},
+		Stdev: ep.Values{"StatStrength": 0.01, "StatAgility": 0.02}}
+	e, err := readEP(writeEP(t, good), "Druid FERAL_CAT", "v1.0.57")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if e.Values["StatAgility"] != 1.1 || e.Stdev["StatAgility"] != 0.02 || e.Gear != good.Gear || e.Metric != "dps" ||
+		e.Reference != "StatStrength" || e.Upstream != "v1.0.57" {
+		t.Errorf("read %+v", e)
+	}
+	if _, err := readEP(writeEP(t, good), "Druid FERAL_BEAR", "v1.0.57"); err == nil {
+		t.Error("another spec's EP read")
+	}
+	if _, err := readEP(writeEP(t, good), "Druid FERAL_CAT", "v1.0.58"); err == nil {
+		t.Error("EP from another upstream tag read")
+	}
+	empty := good
+	empty.EP = nil
+	if _, err := readEP(writeEP(t, empty), "Druid FERAL_CAT", "v1.0.57"); err == nil {
+		t.Error("a file with no EP read")
+	}
+	if _, err := readEP(filepath.Join(t.TempDir(), "none.json"), "Druid FERAL_CAT", "v1.0.57"); err == nil {
+		t.Error("a missing file read")
+	}
+}
