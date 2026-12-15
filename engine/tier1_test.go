@@ -15,7 +15,8 @@ import (
 )
 
 // Tier 1 (prepped#201): ItemSets 2098-2115, every class's. Each set has 4 crafted pieces (ilvl 60) and 6 raid pieces
-// (ilvl 65); wowsims/forever v1.0.37's database had 6 of the 10, v1.0.52's has all 180.
+// (ilvl 65, raised to 68-72 for most by hotfix push 114977 on 2026-12-14, in v1.0.57); wowsims/forever v1.0.37's
+// database had 6 of the 10, v1.0.52's has all 180.
 const tier1First, tier1Last, tier1PerSet = 2098, 2115, 10
 
 // tier1Slots: Prepped's slot name for each armor slot a tier 1 piece goes in.
@@ -81,15 +82,15 @@ func TestTierOnePiecesAreInTheEngine(t *testing.T) {
 			if _, ok := tier1Slots[it.Type]; !ok {
 				t.Errorf("set %d: item %d %s has slot type %v", id, it.Id, it.Name, it.Type)
 			}
-			switch ilvl(it) {
-			case 60:
+			switch l := ilvl(it); {
+			case l == 60:
 				crafted++
-			case 65:
+			case l >= 65 && l <= 72:
 				raid++
 			}
 		}
 		if len(items) != tier1PerSet || crafted != 4 || raid != 6 {
-			t.Errorf("set %d: %d pieces (%d ilvl 60, %d ilvl 65), want 10 (4 and 6)", id, len(items), crafted, raid)
+			t.Errorf("set %d: %d pieces (%d ilvl 60, %d ilvl 65-72), want 10 (4 and 6)", id, len(items), crafted, raid)
 		}
 		if tier1ItemSet(id, items) == nil {
 			t.Errorf("set %d: no item set in the engine", id)
@@ -115,7 +116,7 @@ func tier1ItemSet(id int32, items []*proto.UIItem) *core.ItemSet {
 	return nil
 }
 
-// pieces: n of the set's pieces, one to a slot, the ilvl 65 ones first (raidFirst) or the ilvl 60 ones first.
+// pieces: n of the set's pieces, one to a slot, the raid ones (ilvl 65-72) first (raidFirst) or the ilvl 60 ones first.
 func pieces(items []*proto.UIItem, n int, raidFirst bool) search.Set {
 	sorted := slices.Clone(items)
 	slices.SortStableFunc(sorted, func(a, b *proto.UIItem) int {
