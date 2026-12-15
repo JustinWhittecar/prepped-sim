@@ -158,7 +158,7 @@ func TestSimmedIsWhatUpstreamCanModel(t *testing.T) {
 }
 
 // An item only in upstream's leftover_db.json races like any other (its loader merges that database into the
-// engine's tables): Mark of Urs'endris 263435, a druid idol only there from v1.0.37 to v1.0.57, against no idol, a finite result.
+// engine's tables): Mark of Urs'endris 263435, a druid idol only there from v1.0.37 to v1.0.60, against no idol, a finite result.
 // (Idol of Shifting Tides 263411, this test's item up to v1.0.36, ships in db.json since v1.0.37.)
 func TestAnItemOnlyInLeftoverDBRaces(t *testing.T) {
 	player, err := profile.SpecPlayer("Druid FERAL_CAT", upstreamDir())
