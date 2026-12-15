@@ -219,7 +219,30 @@ type File struct {
 	Seed       int64  `json:"seed"`
 	EP         Values `json:"ep"`
 	Stdev      Values `json:"stdev"`
-	Preset     string `json:"preset,omitempty"` // the preset the drift check passed against; empty: none
+	Preset     string `json:"preset,omitempty"` // the preset the drift check compared against; empty: none
+	// Drift: the stats more than the tolerance from Preset (owner 2026-12-14: a recorded warning, not a block);
+	// empty when none.
+	Drift map[string]DriftValue `json:"drift,omitempty"`
+}
+
+// DriftValue: one stat past the drift check's tolerance: our EP and upstream's preset EP, both over the same
+// reference stat, and how far ours is from upstream's in percent of upstream's.
+type DriftValue struct {
+	Ours     float64 `json:"ours"`
+	Upstream float64 `json:"upstream"`
+	Pct      float64 `json:"pct"`
+}
+
+// Warnings: the drift check's misses as the warnings a run records (File.Drift); nil for none.
+func Warnings(misses []Miss) map[string]DriftValue {
+	if len(misses) == 0 {
+		return nil
+	}
+	out := map[string]DriftValue{}
+	for _, m := range misses {
+		out[m.Stat] = DriftValue{Ours: m.Got, Upstream: m.Preset, Pct: 100 * m.Off}
+	}
+	return out
 }
 
 // Values: EP by upstream proto name (StatStrength, PseudoStatMainHandDps).

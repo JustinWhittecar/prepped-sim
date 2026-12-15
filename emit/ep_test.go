@@ -42,6 +42,25 @@ eq(n, 4, "every weighed stat")
 	}
 }
 
+// Drift past 15% from upstream's preset is a recorded warning (owner 2026-12-14): the EP is written with it.
+func TestTheRunRecordsEPDrift(t *testing.T) {
+	r := cat()
+	r.EP = catEP()
+	r.EP.Drift = map[string]emit.Drift{"StatAgility": {Ours: 1.13324, Upstream: 0.9, Pct: 25.916}}
+	check(t, lua(t, r), "FERAL_CAT.preraid.single", `
+eq(R.ep.StatAgility, 1.1332, "EP still written")
+eq(R.epDrift.StatAgility.ours, 1.1332, "ours")
+eq(R.epDrift.StatAgility.upstream, 0.9, "upstream")
+eq(R.epDrift.StatAgility.pct, 25.9, "pct")
+local n = 0
+for _ in pairs(R.epDrift) do n = n + 1 end
+eq(n, 1, "only the drifting stat")
+`)
+	// No drift: no epDrift.
+	r.EP.Drift = nil
+	check(t, lua(t, r), "FERAL_CAT.preraid.single", `eq(R.epDrift, nil, "epDrift")`)
+}
+
 func TestARunWithoutEPHasNone(t *testing.T) {
 	check(t, lua(t, cat()), "FERAL_CAT.preraid.single", `
 eq(R.ep, nil, "ep")
@@ -52,16 +71,18 @@ eq(R.epGear, nil, "epGear")
 
 func TestRefusesEPItCannotWrite(t *testing.T) {
 	for name, breakIt := range map[string]func(*emit.EP){
-		"metric":            func(e *emit.EP) { e.Metric = "hps" },
-		"no gear":           func(e *emit.EP) { e.Gear = "" },
-		"no upstream":       func(e *emit.EP) { e.Upstream = "" },
-		"reference not 1":   func(e *emit.EP) { e.Values["StatStrength"] = 0.9 },
-		"reference missing": func(e *emit.EP) { e.Reference = "StatAttackPower" },
-		"a stat's name":     func(e *emit.EP) { e.Values["agility"], e.Stdev["agility"] = 1, 0 },
-		"not a number":      func(e *emit.EP) { e.Values["StatAgility"] = math.NaN() },
-		"infinite":          func(e *emit.EP) { e.Values["StatAgility"] = math.Inf(1) },
-		"negative stdev":    func(e *emit.EP) { e.Stdev["StatAgility"] = -1 },
-		"stdev missing":     func(e *emit.EP) { delete(e.Stdev, "StatAgility") },
+		"metric":             func(e *emit.EP) { e.Metric = "hps" },
+		"no gear":            func(e *emit.EP) { e.Gear = "" },
+		"no upstream":        func(e *emit.EP) { e.Upstream = "" },
+		"reference not 1":    func(e *emit.EP) { e.Values["StatStrength"] = 0.9 },
+		"reference missing":  func(e *emit.EP) { e.Reference = "StatAttackPower" },
+		"a stat's name":      func(e *emit.EP) { e.Values["agility"], e.Stdev["agility"] = 1, 0 },
+		"not a number":       func(e *emit.EP) { e.Values["StatAgility"] = math.NaN() },
+		"infinite":           func(e *emit.EP) { e.Values["StatAgility"] = math.Inf(1) },
+		"negative stdev":     func(e *emit.EP) { e.Stdev["StatAgility"] = -1 },
+		"stdev missing":      func(e *emit.EP) { delete(e.Stdev, "StatAgility") },
+		"drift on no EP":     func(e *emit.EP) { e.Drift = map[string]emit.Drift{"StatHasteRating": {1, 1, 0}} },
+		"drift not a number": func(e *emit.EP) { e.Drift = map[string]emit.Drift{"StatAgility": {math.NaN(), 1, 0}} },
 	} {
 		r := cat()
 		r.EP = catEP()

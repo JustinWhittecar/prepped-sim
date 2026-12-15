@@ -25,13 +25,14 @@ func writeEP(t *testing.T, f ep.File) string {
 func TestReadEPTakesOnlyThisSpecsAtTheRunsTag(t *testing.T) {
 	good := ep.File{Spec: "Druid FERAL_CAT", Upstream: "v1.0.57", Gear: "ui/specs/druid/feralcat/gear_sets/cat.gear.siml",
 		Metric: "dps", Reference: "StatStrength", EP: ep.Values{"StatStrength": 1, "StatAgility": 1.1},
-		Stdev: ep.Values{"StatStrength": 0.01, "StatAgility": 0.02}}
+		Stdev: ep.Values{"StatStrength": 0.01, "StatAgility": 0.02},
+		Drift: map[string]ep.DriftValue{"StatAgility": {Ours: 1.1, Upstream: 0.9, Pct: 22.2}}}
 	e, err := readEP(writeEP(t, good), "Druid FERAL_CAT", "v1.0.57")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if e.Values["StatAgility"] != 1.1 || e.Stdev["StatAgility"] != 0.02 || e.Gear != good.Gear || e.Metric != "dps" ||
-		e.Reference != "StatStrength" || e.Upstream != "v1.0.57" {
+		e.Reference != "StatStrength" || e.Upstream != "v1.0.57" || e.Drift["StatAgility"].Pct != 22.2 || len(e.Drift) != 1 {
 		t.Errorf("read %+v", e)
 	}
 	if _, err := readEP(writeEP(t, good), "Druid FERAL_BEAR", "v1.0.57"); err == nil {
