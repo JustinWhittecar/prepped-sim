@@ -59,7 +59,7 @@ on:
                 type: number
                 default: 15
             ep_preset:
-                description: TEST ONLY (empty for a real run) - check the EP against this upstream preset (<file under ui/specs>:<export name>) instead of the spec's own, to watch the drift check fail
+                description: TEST ONLY (empty for a real run) - check the EP against this upstream preset (<file under ui/specs>:<export name>) instead of the spec's own, to watch the drift check record a warning
                 type: string
                 default: ''
 permissions:
@@ -224,8 +224,10 @@ jobs:
             # prepped#271 Phase 1: the spec's stat weights (cmd/ep: upstream's StatWeights on the reference profile in
             # upstream's preset gear for the spec), into inputs/ep.json, which the stage that finishes the run emits
             # into data/sim/<SPEC>.lua (ep, epStdev, epGear). Every weekly run computes them, so there is no separate
-            # dispatch. Healers and Smite have none (cmd/ep writes nothing). EP more than 15% from upstream's own preset
-            # writes nothing (exit 2) and fails this step only: the run's rankings still ship, without EP.
+            # dispatch. Healers and Smite have none (cmd/ep writes nothing). A stat more than 15% from upstream's own
+            # preset is a warning (owner 2026-12-14): the EP is written with it as epDrift, and the job summary lists it.
+            # Any other failure (an error, a dropped metric, a zero reference weight) writes nothing and fails this step
+            # only: the run's rankings still ship, without EP.
             - name: Stat weights (EP)
               continue-on-error: true
               timeout-minutes: 90
@@ -238,7 +240,7 @@ jobs:
               run: |
                   set -o pipefail
                   args=(-spec "$SPEC" -upstream "$GITHUB_WORKSPACE/src/forever" -consumables "$RUN/inputs/consumables.json"
-                      -out "$RUN/inputs/ep.json")
+                      -out "$RUN/inputs/ep.json" -summary "$GITHUB_STEP_SUMMARY")
                   # A tank's EP is TMI against the run's ranking boss (the run's -tank and -tank-hit-scale).
                   if jq -e --arg s "$SPEC" '.specs[] | select(.prepped == $s and .ship)' tank/specs.json > /dev/null; then
                       args+=(-tank calibration/ubrs.json)

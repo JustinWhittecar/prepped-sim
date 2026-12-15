@@ -6,7 +6,7 @@
 //	ep -spec "Druid FERAL_BEAR" -tank calibration/ubrs.json ... # a tank: TMI EP against the ranking boss
 //
 // A spec with no EP (ep.Skipped: the healers, Smite) writes nothing and exits 0. EP outside the drift check's
-// tolerance writes nothing and exits 2: no EP is emitted that disagrees with upstream's preset.
+// tolerance is a warning (owner 2026-12-14): the EP is written with the drifting stats recorded (ep.File.Drift).
 package main
 
 import (
@@ -41,6 +41,7 @@ func main() {
 	preset := flag.String("preset", "", "check against this preset (<file under ui/specs>:<export name>) instead of the spec's own; TEST ONLY")
 	tol := flag.Float64("drift", ep.Tolerance, "the drift check's tolerance, a share of the preset's EP")
 	out := flag.String("out", "", "write the EP here (JSON)")
+	summaryPath := flag.String("summary", "", "append the drift check's outcome here, as Markdown (the run's $GITHUB_STEP_SUMMARY)")
 	flag.Parse()
 
 	if why, ok := ep.Skipped[*spec]; ok {
@@ -114,34 +115,61 @@ func main() {
 		check = *preset
 		fmt.Printf("drift: TEST ONLY: against %s, not the spec's own (%q)\n", check, s.Preset)
 	}
+	var drift map[string]ep.DriftValue
+	var summary []string
 	if check != "" {
 		p, err := ep.ReadPreset(*upstream, check)
 		must(err)
 		ref := ep.Reference(w, metric).String()
 		misses, err := ep.Drift(values, p, ref, *tol)
 		must(err)
-		if len(misses) > 0 {
-			for _, m := range misses {
-				fmt.Printf("drift: %s %.4f against the preset's %.4f (over %s): %+.0f%%\n", m.Stat, m.Got, m.Preset, ref, 100*m.Off)
-			}
-			fmt.Printf("::error::%s: %d stats more than %.0f%% from upstream's preset %s; no EP written\n", *spec, len(misses), 100**tol, check)
-			os.Exit(2)
+		// Owner 2026-12-14: drift is a recorded warning, not a block: the EP is written with it.
+		drift = ep.Warnings(misses)
+		for _, m := range misses {
+			line := fmt.Sprintf("%s %.4f against upstream's %.4f (over %s): %+.0f%%", m.Stat, m.Got, m.Preset, ref, 100*m.Off)
+			fmt.Printf("drift: %s\n", line)
+			summary = append(summary, line)
 		}
-		fmt.Printf("drift: within %.0f%% of %s (hit, expertise, spell penetration and stats under %.0f%% of %s not compared)\n",
-			100**tol, check, 100*ep.MinShare, ref)
+		if len(misses) > 0 {
+			fmt.Printf("::warning::%s: %d stats more than %.0f%% from upstream's preset %s; EP written with the drift recorded\n",
+				*spec, len(misses), 100**tol, check)
+		} else {
+			fmt.Printf("drift: within %.0f%% of %s (hit, expertise, spell penetration and stats under %.0f%% of %s not compared)\n",
+				100**tol, check, 100*ep.MinShare, ref)
+		}
+	}
+	if *summaryPath != "" {
+		must(writeSummary(*summaryPath, *spec, check, *tol, summary))
 	}
 	if *out == "" {
 		return
 	}
 	f := ep.File{Spec: *spec, Upstream: strings.TrimSpace(string(tag)), Gear: s.Gear, Metric: metric,
-		Reference: ep.Reference(w, metric).String(), Iterations: int32(*iterations), Seed: *seed, EP: values, Stdev: stdev}
-	if *preset == "" {
-		f.Preset = s.Preset
-	}
+		Reference: ep.Reference(w, metric).String(), Iterations: int32(*iterations), Seed: *seed, EP: values, Stdev: stdev,
+		Preset: check, Drift: drift}
 	b, err := json.MarshalIndent(f, "", " ")
 	must(err)
 	must(os.WriteFile(*out, b, 0o644))
 	fmt.Printf("wrote %s\n", *out)
+}
+
+// writeSummary appends the drift check's outcome for spec to path: each stat past tol, or that it passed.
+func writeSummary(path, spec, preset string, tol float64, lines []string) error {
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	switch {
+	case preset == "":
+		_, err = fmt.Fprintf(f, "### EP: %s\n\nNo upstream preset to check against.\n\n", spec)
+	case len(lines) == 0:
+		_, err = fmt.Fprintf(f, "### EP: %s\n\nWithin %.0f%% of %s.\n\n", spec, 100*tol, preset)
+	default:
+		_, err = fmt.Fprintf(f, "### EP: %s\n\nDrift warning: %d stats more than %.0f%% from %s (EP written, drift recorded as epDrift):\n\n- %s\n\n",
+			spec, len(lines), 100*tol, preset, strings.Join(lines, "\n- "))
+	}
+	return err
 }
 
 func must(err error) {

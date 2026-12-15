@@ -29,5 +29,12 @@ func readEP(path, spec, upstream string) (*emit.EP, error) {
 	if len(f.EP) == 0 {
 		return nil, fmt.Errorf("%s: no EP", path)
 	}
-	return &emit.EP{Values: f.EP, Stdev: f.Stdev, Gear: f.Gear, Metric: f.Metric, Reference: f.Reference, Upstream: f.Upstream}, nil
+	e := &emit.EP{Values: f.EP, Stdev: f.Stdev, Gear: f.Gear, Metric: f.Metric, Reference: f.Reference, Upstream: f.Upstream}
+	for k, d := range f.Drift {
+		if e.Drift == nil {
+			e.Drift = map[string]emit.Drift{}
+		}
+		e.Drift[k] = emit.Drift{Ours: d.Ours, Upstream: d.Upstream, Pct: d.Pct}
+	}
+	return e, nil
 }

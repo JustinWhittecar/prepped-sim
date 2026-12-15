@@ -398,6 +398,26 @@ func TestDriftCatchesTheWrongReference(t *testing.T) {
 	t.Logf("Cat's EP against Bear's preset: %s out of tolerance", strings.Join(names, ", "))
 }
 
+// Drift is a recorded warning, not a block (owner 2026-12-14): each stat past the tolerance is kept with our EP,
+// upstream's and the percent between them; none past it records nothing.
+func TestDriftIsRecordedAsAWarning(t *testing.T) {
+	cat, _ := ep.ParsePreset(feralEpTs, "CatEp")
+	misses, err := ep.Drift(catGot(t, map[string]float64{"StatHasteRating": 0.28}), cat, "StatStrength", ep.Tolerance)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := ep.Warnings(misses)
+	h, ok := w["StatHasteRating"]
+	want := cat["StatHasteRating"] / cat["StatStrength"]
+	if len(w) != 1 || !ok || math.Abs(h.Upstream-want) > 1e-12 || math.Abs(h.Ours-want*1.28) > 1e-12 || math.Abs(h.Pct-28) > 1e-9 {
+		t.Errorf("warnings %+v: want Haste only, ours %v, upstream %v, 28%%", w, want*1.28, want)
+	}
+	misses, _ = ep.Drift(catGot(t, nil), cat, "StatStrength", ep.Tolerance)
+	if w := ep.Warnings(misses); w != nil {
+		t.Errorf("no drift recorded %v", w)
+	}
+}
+
 func TestDriftNeedsBothReferences(t *testing.T) {
 	cat, _ := ep.ParsePreset(feralEpTs, "CatEp")
 	got := catGot(t, nil)
