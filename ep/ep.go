@@ -233,10 +233,12 @@ func Reference(w Weigh, metric string) proto.Stat {
 	return w.Reference
 }
 
-// FromResult: each weighed stat's EP and its stdev in metric: its weight over the reference stat's, signed, so a
-// stat that costs DPS (or adds TMI) reads negative; upstream's own EpValues drop the sign. Fails closed: an error
-// result, a dropped metric, a reference weight of 0 (or one that moves the metric the wrong way: less DPS, more TMI),
-// or a value that isn't a number.
+// FromResult: each weighed stat's EP in metric and that EP's standard error: its weight over the reference stat's,
+// signed, so a stat that costs DPS (or adds TMI) reads negative (upstream's own EpValues drop the sign); the error is
+// upstream's WeightsStdev, the stdev of one iteration's paired difference, over the square root of the stat's paired
+// samples (SampleCounts), over the reference's weight. Fails closed: an error result, a dropped metric, a reference
+// weight of 0 (or one that moves the metric the wrong way: less DPS, more TMI), a weight with no samples behind it, or
+// a value that isn't a number.
 func FromResult(res *proto.StatWeightsResult, w Weigh, metric string) (Values, Values, error) {
 	if res == nil {
 		return nil, nil, fmt.Errorf("no result")
@@ -251,7 +253,7 @@ func FromResult(res *proto.StatWeightsResult, w Weigh, metric string) (Values, V
 	if metric == TMI {
 		values = res.GetTmi()
 	}
-	weights, stdev := values.GetWeights(), values.GetWeightsStdev()
+	weights, stdev, samples := values.GetWeights(), values.GetWeightsStdev(), res.GetSampleCounts()
 	ref := Reference(w, metric)
 	refW := at(weights.GetStats(), int(ref))
 	switch {
@@ -263,8 +265,15 @@ func FromResult(res *proto.StatWeightsResult, w Weigh, metric string) (Values, V
 		return nil, nil, fmt.Errorf("reference %s adds TMI (%v per point)", ref, refW)
 	}
 	ep, sd := Values{}, Values{}
-	add := func(name string, wt, s float64) error {
-		e, d := wt/refW, s/math.Abs(refW)
+	add := func(name string, wt, s, n float64) error {
+		var se float64
+		switch {
+		case n > 0:
+			se = s / math.Sqrt(n)
+		case wt != 0:
+			return fmt.Errorf("%s: weight %v from no samples", name, wt)
+		}
+		e, d := wt/refW, se/math.Abs(refW)
 		if math.IsNaN(e) || math.IsInf(e, 0) || math.IsNaN(d) || math.IsInf(d, 0) || d < 0 {
 			return fmt.Errorf("%s: EP %v ± %v", name, e, d)
 		}
@@ -277,12 +286,12 @@ func FromResult(res *proto.StatWeightsResult, w Weigh, metric string) (Values, V
 			continue
 		}
 		seen[s] = true
-		if err := add(s.String(), at(weights.GetStats(), int(s)), at(stdev.GetStats(), int(s))); err != nil {
+		if err := add(s.String(), at(weights.GetStats(), int(s)), at(stdev.GetStats(), int(s)), at(samples.GetStats(), int(s))); err != nil {
 			return nil, nil, err
 		}
 	}
 	for _, s := range w.Pseudo {
-		if err := add(s.String(), at(weights.GetPseudoStats(), int(s)), at(stdev.GetPseudoStats(), int(s))); err != nil {
+		if err := add(s.String(), at(weights.GetPseudoStats(), int(s)), at(stdev.GetPseudoStats(), int(s)), at(samples.GetPseudoStats(), int(s))); err != nil {
 			return nil, nil, err
 		}
 	}

@@ -104,7 +104,7 @@ func main() {
 		names = append(names, k)
 	}
 	sort.Strings(names)
-	fmt.Printf("%-34s %10s %10s\n", "stat", "ep", "stdev")
+	fmt.Printf("%-34s %10s %10s\n", "stat", "ep", "std err")
 	for _, k := range names {
 		fmt.Printf("%-34s %10.4f %10.4f\n", k, values[k], stdev[k])
 	}

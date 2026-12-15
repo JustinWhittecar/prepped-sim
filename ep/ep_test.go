@@ -158,7 +158,8 @@ func count(list []proto.Stat, s proto.Stat) int {
 	return n
 }
 
-// result: a StatWeightsResult with DPS weights (and their stdevs) for the given stats and pseudo stats.
+// result: a StatWeightsResult with DPS weights (and their per-iteration stdevs) for the given stats and pseudo stats,
+// each from 100 paired samples.
 func result(st map[proto.Stat][2]float64, ps map[proto.PseudoStat][2]float64) *proto.StatWeightsResult {
 	v := func() *proto.StatWeightValues {
 		return &proto.StatWeightValues{
@@ -166,7 +167,14 @@ func result(st map[proto.Stat][2]float64, ps map[proto.PseudoStat][2]float64) *p
 			WeightsStdev: &proto.UnitStats{Stats: make([]float64, stats.ProtoStatsLen), PseudoStats: make([]float64, stats.PseudoStatsLen)},
 		}
 	}
-	r := &proto.StatWeightsResult{Dps: v(), Tmi: v()}
+	r := &proto.StatWeightsResult{Dps: v(), Tmi: v(),
+		SampleCounts: &proto.UnitStats{Stats: make([]float64, stats.ProtoStatsLen), PseudoStats: make([]float64, stats.PseudoStatsLen)}}
+	for i := range r.SampleCounts.Stats {
+		r.SampleCounts.Stats[i] = 100
+	}
+	for i := range r.SampleCounts.PseudoStats {
+		r.SampleCounts.PseudoStats[i] = 100
+	}
 	for s, x := range st {
 		r.Dps.Weights.Stats[s], r.Dps.WeightsStdev.Stats[s] = x[0], x[1]
 	}
@@ -193,7 +201,8 @@ func TestFromResultIsEachWeightOverTheReferencesSigned(t *testing.T) {
 			t.Errorf("EP %s = %v, want %v", k, got[k], want)
 		}
 	}
-	for k, want := range map[string]float64{"StatStrength": 0.05, "StatAgility": 0.1, "StatIntellect": 0.2, "PseudoStatMainHandDps": 0.5} {
+	// The standard error: the per-iteration stdev over the root of the 100 samples, over the reference's weight.
+	for k, want := range map[string]float64{"StatStrength": 0.005, "StatAgility": 0.01, "StatIntellect": 0.02, "PseudoStatMainHandDps": 0.05} {
 		if math.Abs(sd[k]-want) > 1e-12 {
 			t.Errorf("stdev %s = %v, want %v", k, sd[k], want)
 		}
@@ -228,12 +237,13 @@ func TestFromResultFailsClosed(t *testing.T) {
 		t.Fatalf("a good result fails: %v", err)
 	}
 	cases := map[string]func(*proto.StatWeightsResult){
-		"error":                   func(r *proto.StatWeightsResult) { r.Error = &proto.ErrorOutcome{Message: "boom"} },
-		"dropped metric":          func(r *proto.StatWeightsResult) { r.DroppedMetrics = []proto.StatWeightsTargetMetric{0} },
-		"reference weight 0":      func(r *proto.StatWeightsResult) { r.Dps.Weights.Stats[proto.Stat_StatStrength] = 0 },
-		"reference costs DPS":     func(r *proto.StatWeightsResult) { r.Dps.Weights.Stats[proto.Stat_StatStrength] = -2 },
-		"not a number":            func(r *proto.StatWeightsResult) { r.Dps.Weights.Stats[proto.Stat_StatAgility] = math.NaN() },
-		"no weights at all (nil)": func(r *proto.StatWeightsResult) { r.Dps = nil },
+		"error":                    func(r *proto.StatWeightsResult) { r.Error = &proto.ErrorOutcome{Message: "boom"} },
+		"dropped metric":           func(r *proto.StatWeightsResult) { r.DroppedMetrics = []proto.StatWeightsTargetMetric{0} },
+		"reference weight 0":       func(r *proto.StatWeightsResult) { r.Dps.Weights.Stats[proto.Stat_StatStrength] = 0 },
+		"reference costs DPS":      func(r *proto.StatWeightsResult) { r.Dps.Weights.Stats[proto.Stat_StatStrength] = -2 },
+		"not a number":             func(r *proto.StatWeightsResult) { r.Dps.Weights.Stats[proto.Stat_StatAgility] = math.NaN() },
+		"no weights at all (nil)":  func(r *proto.StatWeightsResult) { r.Dps = nil },
+		"a weight from no samples": func(r *proto.StatWeightsResult) { r.SampleCounts.Stats[proto.Stat_StatAgility] = 0 },
 	}
 	for name, breakIt := range cases {
 		r := ok()
