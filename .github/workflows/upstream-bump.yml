@@ -1,6 +1,7 @@
 name: Upstream bump
 # Owner 2026-12-14: stay on the newest wowsims/forever release at all times. A newer release opens a pull request that
-# pins it (.github/scripts/upstream-bump.sh); merging it stays the owner's.
+# pins it (.github/scripts/upstream-bump.sh), and (owner 2026-12-16) merges it on a later pass once every check passed;
+# a failed check leaves it for the owner.
 on:
     schedule:
         - cron: "17 * * * *"
@@ -12,7 +13,8 @@ on:
                 default: true
 permissions:
     contents: write # push upstream/<tag>
-    pull-requests: write # open its pull request
+    pull-requests: write # open its pull request, comment on it
+    # contents: write above also lets it merge the pull request once every check passed
     actions: write # start test.yml on it
 concurrency:
     group: upstream-bump

@@ -69,3 +69,7 @@ jobs:
             - name: upstream-bump.sh
               working-directory: prepped-sim
               run: bash .github/scripts/upstream-bump_test.sh
+
+            - name: simgear-follow.sh's merge step
+              working-directory: prepped-sim
+              run: bash .github/scripts/simgear-follow_test.sh

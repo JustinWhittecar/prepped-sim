@@ -25,6 +25,9 @@ case "$*" in
     "pr list"*"--state all"*) out "${FX_SEEN:-[]}" ;;
     "pr list"*"--state open"*) out "${FX_OPEN:-[]}" ;;
     "pr create"*) echo "https://example.invalid/pull/9" ;;
+    "pr view"*statusCheckRollup*) out "${FX_CHECKS:-{\"statusCheckRollup\":[]\}}" ;;
+    "pr view"*comments*) out "${FX_COMMENTS:-{\"comments\":[]\}}" ;;
+    "pr merge"*) [ -z "${FX_MERGE_FAILS:-}" ] || exit 1 ;;
 esac
 GH
 chmod +x "$tmp/bin/gh"
@@ -34,7 +37,7 @@ fixture() {
     rm -rf "$tmp/origin.git" "$tmp/sim"
     git init -q --bare "$tmp/origin.git"
     mkdir -p "$tmp/sim/.github/scripts" "$tmp/sim/profile" "$tmp/sim/heal" "$tmp/sim/tank"
-    cp "$here/upstream-bump.sh" "$tmp/sim/.github/scripts/"
+    cp "$here/upstream-bump.sh" "$here/checks-verdict.sh" "$tmp/sim/.github/scripts/"
     echo v1.0.52 > "$tmp/sim/UPSTREAM_TAG"
     printf 'module x\n\nrequire (\n\tgithub.com/wowsims/forever v1.0.52\n)\n\nreplace github.com/wowsims/forever => ../src/forever\n' > "$tmp/sim/go.mod"
     for f in profile/specmap.json heal/specmap.json tank/specs.json; do
@@ -98,5 +101,37 @@ PATH="$tmp/bin:$PATH" GH_LOG="$tmp/gh.log" SIM_REPO=o/psim GH_TOKEN=x DRY_RUN=tr
 if ! logged "pr create" && ! logged "workflow run" && grep -q "(dry run) gh pr create" "$tmp/out" &&
     ! git -C "$tmp/origin.git" rev-parse -q --verify refs/heads/upstream/v1.0.57 > /dev/null; then
     ok "dry run changes nothing upstream"; else fail "dry run: $(cat "$tmp/gh.log")"; fi
+
+# Owner 2026-12-16: an open upstream/<tag> PR merges once every check on its head commit passed, then the pass ends.
+OPEN_BUMP='[{"number":61,"headRefName":"upstream/v1.0.57","headRefOid":"abc123","files":[{"path":"UPSTREAM_TAG"}]},{"number":54,"headRefName":"feat/hand","headRefOid":"def456","files":[{"path":"UPSTREAM_TAG"}]}]'
+PASSED='{"statusCheckRollup":[{"status":"COMPLETED","conclusion":"SUCCESS"},{"status":"COMPLETED","conclusion":"SUCCESS"}]}'
+fixture
+FX_LATEST=v1.0.60 FX_OPEN=$OPEN_BUMP FX_CHECKS=$PASSED run || fail "merge pass exited non-zero: $(cat "$tmp/out")"
+if logged "pr merge 61 -R o/psim --merge --delete-branch --match-head-commit abc123" && ! logged "pr merge 54" && ! logged "pr create"; then
+    ok "checks passed: the upstream PR merges (its head commit), the hand bump doesn't, no new PR this pass"
+else fail "merge: $(cat "$tmp/gh.log")"; fi
+for case in 'pending|{"statusCheckRollup":[{"status":"COMPLETED","conclusion":"SUCCESS"},{"status":"IN_PROGRESS","conclusion":""}]}' \
+    'none|{"statusCheckRollup":[]}' 'pending|{"statusCheckRollup":[{"state":"PENDING"}]}'; do
+    fixture
+    FX_LATEST=v1.0.60 FX_OPEN=$OPEN_BUMP FX_CHECKS=${case#*|} run || fail "${case%%|*} exited non-zero"
+    if ! logged "pr merge" && ! logged "pr comment" && grep -q "checks ${case%%|*}" "$tmp/out"; then
+        ok "checks ${case%%|*}: waits"; else fail "${case%%|*}: $(cat "$tmp/gh.log") $(cat "$tmp/out")"; fi
+done
+FAILED='{"statusCheckRollup":[{"status":"COMPLETED","conclusion":"SUCCESS"},{"status":"COMPLETED","conclusion":"FAILURE"}]}'
+fixture
+FX_LATEST=v1.0.60 FX_OPEN=$OPEN_BUMP FX_CHECKS=$FAILED run || fail "failed exited non-zero"
+if ! logged "pr merge" && logged "pr comment 61" && grep -q "a check failed" "$tmp/out"; then
+    ok "a failed check: not merged, one comment"; else fail "failed: $(cat "$tmp/gh.log")"; fi
+fixture
+FX_LATEST=v1.0.60 FX_OPEN=$OPEN_BUMP FX_CHECKS=$FAILED FX_COMMENTS='{"comments":[{"body":"<!-- upstream-bump: checks failed -->\nA check failed"}]}' run || fail "failed again exited non-zero"
+! logged "pr comment" && ok "a failed check, already said: no second comment" || fail "commented twice: $(cat "$tmp/gh.log")"
+fixture
+FX_LATEST=v1.0.60 FX_OPEN=$OPEN_BUMP FX_CHECKS=$PASSED FX_MERGE_FAILS=1 run || fail "merge refused exited non-zero"
+grep -q "won't merge" "$tmp/out" && ! logged "pr create" && ok "merge refused (new commit or conflict): reported, left open" || fail "refused: $(cat "$tmp/out")"
+fixture
+: > "$tmp/gh.log"
+PATH="$tmp/bin:$PATH" GH_LOG="$tmp/gh.log" SIM_REPO=o/psim GH_TOKEN=x DRY_RUN=true FX_LATEST=v1.0.60 FX_OPEN=$OPEN_BUMP FX_CHECKS=$PASSED \
+    bash "$tmp/sim/.github/scripts/upstream-bump.sh" > "$tmp/out" 2>&1 || fail "dry merge exited non-zero"
+! logged "pr merge" && grep -q "(dry run) gh pr merge 61" "$tmp/out" && ok "dry run: no merge" || fail "dry merge: $(cat "$tmp/gh.log")"
 
 [ "$fails" = 0 ] && echo "all passed" || { echo "$fails failed"; exit 1; }

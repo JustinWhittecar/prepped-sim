@@ -3,7 +3,8 @@ name: SimGear follow
 # .github/sim-specs.txt on that branch, a few at a time, with each spec's sim PR going into the simgear branch and
 # merged there, then comment on the SimGear PR once all are in (.github/scripts/simgear-follow.sh). Every 15 minutes
 # (owner 2026-12-09: hourly left a freed slot idle ~30 min per hand-off); a pass with nothing to do takes ~15 s.
-# Merging the SimGear PR into Prepped's main stays the owner's.
+# Once every spec is in with none failed and every check passed, it merges the PR into Prepped's main (owner
+# 2026-12-16); a failure leaves it for the owner. Releasing stays the owner's.
 # It follows weekly-rerun.yml's weekly/<date> PRs the same way (PREFIXES; a simgear/ PR goes first), and puts the sim
 # inputs on each followed PR that has none (RECORD), for the weekly check (docs/SPEC.md §7, "Weekly rerun").
 on:

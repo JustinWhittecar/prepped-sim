@@ -4,7 +4,11 @@
 # UPSTREAM_TAG, go.mod's require line and the "engine" line of profile/specmap.json, heal/specmap.json and
 # tank/specs.json. Its body lists the upstream files under ui/specs/ that changed between the two tags, since the spec
 # maps copy talents and options from them, and those copies need a reviewer's check. Then start test.yml on the branch
-# (a pull request opened with the workflow's token starts no workflow by itself). Merging stays the owner's.
+# (a pull request opened with the workflow's token starts no workflow by itself).
+#
+# Owner 2026-12-16: such a pull request merges on its own, on a later pass, once every check on its head commit has
+# passed (test.yml checks the spec maps' talent copies against upstream: upstreamcopy/). A failed check leaves it open
+# for the owner, with one comment saying so. A hand bump (any other branch) is never merged here.
 #
 # A release that already has an upstream/<tag> branch or pull request, open, merged or closed, is left alone, and so is
 # any release while an open pull request changes UPSTREAM_TAG (a hand bump such as #54).
@@ -17,6 +21,8 @@
 set -euo pipefail
 : "${SIM_REPO:?}" "${GH_TOKEN:?}"
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+# shellcheck source-path=SCRIPTDIR source=checks-verdict.sh
+. "$here/checks-verdict.sh"
 SIM_DIR=${SIM_DIR:-$here/../..}
 DRY_RUN=${DRY_RUN:-false}
 SUMMARY=${SUMMARY:-/dev/stdout}
@@ -24,6 +30,31 @@ say() { echo "$*"; [ "$SUMMARY" = /dev/stdout ] || echo "$*" >> "$SUMMARY"; }
 act() { if [ "$DRY_RUN" = true ]; then echo "(dry run) $*"; else "$@"; fi; }
 
 cd "$SIM_DIR"
+
+# 1. Open upstream/<tag> pull requests: merge the ones whose checks all passed.
+marker="<!-- upstream-bump: checks failed -->"
+while IFS=$'\t' read -r n head ref; do
+    [ -n "$n" ] || continue
+    v=$(checks_verdict "$SIM_REPO" "$n")
+    case "$v" in
+        passed)
+            if act gh pr merge "$n" -R "$SIM_REPO" --merge --delete-branch --match-head-commit "$head"; then
+                say "- merged #$n ($ref): every check passed. The next pass looks for a newer release."
+                exit 0
+            fi
+            say "- **#$n ($ref) won't merge** (a conflict, or a new commit since the checks): left open" ;;
+        failed)
+            say "- **#$n ($ref): a check failed**: left open for the owner"
+            if ! gh pr view "$n" -R "$SIM_REPO" --json comments --jq '.comments[].body' | grep -qF "$marker"; then
+                act gh pr comment "$n" -R "$SIM_REPO" --body "$marker
+A check failed on this pin, so it won't merge on its own. Fix the branch (a talent copy that upstream changed fails upstreamcopy/), and it merges on the next hourly pass once every check passes."
+            fi ;;
+        *) say "- #$n ($ref): checks $v; it merges once they all pass" ;;
+    esac
+done < <(gh pr list -R "$SIM_REPO" --state open --limit 50 --json number,headRefName,headRefOid \
+    --jq '.[] | select((.headRefName // "") | startswith("upstream/")) | [.number, .headRefOid, .headRefName] | @tsv')
+
+# 2. A newer release: open its pull request.
 pinned=$(tr -d '[:space:]' < UPSTREAM_TAG)
 latest=$(gh api repos/wowsims/forever/releases/latest --jq .tag_name)
 if [ -z "$latest" ] || [ "$latest" = "$pinned" ] ||
@@ -38,7 +69,7 @@ if [ -n "$seen" ] || git ls-remote --exit-code --heads origin "$branch" > /dev/n
     exit 0
 fi
 moving=$(gh pr list -R "$SIM_REPO" --state open --limit 100 --json number,files \
-    --jq '.[] | select(any(.files[]; .path == "UPSTREAM_TAG")) | "#\(.number)"' | paste -sd' ')
+    --jq '.[] | select(any((.files // [])[]; .path == "UPSTREAM_TAG")) | "#\(.number)"' | paste -sd' ')
 if [ -n "$moving" ]; then
     say "wowsims/forever $latest is out (pinned $pinned); open pull request $moving already moves the pin: left alone."
     exit 0
@@ -66,7 +97,7 @@ ${specs:-None.}
 
 The spec maps copy some talents and options from these files (a \`source\` line names each one). Check every simmed spec above against its \`presets.ts\` or \`defaults.siml\` at $latest and update the copy in this branch. Rotations are read from upstream's files, so they follow on their own.
 
-Opened by \`.github/workflows/upstream-bump.yml\`. test.yml runs on this branch. Merging is the owner's; the next weekly rerun then runs every spec on $latest."
+Opened by \`.github/workflows/upstream-bump.yml\`. test.yml runs on this branch, and the pull request merges on its own once every check passes (owner 2026-12-16); a failed check leaves it for the owner. The next weekly rerun then runs every spec on $latest."
 
 act git checkout -q -b "$branch"
 act git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
