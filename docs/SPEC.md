@@ -398,7 +398,7 @@ group (for example back −5.6 ± 0.2 and −6.1 ± 0.9, hands −0.5 ± 0.0 and
 |---|---|
 | Priest HOLY | Simmed (`holy_testing` build, HolyTalents). Confidence unsure: upstream calls the build a testing build; race Undead is the build's, not an owner choice. |
 | Priest DISCIPLINE | Simmed (`disc_testing` build, DiscTalents). Same caveats. Its shields count as raw healing, absorbing nothing. |
-| Paladin HOLY | Not simmed: no rotation upstream. A prepped-sim APL override (§4) could add one, with log evidence. |
+| Paladin HOLY | Simmed (`holy_testing` build from upstream 7720fb1, HolyTalents; owner 2026-12-14). Confidence unsure: upstream calls the build a testing build; race Human is the build's. Filed as `PALADIN_HOLY` (`data/sim/PALADIN_HOLY.lua`): `HOLY` is the Priest's. |
 | Shaman RESTORATION | Not simmed: no heals in upstream's build. Needs upstream work. |
 | Druid RESTORATION | Not simmed: no healing spells upstream. Needs upstream work. |
 
@@ -696,12 +696,24 @@ prepped-sim always follows the latest wowsims/forever release, and Tuesdays are 
   a SimGear rerun counts as a full rerun. A merged rerun PR with no record (older than this) counts as changed.
 - **On a change**, with no rerun PR open in Prepped, it creates `weekly/<date>` from main (one empty commit), opens a
   draft PR into main and starts simgear-follow, which runs every spec on that branch as it does for `simgear/*` (a
-  `simgear/*` PR goes first when both are open) and merges each sim PR into it. Merging into main stays the owner's.
+  `simgear/*` PR goes first when both are open) and merges each sim PR into it. Once every spec is in with
+  none failed and every check on the PR passed, it merges the PR into main (owner 2026-12-16: upstream updates merge on
+  their own); a failure leaves it for the owner. Players get it only with a release, which stays the owner's.
 - **A new wowsims/forever release** is picked up on the next Tuesday: the week's tag is a sim input, so a new tag
   alone reruns every spec on it, before the bump PR merges. simgear-follow dispatches every spec of a rerun with the
   `upstream` of that rerun's record, so one rerun never mixes tags even if main's pin moves while it runs; with no
   record it leaves `run.yml` its default, the pin. A rerun PR still open on Tuesday holds the week back: nothing
   starts, and the next Tuesday checks again.
+- **The pin bump** (owner 2026-12-14: stay on the newest wowsims/forever release at all times):
+  `.github/workflows/upstream-bump.yml` checks hourly. On a newer release it pushes `upstream/<tag>`, which moves
+  `UPSTREAM_TAG`, `go.mod` and the spec maps' `engine` lines, and opens a pull request listing the upstream
+  `ui/specs/` files that changed between the tags. It starts test.yml on the branch. A tag that already has an
+  `upstream/<tag>` pull request in any state, or any release while an open pull request changes `UPSTREAM_TAG`, is left
+  alone. Owner 2026-12-16: a later pass merges it once every check on its head commit passed (`checks-verdict.sh`); a
+  failed check leaves it open for the owner with one comment. The spec maps copy talents from upstream, so
+  `upstreamcopy/` fails while any copied talent string is no longer in its spec's upstream folder: an upstream preset
+  change stops the merge until the copy is updated. Copied options other than talents are not checked. The next weekly
+  rerun then sees the new pin.
 - `workflow_dispatch` defaults to `dry_run`: it prints the inputs, the stored record and what it would do.
 
 ## 8. Getting Forever right
@@ -821,7 +833,7 @@ The report also produces a **plain-language player changelog entry** for the rel
   two-hander, where they differ (warrior/dps: its `updateSoftCaps` makes a hard cap at 8). `pool` is the sheet percent:
   `melee`, `ranged`, or `spell` (the spec's school's hit, which includes spell hit). `base` is the reference profile's
   hit with no gear (talents, race, raid buffs, the run's consumables), from the engine's `ComputeStats`; the gear needs
-  `caps[1] - base`. Mage: v1.0.37 caps Arcane school hit at 17; wowsims/forever#1549 caps spell hit at 17 for every mage,
+  `caps[1] - base`. Mage: v1.0.52 caps spell hit at 17 for every mage (wowsims/forever#1549; v1.0.37 capped Arcane school hit),
   so all three read their school's hit against 17. No cap upstream, no `hit`: Protection Paladin, the healers and
   Survival (melee) (hunter/dps caps ranged hit only). `caps/caps_test.go` checks the table against the pinned checkout's
   `spec.ts` and presets, so a new tag that moves a number fails the tests until the table follows.

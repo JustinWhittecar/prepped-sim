@@ -97,7 +97,7 @@ func healerRuns(in healerInputs) (healerResult, error) {
 		memo = heal.NewMemo()
 	}
 	class, _, _ := strings.Cut(in.Spec.Prepped, " ")
-	key := in.Spec.Prepped[strings.LastIndex(in.Spec.Prepped, " ")+1:]
+	key := in.Spec.Key()
 	exclude := map[string]bool{"pvp": true, "profession": true}
 	for _, p := range healerProfiles {
 		d, err := heal.DemandFor("all", p, in.Pct)

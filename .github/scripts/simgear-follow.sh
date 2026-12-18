@@ -3,7 +3,10 @@
 # opened by Prepped's simgear-watch.yml), rerun every spec in SPECS on that branch, MAX at a time, with each spec's sim
 # PR going into the simgear branch, so the one SimGear PR ends up holding the new SimGear data and the sim rankings
 # made from it. Each pass: merge the sim PRs that landed in the branch, dispatch specs until MAX runs are going, and
-# once every spec is in, say so on the SimGear PR. Never touches main: merging the SimGear PR stays the owner's.
+# once every spec is in, say so on the SimGear PR. Then (owner 2026-12-16: upstream updates merge on their own) merge
+# the followed PR into Prepped's main once every spec's sim is in with none failed and every check on its head commit
+# passed (checks-verdict.sh); anything else leaves it for the owner. That reaches players only with a release, which
+# stays the owner's.
 #
 #   REPO          Prepped (JustinWhittecar/prepped)
 #   SPECS         the spec list (.github/sim-specs.txt)
@@ -23,6 +26,8 @@ set -euo pipefail
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 # shellcheck source-path=SCRIPTDIR source=sim-inputs.sh
 . "$here/sim-inputs.sh"
+# shellcheck source-path=SCRIPTDIR source=checks-verdict.sh
+. "$here/checks-verdict.sh"
 PREFIXES=${PREFIXES:-simgear/}
 DRY_RUN=${DRY_RUN:-false}
 SUMMARY=${SUMMARY:-/dev/stdout}
@@ -131,5 +136,26 @@ if [ $((done_ok + failed)) -eq "$total" ] && [ "$open_sims" -eq 0 ] && [ -n "${P
 Sim reruns for $branch are in: $done_ok of $total specs merged into this branch$failures. Ready for review and the in-game check."
         GH_TOKEN=$PREPPED_TOKEN act gh pr comment "$number" -R "$REPO" --body "$body"
         say "Commented on $REPO#$number: sims done."
+    fi
+fi
+
+# 4. Merge (owner 2026-12-16): every spec in with none failed, no sim PR still open into the branch, every check passed.
+if [ $((done_ok + failed)) -eq "$total" ] && [ "$open_sims" -eq 0 ] && [ -n "${PREPPED_TOKEN:-}" ]; then
+    if [ "$failed" -gt 0 ]; then
+        say "Not merging $REPO#$number: $failed spec(s) failed. Left for the owner."
+    else
+        v=$(GH_TOKEN=$PREPPED_TOKEN checks_verdict "$REPO" "$number")
+        case "$v" in
+            passed)
+                read -r draft head < <(GH_TOKEN=$PREPPED_TOKEN gh pr view "$number" -R "$REPO" --json isDraft,headRefOid --jq '"\(.isDraft) \(.headRefOid)"')
+                if [ "$draft" = true ]; then GH_TOKEN=$PREPPED_TOKEN act gh pr ready "$number" -R "$REPO"; fi
+                if GH_TOKEN=$PREPPED_TOKEN act gh pr merge "$number" -R "$REPO" --merge --delete-branch --match-head-commit "$head"; then
+                    say "Merged $REPO#$number ($branch) into main: every spec in, every check passed."
+                else
+                    say "**$REPO#$number won't merge** (a conflict, or a new commit since the checks): left for the owner."
+                fi ;;
+            failed) say "Not merging $REPO#$number: a check failed. Left for the owner." ;;
+            *) say "$REPO#$number: checks $v; it merges once they all pass." ;;
+        esac
     fi
 fi

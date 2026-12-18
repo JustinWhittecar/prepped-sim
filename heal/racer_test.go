@@ -21,6 +21,12 @@ func upstream() string {
 
 func priestRacer(t *testing.T, key, profile string, obj heal.Objective) (*heal.Racer, search.Set) {
 	t.Helper()
+	return healerRacer(t, key, profile, obj, "ui/specs/priest/healer/gear_sets/preraid.gear.json")
+}
+
+// healerRacer: the spec's racer on a Drakkisath demand profile, and upstream's gear file (under the checkout) as the set.
+func healerRacer(t *testing.T, key, profile string, obj heal.Objective, gear string) (*heal.Racer, search.Set) {
+	t.Helper()
 	spec, err := heal.SpecFor(key)
 	if err != nil {
 		t.Fatal(err)
@@ -33,7 +39,7 @@ func priestRacer(t *testing.T, key, profile string, obj heal.Objective) (*heal.R
 	if err != nil {
 		t.Fatal(err)
 	}
-	set, err := heal.GearSet(filepath.Join(upstream(), "ui/specs/priest/healer/gear_sets/preraid.gear.json"))
+	set, err := heal.GearSet(filepath.Join(upstream(), gear))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -77,9 +83,41 @@ func TestPriestRaceIsPairedAndRepeatable(t *testing.T) {
 	}
 }
 
-// Paladin, shaman and druid healers have no healing sim upstream: no player, and a reason.
+// Holy Paladin heals with upstream's raid-healing rotation (wowsims/forever 7720fb1, owner 2026-12-14), on upstream's
+// Holy gear set, and is filed under its own key: HOLY is the Priest's.
+func TestPaladinHeals(t *testing.T) {
+	s, err := heal.SpecFor("Paladin HOLY")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.Key() != "PALADIN_HOLY" {
+		t.Errorf("key = %q, want PALADIN_HOLY", s.Key())
+	}
+	for _, profile := range []string{"tank", "group"} {
+		r, set := healerRacer(t, "Paladin HOLY", profile, heal.Effective, "ui/specs/paladin/holy/gear_sets/default.gear.json")
+		out, v := r.Verdict(set, nil)
+		if out.RawHPS <= 0 || out.ManaSpent <= 0 || v.HPM <= 0 {
+			t.Errorf("Paladin HOLY %s: out %+v verdict %+v", profile, out, v)
+		}
+	}
+}
+
+// The Priest's keys stay the spec's last word.
+func TestPriestKeys(t *testing.T) {
+	for key, want := range map[string]string{"Priest HOLY": "HOLY", "Priest DISCIPLINE": "DISCIPLINE"} {
+		s, err := heal.SpecFor(key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if s.Key() != want {
+			t.Errorf("%s: key %q, want %q", key, s.Key(), want)
+		}
+	}
+}
+
+// Shaman and druid healers have no healing sim upstream: no player, and a reason.
 func TestUnsupportedHealers(t *testing.T) {
-	for _, key := range []string{"Paladin HOLY", "Shaman RESTORATION", "Druid RESTORATION"} {
+	for _, key := range []string{"Shaman RESTORATION", "Druid RESTORATION"} {
 		s, err := heal.SpecFor(key)
 		if err != nil {
 			t.Fatal(err)

@@ -1,0 +1,35 @@
+name: Upstream bump
+# Owner 2026-12-14: stay on the newest wowsims/forever release at all times. A newer release opens a pull request that
+# pins it (.github/scripts/upstream-bump.sh), and (owner 2026-12-16) merges it on a later pass once every check passed;
+# a failed check leaves it for the owner.
+on:
+    schedule:
+        - cron: "17 * * * *"
+    workflow_dispatch:
+        inputs:
+            dry_run:
+                description: Print what it would do; change nothing
+                type: boolean
+                default: true
+permissions:
+    contents: write # push upstream/<tag>
+    pull-requests: write # open its pull request, comment on it
+    # contents: write above also lets it merge the pull request once every check passed
+    actions: write # start test.yml on it
+concurrency:
+    group: upstream-bump
+    cancel-in-progress: false
+jobs:
+    bump:
+        runs-on: ubuntu-latest
+        timeout-minutes: 10
+        steps:
+            - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+            - name: Open a pull request for a newer wowsims/forever release
+              env:
+                  SIM_REPO: ${{ github.repository }}
+                  GH_TOKEN: ${{ github.token }}
+                  # A scheduled pass is a real one; a manual one is a dry run unless unticked.
+                  DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
+                  SUMMARY: ${{ github.step_summary }}
+              run: .github/scripts/upstream-bump.sh
