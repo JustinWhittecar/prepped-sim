@@ -21,7 +21,7 @@ Non-goals for now:
 | Engine | Upstream [wowsims/forever](https://github.com/wowsims/forever) (MIT, Go), used at a **pinned tag** as a dependency and not forked. `prepped-sim` is a **Go program that imports `sim/core` and `sim/core/bulk`**, because `wowsimcli` has no bulk or stat command (v1.0.25 only offers `sim`, `siml` and `decodelink`). CI checks out the tag and generates the protos first (`sim/core/proto/*.pb.go` is gitignored; see the `makefile` proto step). Fixes go upstream as PRs. Fork only if upstream refuses or stalls a fix that changes Prepped's numbers. |
 | Pipeline repo | New **public** repo `prepped-sim`. Holds the pinned engine tag, the reference profile, the spec map (§4), the Forever facts ledger, the search code, the overrides and the GitHub Actions workflows. Public so the Actions minutes are free. |
 | Compute | GitHub Actions standard runners: 4 vCPU each, at most 6 h per job. The limit of 20 jobs at once is **per account**, so Prepped's own CI shares it. Each bulk race runs inside one process. The exhaustive check (§5 step 3) is split across a matrix of shard jobs (2026-12-06, `run.yml`): it races in chunks of a fixed size, each shard job races whole chunks and returns each chunk's top rows, and the next job re-races the best 40 of them together; see §5 step 3. All jobs share seeds and the build, so their results compare. |
-| Trigger | Manual `workflow_dispatch`, given an upstream tag. A weekly scheduled run is added once manual runs are reliable. GitHub disables scheduled workflows in a public repo after 60 days with no activity. |
+| Trigger | Tuesdays at 9pm US Pacific (`.github/workflows/weekly-rerun.yml`, §7 "Weekly rerun"): the weekly run moves to the newest wowsims/forever tag prepped-sim builds and tests green on and reruns every spec when a sim input (that tag included) changed. Nothing else moves to a new tag: no per-tag or daily trigger (owner 2026-12-13). SimGear reruns (`simgear-follow.yml`) and manual `workflow_dispatch` runs use the tag their rerun recorded, or the pin. GitHub disables scheduled workflows in a public repo after 60 days with no activity. |
 | Handoff | A passing run opens a **PR against Prepped** with the regenerated data files and a change report, using a fine-grained PAT or a GitHub App token scoped to Prepped's contents and pull requests (`GITHUB_TOKEN` can't open a PR in another repo). The token also lets Prepped's own CI run on that PR. **The maintainer** reviews, merges, and releases through Prepped's normal tag → `release.yml` flow. Built 2026-12-06 (`run.yml` job `handoff`, `.github/scripts/handoff.sh`, tested by `handoff_test.sh`): after whichever stage finished the run, it takes the spec's `data/sim/<SPEC>.lua` and `report.md` from the run's artifact, and commits **only that spec's file** (owner, 2026-12-07: one file per spec, §10). The token is the secret `PREPPED_TOKEN` (fine-grained PAT, Prepped only, Contents + Pull requests read/write), given to that one step; a missing or expired token fails the step with "PREPPED_TOKEN missing/expired". Each spec has one rolling branch, `sim/<SPEC>`, rebuilt from the base plus the new file and force-pushed every run, so a re-run updates its open PR instead of opening another. The base is the input `prepped_base`, defaulting to `prepped_ref`, which defaults to **`main`** (owner, 2026-12-07). A base whose `Prepped.toc` doesn't list the spec's file fails the handoff, since the addon would never load it. A file byte-identical to the base's opens nothing. The PR body is the run's facts (run, upstream tag, seed, spec, K, exhaustive), the maintainer's checklist and report.md, cut at a line under GitHub's 65,536-character limit with a link to the artifact. A run that is not a full search (exhaustive off, or `exhaustive_slots` set) opens or turns the PR into a draft. The input `open_pr` (default on) skips the handoff for data-only runs. prepped-sim never merges or approves. |
 | Delivery | Results ship inside Prepped's data files. No website. If a run fails, **the last good data stays in place** with its provenance stamp (§10). |
 | Reproducibility | Every run uses a **fixed RNG seed** (`fixed_rng_seed`; the CLI picks a random seed unless one is set). The same seed, tag and inputs give identical results at any thread count (checked 2026-12-04: 502.12259431559335 DPS at GOMAXPROCS 1, 4 and 20). The change report records the seed, upstream tag, Go version and runner image. |
@@ -660,12 +660,31 @@ Do all of this every time a raid (or a raid's loot) is added:
 ### Weekly rerun
 
 Owner decision, 2026-12-11 (#48): every line of `.github/sim-specs.txt` reruns weekly, Tuesdays at 9pm US Pacific, but
-only when a sim input changed since the last full rerun; otherwise nothing runs. `.github/workflows/weekly-rerun.yml`
-(`.github/scripts/weekly-rerun.sh`):
+only when a sim input changed since the last full rerun; otherwise nothing runs. Owner decision, 2026-12-13:
+prepped-sim always follows the latest wowsims/forever release, and Tuesdays are when the version moves.
+`.github/workflows/weekly-rerun.yml`, two jobs:
 
-- **Inputs** (`.github/scripts/sim-inputs.sh`): `upstream`, the pinned tag (`UPSTREAM_TAG`); `prepped-sim`, a hash of
-  every package `cmd/prepped-sim` imports plus `go.mod`, `go.sum`, `UPSTREAM_TAG` and the prepped-sim action, without
-  tests, testdata or Markdown (so docs-only changes don't count), and `.github/sim-specs.txt`'s non-comment lines;
+- **Gate** (`.github/scripts/upstream-gate.sh`): the wowsims/forever tags newer than the pin, newest first, at most 3
+  (upstream ships several a day; the week checks once). For each, prepped-sim checked out against it as `test.yml`
+  does: upstream at the tag beside it, its protos generated, `go.mod` and `UPSTREAM_TAG` moved to it, then gofmt,
+  `go vet` and `go test`. The first that passes is the **week's tag**; none passing (or none newer), the week stays on
+  the pin. Logs go to the run's `gate-logs` artifact.
+- **Check** (`.github/scripts/weekly-rerun.sh`):
+  - **The bump PR**: one rolling draft PR here, branch `upstream/latest`, one commit on main moving `UPSTREAM_TAG` and
+    `go.mod` to the week's tag; moved to the next week's tag while it is open, closed once the pin is the week's tag.
+    Never merged by a workflow: merging stays the owner's. It moves the pin only; a spec map that should follow a new
+    upstream preset (talents, healing model, race) still needs its own PR. `test.yml` doesn't start on it (a PR the
+    workflow's own token pushes starts no workflow); the gate ran the same checks. Opening it needs the repository setting "Allow
+    GitHub Actions to create and approve pull requests" (Settings > Actions > General); without it the branch still
+    moves and the run summary says the PR couldn't be opened.
+  - **A newest tag that fails the gate**: one issue naming the tags that failed and the step, and the tag the week fell
+    back to; updated while it keeps failing, closed when the newest tag passes.
+- **Inputs** (`.github/scripts/sim-inputs.sh`): `upstream`, the tag the rerun runs on (the week's tag; the pin for a
+  SimGear rerun's record); `prepped-sim`, a hash of every package `cmd/prepped-sim` imports plus `go.mod` (less its
+  wowsims/forever line), `go.sum` and the prepped-sim action, without tests, testdata or Markdown (so docs-only changes
+  don't count), and `.github/sim-specs.txt`'s non-comment lines. The pin is left out of the hash because `upstream`
+  already names the tag that ran: merging a bump PR for a tag the weekly rerun already ran on starts no second rerun.
+  (The hash changed form on 2026-12-13, so the first Tuesday after counts `prepped-sim` as changed once.)
   `simgear`, Prepped main's SimGear pin; `raidloot`, the blob ID of Prepped's `Prepped/data/RaidLoot.lua` (a new
   raid); `export`, a hash of the blob IDs of Prepped's export side, which decides every run's candidates:
   `tools/sim_export.lua`, `tools/simexport_lib.lua` and `Prepped/data/*.lua` less `RaidLoot.lua` and the sim's own
@@ -677,11 +696,14 @@ only when a sim input changed since the last full rerun; otherwise nothing runs.
   a SimGear rerun counts as a full rerun. A merged rerun PR with no record (older than this) counts as changed.
 - **On a change**, with no rerun PR open in Prepped, it creates `weekly/<date>` from main (one empty commit), opens a
   draft PR into main and starts simgear-follow, which runs every spec on that branch as it does for `simgear/*` (a
-  `simgear/*` PR goes first when both are open) and merges each sim PR into it. Once every spec is in with none failed and every check on the PR passed, it merges
-  the PR into main (owner 2026-12-16: upstream updates merge on their own); a failure leaves it for the owner. Players
-  get it only with a release, which stays the owner's.
-- **A newer wowsims/forever release** alone starts no rerun: bumping the pin is a reviewed code change. The check opens
-  or updates one issue naming the release, and closes it once the pin is the latest.
+  `simgear/*` PR goes first when both are open) and merges each sim PR into it. Once every spec is in with
+  none failed and every check on the PR passed, it merges the PR into main (owner 2026-12-16: upstream updates merge on
+  their own); a failure leaves it for the owner. Players get it only with a release, which stays the owner's.
+- **A new wowsims/forever release** is picked up on the next Tuesday: the week's tag is a sim input, so a new tag
+  alone reruns every spec on it, before the bump PR merges. simgear-follow dispatches every spec of a rerun with the
+  `upstream` of that rerun's record, so one rerun never mixes tags even if main's pin moves while it runs; with no
+  record it leaves `run.yml` its default, the pin. A rerun PR still open on Tuesday holds the week back: nothing
+  starts, and the next Tuesday checks again.
 - **The pin bump** (owner 2026-12-14: stay on the newest wowsims/forever release at all times):
   `.github/workflows/upstream-bump.yml` checks hourly. On a newer release it pushes `upstream/<tag>`, which moves
   `UPSTREAM_TAG`, `go.mod` and the spec maps' `engine` lines, and opens a pull request listing the upstream

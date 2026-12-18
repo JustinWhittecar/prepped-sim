@@ -24,6 +24,8 @@
 set -euo pipefail
 : "${REPO:?}" "${SPECS:?}" "${MAX:?}" "${GH_TOKEN:?}"
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+# shellcheck source-path=SCRIPTDIR source=sim-inputs.sh
+. "$here/sim-inputs.sh"
 # shellcheck source-path=SCRIPTDIR source=checks-verdict.sh
 . "$here/checks-verdict.sh"
 PREFIXES=${PREFIXES:-simgear/}
@@ -51,8 +53,6 @@ esac
 
 # 0. The sim inputs this full rerun is made from, once per PR (weekly-rerun.sh puts them in its PR's body).
 if [ "${RECORD:-false}" = true ] && [ -n "${PREPPED_TOKEN:-}" ]; then
-    # shellcheck source-path=SCRIPTDIR source=sim-inputs.sh
-    . "$here/sim-inputs.sh"
     if [ -z "$(gh pr view "$number" -R "$REPO" --json body,comments --jq '.body, .comments[].body' | last_record)" ]; then
         if record=$(PREPPED_REPO=$REPO PREPPED_REF=$branch sim_inputs); then
             body="The sim inputs this full rerun is made from (prepped-sim \`docs/SPEC.md\` §7). prepped-sim's weekly rerun check compares against this record once this PR is merged.
@@ -82,6 +82,10 @@ else
     say "- no PREPPED_TOKEN: sim PRs into $branch are left for a person to merge"
 fi
 
+# The tag the rerun runs on: its record's upstream (the weekly run's gate tag, or the pin when the record was made), so
+# every spec of one rerun runs on one tag even if main's pin moves mid-rerun. No record: run.yml's default, the pin.
+rerun_tag=$(gh pr view "$number" -R "$REPO" --json body,comments --jq '.body, .comments[].body' | last_record | record_get upstream)
+
 # 2. Dispatch. A spec counts as started once any run.yml run is titled "<spec> @ <branch>" (run.yml's run-name),
 # whatever became of it: a failed run is reported, not retried, so a broken spec can't loop.
 runs=$(gh run list -w run.yml --limit 500 --json displayTitle,status,conclusion,databaseId)
@@ -108,6 +112,7 @@ while IFS= read -r line; do
     fi
     if [ "$active" -ge "$MAX" ]; then waiting=$((waiting + 1)); continue; fi
     args=(-f "spec=$spec" -f "prepped_ref=$branch" -f "prepped_base=$branch")
+    [ -z "$rerun_tag" ] || args+=(-f "upstream_tag=$rerun_tag")
     for kv in $extra; do args+=(-f "$kv"); done
     act gh workflow run run.yml --ref main "${args[@]}"
     say "- dispatched $spec"
