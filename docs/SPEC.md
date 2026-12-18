@@ -677,9 +677,21 @@ only when a sim input changed since the last full rerun; otherwise nothing runs.
   a SimGear rerun counts as a full rerun. A merged rerun PR with no record (older than this) counts as changed.
 - **On a change**, with no rerun PR open in Prepped, it creates `weekly/<date>` from main (one empty commit), opens a
   draft PR into main and starts simgear-follow, which runs every spec on that branch as it does for `simgear/*` (a
-  `simgear/*` PR goes first when both are open) and merges each sim PR into it. Merging into main stays the owner's.
-- **A newer wowsims/forever release** alone starts nothing: bumping the pin is a reviewed code change. The check opens
+  `simgear/*` PR goes first when both are open) and merges each sim PR into it. Once every spec is in with none failed and every check on the PR passed, it merges
+  the PR into main (owner 2026-12-16: upstream updates merge on their own); a failure leaves it for the owner. Players
+  get it only with a release, which stays the owner's.
+- **A newer wowsims/forever release** alone starts no rerun: bumping the pin is a reviewed code change. The check opens
   or updates one issue naming the release, and closes it once the pin is the latest.
+- **The pin bump** (owner 2026-12-14: stay on the newest wowsims/forever release at all times):
+  `.github/workflows/upstream-bump.yml` checks hourly. On a newer release it pushes `upstream/<tag>`, which moves
+  `UPSTREAM_TAG`, `go.mod` and the spec maps' `engine` lines, and opens a pull request listing the upstream
+  `ui/specs/` files that changed between the tags. It starts test.yml on the branch. A tag that already has an
+  `upstream/<tag>` pull request in any state, or any release while an open pull request changes `UPSTREAM_TAG`, is left
+  alone. Owner 2026-12-16: a later pass merges it once every check on its head commit passed (`checks-verdict.sh`); a
+  failed check leaves it open for the owner with one comment. The spec maps copy talents from upstream, so
+  `upstreamcopy/` fails while any copied talent string is no longer in its spec's upstream folder: an upstream preset
+  change stops the merge until the copy is updated. Copied options other than talents are not checked. The next weekly
+  rerun then sees the new pin.
 - `workflow_dispatch` defaults to `dry_run`: it prints the inputs, the stored record and what it would do.
 
 ## 8. Getting Forever right

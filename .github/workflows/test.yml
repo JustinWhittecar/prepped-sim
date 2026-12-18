@@ -2,6 +2,7 @@ name: Test
 on:
     push:
     pull_request:
+    workflow_dispatch: # upstream-bump.yml starts it on upstream/<tag>: its own push starts no workflow
 permissions:
     contents: read
 concurrency:
@@ -64,3 +65,11 @@ jobs:
             - name: weekly-rerun.sh, sim-inputs.sh, simgear-follow.sh's branch choice
               working-directory: prepped-sim
               run: bash .github/scripts/weekly-rerun_test.sh
+
+            - name: upstream-bump.sh
+              working-directory: prepped-sim
+              run: bash .github/scripts/upstream-bump_test.sh
+
+            - name: simgear-follow.sh's merge step
+              working-directory: prepped-sim
+              run: bash .github/scripts/simgear-follow_test.sh
