@@ -55,7 +55,11 @@ func Build(player *proto.Player, set search.Set, enchants search.Enchants, seed 
 		},
 		Encounter: &proto.Encounter{
 			Duration: 300, DurationVariation: 60, ExecuteProportion_20: 0.2, ExecuteProportion_35: 0.35,
-			Targets: []*proto.Target{core.FreshDefaultTargetConfig()},
+			// Hyjal Summit and its areas, as upstream's site fights (ui/sim/raid/encounter.ts), so zone-gated bonuses
+			// such as the Natural flasks' count (owner 2026-12-14).
+			ZoneId:    16597,
+			AreaTypes: []proto.AreaType{proto.AreaType_AreaTypeForestGrassland, proto.AreaType_AreaTypeMountainous},
+			Targets:   []*proto.Target{core.FreshDefaultTargetConfig()},
 		},
 		SimOptions: &proto.SimOptions{RandomSeed: seed},
 	}, nil

@@ -12,6 +12,7 @@ Warrior PROTECTION|k=8 exhaustive=false rows=20
 Paladin PROTECTION|k=8 exhaustive=false rows=20
 Priest HOLY|exhaustive=false rows=30
 Priest DISCIPLINE|exhaustive=false rows=30
+Paladin HOLY|exhaustive=false rows=30
 Druid FERAL_CAT|exhaustive=true row_items=narrow
 Druid BALANCE|exhaustive=true row_items=narrow
 Hunter BEAST_MASTERY|exhaustive=true row_items=narrow

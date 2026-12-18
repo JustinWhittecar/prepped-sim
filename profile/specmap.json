@@ -1,5 +1,5 @@
 {
-  "engine": "wowsims/forever v1.0.37",
+  "engine": "wowsims/forever v1.0.75",
   "comment": "Spec map (spec §4): Prepped spec key -> upstream player (protojson: class, talents, the spec oneof and its options, race) and APL file (under the upstream checkout). Values are upstream's own presets at the pinned tag (ui/specs/*/presets.ts, spec.ts, builds/). confidence: confident = one upstream preset is the obvious match; unsure = a guess between presets, or upstream's default rotation is a Simple rotation built on the APL, not the APL itself. settings (optional): an upstream setup (full .siml or .build.json) whose player options, reaction and channel-clip timings, distance and facing the row takes; the row's own player fields win. apl: .siml (an .apl.siml or a full setup), .apl.json or .build.json. Only rows with a race (owner's choice per spec; milestone 2's are provisional, upstream's own) can run.",
   "specs": [
     {"prepped": "Druid FERAL_CAT", "confidence": "confident",
@@ -74,7 +74,7 @@
      "source": "shaman/elemental: defaults.siml (StandardTalents, ROTATION_PRESET_DEFAULT); settings: defaults.siml; race: upstream preset's, provisional (milestone 2, 2026-12-07: owner to confirm)",
      "apl": "ui/specs/shaman/elemental/defaults.siml",
      "settings": "ui/specs/shaman/elemental/defaults.siml",
-     "player": {"class": "ClassShaman", "talentsString": "5500331023001351-05500001-053", "elementalShaman": {}, "race": "RaceWindshaperSkyborne"}},
+     "player": {"class": "ClassShaman", "talentsString": "3500331023101351-04-053150001001", "elementalShaman": {}, "race": "RaceWindshaperSkyborne"}},
     {"prepped": "Shaman ENHANCEMENT", "confidence": "confident",
      "source": "shaman/enhancement: defaults.siml (the Default build since v1.0.34, which replaced builds/default.build.json; talents and rotation); settings: defaults.siml (Windfury Weapon imbue, reaction 100 ms); race: upstream preset's, provisional (milestone 2, 2026-12-07: owner to confirm)",
      "apl": "ui/specs/shaman/enhancement/defaults.siml",
@@ -98,10 +98,10 @@
     {"prepped": "Warrior ARMS", "confidence": "unsure",
      "source": "warrior/dps: ArmsTalents, ARMS_DEFAULT_ROTATION; upstream's default rotation is Simple, which edits this APL; options and timings: presets.ts DefaultOptions + OtherDefaults; race: OtherDefaults', provisional (milestone 2, 2026-12-07: owner to confirm)",
      "apl": "ui/specs/warrior/dps/apls/arms.apl.json",
-     "player": {"class": "ClassWarrior", "talentsString": "30303213132215201-55050000002-2", "dpsWarrior": {"options": {"classOptions": {"queueDelay": 250, "startingRage": 50, "useBattleShout": true, "defaultStance": "WarriorStanceBerserker", "stanceSnapshot": true}}}, "race": "RaceOrc", "reactionTimeMs": 150, "reactionTimeMaxMs": 350, "distanceFromTarget": 25}},
+     "player": {"class": "ClassWarrior", "talentsString": "30303213132215201-05050005012-1", "dpsWarrior": {"options": {"classOptions": {"queueDelay": 250, "startingRage": 50, "useBattleShout": true, "defaultStance": "WarriorStanceBerserker", "stanceSnapshot": true}}}, "race": "RaceOrc", "reactionTimeMs": 150, "reactionTimeMaxMs": 350, "distanceFromTarget": 25}},
     {"prepped": "Warrior FURY", "confidence": "unsure",
      "source": "warrior/dps: FuryTalents (default), FURY_DEFAULT_ROTATION; default rotation is Simple; Fury 2H is a separate build; options and timings: presets.ts DefaultOptions + OtherDefaults; race: OtherDefaults', provisional (milestone 2, 2026-12-07: owner to confirm)",
      "apl": "ui/specs/warrior/dps/apls/fury.apl.json",
-     "player": {"class": "ClassWarrior", "talentsString": "30303213002-050530045122100231", "dpsWarrior": {"options": {"classOptions": {"queueDelay": 250, "startingRage": 50, "useBattleShout": true, "defaultStance": "WarriorStanceBerserker", "stanceSnapshot": true}}}, "race": "RaceOrc", "reactionTimeMs": 150, "reactionTimeMaxMs": 350, "distanceFromTarget": 25}}
+     "player": {"class": "ClassWarrior", "talentsString": "30303213102-050530035122100231", "dpsWarrior": {"options": {"classOptions": {"queueDelay": 250, "startingRage": 50, "useBattleShout": true, "defaultStance": "WarriorStanceBerserker", "stanceSnapshot": true}}}, "race": "RaceOrc", "reactionTimeMs": 150, "reactionTimeMaxMs": 350, "distanceFromTarget": 25}}
   ]
 }

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/JustinWhittecar/prepped-sim/search"
 	"github.com/wowsims/forever/sim/core/proto"
@@ -24,6 +25,17 @@ type Spec struct {
 	Reason     string `json:"reason,omitempty"` // unsupported: what upstream lacks
 	Build      string `json:"build,omitempty"`  // under the upstream checkout
 	Talents    string `json:"talents,omitempty"`
+	// FileKey: the key the spec's runs are filed under, when the spec's last word is another class's too (Paladin
+	// HOLY: PALADIN_HOLY, as Prepped reads <CLASS>_<SPEC> first; HOLY is the Priest's).
+	FileKey string `json:"key,omitempty"`
+}
+
+// Key: the spec's key in Prepped's data (data/sim/<key>.lua, ns.SimRankings[key]): FileKey, else the spec's last word.
+func (s Spec) Key() string {
+	if s.FileKey != "" {
+		return s.FileKey
+	}
+	return s.Prepped[strings.LastIndex(s.Prepped, " ")+1:]
 }
 
 // Simmed: whether upstream can sim the spec's healing.

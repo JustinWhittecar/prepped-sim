@@ -126,13 +126,36 @@ func TestAHealerRunRefusesWhatItCannotDo(t *testing.T) {
 	if _, err := healerRuns(in); err == nil || !strings.Contains(err.Error(), "quick mode") {
 		t.Errorf("exhaustive: %v", err)
 	}
-	pal, err := heal.SpecFor("Paladin HOLY")
+	sham, err := heal.SpecFor("Shaman RESTORATION")
 	if err != nil {
 		t.Fatal(err)
 	}
 	in = holyInputs(t, nil)
-	in.Spec = pal
+	in.Spec = sham
 	if _, err := healerRuns(in); err == nil || !strings.Contains(err.Error(), "can't sim") {
-		t.Errorf("Paladin HOLY: %v", err)
+		t.Errorf("Shaman RESTORATION: %v", err)
+	}
+}
+
+// A Holy Paladin run (owner 2026-12-14) is filed under PALADIN_HOLY for the class PALADIN, so it never lands in the
+// Priest's HOLY file.
+func TestAHolyPaladinRunIsFiledUnderItsOwnKey(t *testing.T) {
+	pal, err := heal.SpecFor("Paladin HOLY")
+	if err != nil {
+		t.Fatal(err)
+	}
+	in := holyInputs(t, nil)
+	in.Spec = pal
+	res, err := healerRuns(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Runs) != 2 {
+		t.Fatalf("runs: %d, want 2", len(res.Runs))
+	}
+	for _, r := range res.Runs {
+		if r.Spec != "PALADIN_HOLY" || r.Provenance.Class != "PALADIN" {
+			t.Errorf("%s run: spec %q class %q, want PALADIN_HOLY and PALADIN", r.Encounter, r.Spec, r.Provenance.Class)
+		}
 	}
 }

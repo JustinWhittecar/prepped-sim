@@ -398,7 +398,7 @@ group (for example back −5.6 ± 0.2 and −6.1 ± 0.9, hands −0.5 ± 0.0 and
 |---|---|
 | Priest HOLY | Simmed (`holy_testing` build, HolyTalents). Confidence unsure: upstream calls the build a testing build; race Undead is the build's, not an owner choice. |
 | Priest DISCIPLINE | Simmed (`disc_testing` build, DiscTalents). Same caveats. Its shields count as raw healing, absorbing nothing. |
-| Paladin HOLY | Not simmed: no rotation upstream. A prepped-sim APL override (§4) could add one, with log evidence. |
+| Paladin HOLY | Simmed (`holy_testing` build from upstream 7720fb1, HolyTalents; owner 2026-12-14). Confidence unsure: upstream calls the build a testing build; race Human is the build's. Filed as `PALADIN_HOLY` (`data/sim/PALADIN_HOLY.lua`): `HOLY` is the Priest's. |
 | Shaman RESTORATION | Not simmed: no heals in upstream's build. Needs upstream work. |
 | Druid RESTORATION | Not simmed: no healing spells upstream. Needs upstream work. |
 
@@ -811,7 +811,7 @@ The report also produces a **plain-language player changelog entry** for the rel
   two-hander, where they differ (warrior/dps: its `updateSoftCaps` makes a hard cap at 8). `pool` is the sheet percent:
   `melee`, `ranged`, or `spell` (the spec's school's hit, which includes spell hit). `base` is the reference profile's
   hit with no gear (talents, race, raid buffs, the run's consumables), from the engine's `ComputeStats`; the gear needs
-  `caps[1] - base`. Mage: v1.0.37 caps Arcane school hit at 17; wowsims/forever#1549 caps spell hit at 17 for every mage,
+  `caps[1] - base`. Mage: v1.0.52 caps spell hit at 17 for every mage (wowsims/forever#1549; v1.0.37 capped Arcane school hit),
   so all three read their school's hit against 17. No cap upstream, no `hit`: Protection Paladin, the healers and
   Survival (melee) (hunter/dps caps ranged hit only). `caps/caps_test.go` checks the table against the pinned checkout's
   `spec.ts` and presets, so a new tag that moves a number fails the tests until the table follows.
