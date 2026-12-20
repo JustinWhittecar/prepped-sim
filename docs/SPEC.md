@@ -607,8 +607,11 @@ What the logs say about the 12-07 warrior gap (+18.3% pooled), without new sims:
   top K. CI runs on the same inputs: **K 5**, 40.6 min (98 sims), and **K 8**, 42.1 min (103 sims), found the same best set,
   with no `MISS` line; K 8 costs 4% more and leaves room for the weights to move. Exhaustive is refused for tanks: tank races
   cull nothing, so step 3 would race its whole field (2^n combinations, n about 16).
-- **Precision 1%** unless `-precision` is given (`tankPrecision`): TMI varies far more per iteration than DPS, and at the DPS
-  default of 0.2% most lanes would run to the 40000 cap. At 1% the paired SE of a row or near alternative is about 6-7 TMI.
+- **Precision 2%** unless `-precision` is given (`tankPrecision`): TMI varies far more per iteration than DPS, and at the DPS
+  default of 0.2% most lanes would run to the 40000 cap. At 1% the paired SE of a row or near alternative was about 6-7 TMI
+  (UBRS model). Owner 2026-12-20: 2% (about a quarter of the iterations), because on Umbrinoth (22 targets, 493 s) the
+  bear's 1% run spent 2 h 32 min on the search and 1 h 17 min on the allowing cases and hit GitHub's 6 h job limit in
+  prepare (runs 50611540774, -542822, -544963, all cancelled). More near ties are the cost.
 - **Near-tie window: the shared 0.5%** (owner 2026-12-07), about 7 TMI on the first run's 1405. It sits near the TMI
   noise (the near alternatives' paired SE was 5.8-7.0 TMI at 1% precision), so bear near ties will be rare; accepted. It
   replaced a provisional 20 TMI (`NearTMI`, the tie rule's 3 paired SE).

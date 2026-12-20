@@ -14,8 +14,9 @@ import (
 )
 
 // tankPrecision: tank mode's -precision unless one is given, percent of the baseline's TMI (spec §6 "Tanks"). TMI
-// varies far more per iteration than DPS: at the DPS default (0.2%) most lanes would run to the 40000 cap.
-const tankPrecision = 1.0
+// varies far more per iteration than DPS: at the DPS default (0.2%) most lanes would run to the 40000 cap. 2% since
+// 2026-12-20 (owner): at 1% a Umbrinoth run (22 targets, 493 s) outran GitHub's 6 h job limit in prepare.
+const tankPrecision = 2.0
 
 // tankMode: tank mode's player (the tank spec map's) and profile (spec §6): upstream's default tank encounter, the
 // Barrow Deeps/Umbrinoth preset with its healing model (tank.Umbrinoth), and the threat floor from the calibration at
