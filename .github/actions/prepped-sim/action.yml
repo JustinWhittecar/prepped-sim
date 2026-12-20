@@ -113,7 +113,7 @@ runs:
                           echo "::error::$SPEC is a tank: dispatch with k 8 or more (spec §6 \"Tanks\"), not $K"
                           exit 1
                       fi
-                      args+=(-tank calibration/ubrs.json) ;;
+                      args+=(-tank calibration/umbrinoth.json) ;;
               esac
               if [ "$EXHAUSTIVE" = true ]; then args+=(-exhaustive); fi
               # Earlier jobs' chunk rows and races, replayed instead of raced again.

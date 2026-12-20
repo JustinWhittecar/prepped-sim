@@ -153,24 +153,34 @@ func Calibrate(kills []*Kill, order []int, files int, logs string) Calibration {
 			floors = append(floors, floor(k))
 		}
 	}
-	c.Threat = Threat{
+	c.Threat = ThreatFrom(floors)
+	return c
+}
+
+// ThreatFrom: the threat block for these per-kill floors: their distribution, and the floor at its 90th percentile.
+func ThreatFrom(floors []float64) Threat {
+	t := Threat{
 		Rule: "each kill's floor is the most threat per second any other player made on the boss (1 threat per damage) over " +
 			"their pull margin (110% melee, 130% ranged); floor_tps is the 90th percentile of the kills' floors",
 		MeleeMargin: MeleeMargin, RangedMargin: RangedMargin, PerKill: dist(floors),
 	}
-	c.Threat.Floor = round(c.Threat.PerKill.P90, 1)
-	return c
+	t.Floor = round(t.PerKill.P90, 1)
+	return t
+}
+
+// Margin: a player's pull margin.
+func Margin(melee bool) float64 {
+	if melee {
+		return MeleeMargin
+	}
+	return RangedMargin
 }
 
 // floor: the threat per second the kill's tank needed to keep every other player under their pull margin.
 func floor(k *Kill) float64 {
 	f := 0.0
 	for _, d := range k.DPS {
-		m := RangedMargin
-		if d.Melee {
-			m = MeleeMargin
-		}
-		f = max(f, d.PerSecond/m)
+		f = max(f, d.PerSecond/Margin(d.Melee))
 	}
 	return f
 }

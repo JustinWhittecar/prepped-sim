@@ -429,13 +429,19 @@ off the upstream checkout (its `db.json` preset, NPC and zone, and `umbrinoth.ts
 test until the constants follow it. The spec map no longer carries a healing model; every tank takes the preset's, as
 upstream's UI gives it to every tank spec. Consumables stay Prepped's plan (upstream's new Protection Warrior
 `BiSConsumables` default is not copied: Prepped's plan is the whole plan).
-- **Kept:** ranking by TMI among sets at or above the **threat floor**, still read from `calibration/ubrs.json` (589 TPS,
-  the UBRS logs' rule below; `-tank-floor` overrides it). Upstream has no floor. The raid keeps the reference raid's buffs
+- **Kept:** ranking by TMI among sets at or above the **threat floor** (`-tank-floor` overrides it). Upstream has no floor.
+- **The floor, refit** (owner 2026-12-19: "recalc from top 80% public logs since nerf"): `cmd/wclfloor` writes
+  `calibration/umbrinoth.json` from the public Warcraft Logs speed rankings for Umbrinoth (encounter 3488): the kills
+  since the December 16 raid hotfixes, the fastest 80% of them, each kill's floor by the UBRS rule below (the top
+  non-tank's own damage per second on the boss, pets left out, over 110% melee or 130% ranged: Mage, Warlock, Hunter,
+  Priest, Balance, Elemental), and the floor at their 90th percentile. On 2026-12-19: 34 ranked kills, 33 since the
+  hotfixes, 27 kept; per-kill floors p10 718, p50 822, p90 **932 TPS** (was 589 from UBRS), max 1002. The top non-tank was
+  a Subtlety Rogue in 16 of the 27. Rerun it as kills come in. The raid keeps the reference raid's buffs
   and debuffs (owner 2026-12-19: the debuff strip is gone, below); `InFrontOfTarget` stays on.
 - **Removed:** the log-fitted Custom Boss model (`tank.Model`, `Pool`, `Tune`, `Reference`, the "UBRS pooled" ranking
   boss), `tank.RaidHitScale` and `-tank-hit-scale` (and run.yml's `tank_hit_scale` input), and `cmd/tankcheck` (it
-  checked that model against the logs). `cmd/calibrate`, package `tanklog` and `calibration/ubrs.json` stay: the floor
-  comes from them. The sections below on the boss model, raid-sized hits and the model-vs-log check are the history
+  checked that model against the logs). `cmd/calibrate`, package `tanklog` and `calibration/ubrs.json` stay as the
+  history of the UBRS floor; tank runs read `calibration/umbrinoth.json`. The sections below on the boss model, raid-sized hits and the model-vs-log check are the history
   of the 2026-12-07 to 12-19 design.
 
 **Owner decisions, 2026-12-07:**
@@ -543,12 +549,12 @@ and the memo (its key holds the tank profile).
 **Outputs:** a tank run's `data/sim/<SPEC>.lua` entry carries `role = "tank"`, `metric = "tmi"`, `tmi` (the best set's), `tps`,
 `floor` and `boss` in place of `dps`. Its `slots`, `near` and `consumables` figures are TMI differences against the best set (negative: more damage
 taken). Items whose set falls under the floor go to `belowFloor = { [itemID] = true }` and are never ranked. Run it with
-`prepped-sim -spec "Druid FERAL_BEAR" -tank calibration/ubrs.json ...` (the calibration gives the floor; the encounter is
+`prepped-sim -spec "Druid FERAL_BEAR" -tank calibration/umbrinoth.json ...` (the calibration gives the floor; the encounter is
 upstream's Umbrinoth); the tank spec map is `tank/specs.json` (§4's map holds
 DPS specs).
 
 **Shipping: every tank spec** (owner 2026-12-10, #39; from 2026-12-07 to 12-10 the bear only, #12). `tank/specs.json`
-marks every row `ship`; the Run workflow's action runs a shipping tank spec with `-tank calibration/ubrs.json` through the
+marks every row `ship`; the Run workflow's action runs a shipping tank spec with `-tank calibration/umbrinoth.json` through the
 same staged workflow and handoff as any spec, and refuses a row not marked ship, an exhaustive tank run and K below 8.
 Each spec's file is `data/sim/<key>.lua` and its handoff branch `sim/<key>`, where the key is the row's `key` if it has
 one, else the spec name: Warrior and Paladin both have PROTECTION, so their rows say `WARRIOR_PROTECTION` and
