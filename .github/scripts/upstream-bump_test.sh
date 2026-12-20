@@ -25,7 +25,9 @@ case "$*" in
     "pr list"*"--state all"*) out "${FX_SEEN:-[]}" ;;
     "pr list"*"--state open"*) out "${FX_OPEN:-[]}" ;;
     "pr create"*) echo "https://example.invalid/pull/9" ;;
-    "pr view"*statusCheckRollup*) out "${FX_CHECKS:-{\"statusCheckRollup\":[]\}}" ;;
+    "api repos/"*"/check-runs"*) [ -z "${FX_API_FAILS:-}" ] || exit 1; out "${FX_COMMIT_RUNS:-{\"check_runs\":[]\}}" ;;
+    "api repos/"*"/status"*) out "${FX_STATUSES:-{\"statuses\":[]\}}" ;;
+    "pr view"*statusCheckRollup*) out "${FX_CHECKS:-{\"headRefOid\":\"abc123\",\"statusCheckRollup\":[]\}}" ;;
     "pr view"*comments*) out "${FX_COMMENTS:-{\"comments\":[]\}}" ;;
     "pr merge"*) [ -z "${FX_MERGE_FAILS:-}" ] || exit 1 ;;
 esac
@@ -104,20 +106,20 @@ if ! logged "pr create" && ! logged "workflow run" && grep -q "(dry run) gh pr c
 
 # Owner 2026-12-16: an open upstream/<tag> PR merges once every check on its head commit passed, then the pass ends.
 OPEN_BUMP='[{"number":61,"headRefName":"upstream/v1.0.57","headRefOid":"abc123","files":[{"path":"UPSTREAM_TAG"}]},{"number":54,"headRefName":"feat/hand","headRefOid":"def456","files":[{"path":"UPSTREAM_TAG"}]}]'
-PASSED='{"statusCheckRollup":[{"status":"COMPLETED","conclusion":"SUCCESS"},{"status":"COMPLETED","conclusion":"SUCCESS"}]}'
+PASSED='{"headRefOid":"abc123","statusCheckRollup":[{"status":"COMPLETED","conclusion":"SUCCESS"},{"status":"COMPLETED","conclusion":"SUCCESS"}]}'
 fixture
 FX_LATEST=v1.0.60 FX_OPEN=$OPEN_BUMP FX_CHECKS=$PASSED run || fail "merge pass exited non-zero: $(cat "$tmp/out")"
 if logged "pr merge 61 -R o/psim --merge --delete-branch --match-head-commit abc123" && ! logged "pr merge 54" && ! logged "pr create"; then
     ok "checks passed: the upstream PR merges (its head commit), the hand bump doesn't, no new PR this pass"
 else fail "merge: $(cat "$tmp/gh.log")"; fi
-for case in 'pending|{"statusCheckRollup":[{"status":"COMPLETED","conclusion":"SUCCESS"},{"status":"IN_PROGRESS","conclusion":""}]}' \
-    'none|{"statusCheckRollup":[]}' 'pending|{"statusCheckRollup":[{"state":"PENDING"}]}'; do
+for case in 'pending|{"headRefOid":"abc123","statusCheckRollup":[{"status":"COMPLETED","conclusion":"SUCCESS"},{"status":"IN_PROGRESS","conclusion":""}]}' \
+    'none|{"headRefOid":"abc123","statusCheckRollup":[]}' 'pending|{"headRefOid":"abc123","statusCheckRollup":[{"state":"PENDING"}]}'; do
     fixture
     FX_LATEST=v1.0.60 FX_OPEN=$OPEN_BUMP FX_CHECKS=${case#*|} run || fail "${case%%|*} exited non-zero"
     if ! logged "pr merge" && ! logged "pr comment" && grep -q "checks ${case%%|*}" "$tmp/out"; then
         ok "checks ${case%%|*}: waits"; else fail "${case%%|*}: $(cat "$tmp/gh.log") $(cat "$tmp/out")"; fi
 done
-FAILED='{"statusCheckRollup":[{"status":"COMPLETED","conclusion":"SUCCESS"},{"status":"COMPLETED","conclusion":"FAILURE"}]}'
+FAILED='{"headRefOid":"abc123","statusCheckRollup":[{"status":"COMPLETED","conclusion":"SUCCESS"},{"status":"COMPLETED","conclusion":"FAILURE"}]}'
 fixture
 FX_LATEST=v1.0.60 FX_OPEN=$OPEN_BUMP FX_CHECKS=$FAILED run || fail "failed exited non-zero"
 if ! logged "pr merge" && logged "pr comment 61" && grep -q "a check failed" "$tmp/out"; then
@@ -133,5 +135,25 @@ fixture
 PATH="$tmp/bin:$PATH" GH_LOG="$tmp/gh.log" SIM_REPO=o/psim GH_TOKEN=x DRY_RUN=true FX_LATEST=v1.0.60 FX_OPEN=$OPEN_BUMP FX_CHECKS=$PASSED \
     bash "$tmp/sim/.github/scripts/upstream-bump.sh" > "$tmp/out" 2>&1 || fail "dry merge exited non-zero"
 ! logged "pr merge" && grep -q "(dry run) gh pr merge 61" "$tmp/out" && ok "dry run: no merge" || fail "dry merge: $(cat "$tmp/gh.log")"
+
+# 2026-12-19, #59: test.yml started by workflow_dispatch failed, but the PR's statusCheckRollup leaves such runs out, so
+# the pass read "none" and waited forever. The head commit's own check runs and statuses count too.
+EMPTY='{"headRefOid":"abc123","statusCheckRollup":[]}'
+fixture
+FX_LATEST=v1.0.60 FX_OPEN=$OPEN_BUMP FX_CHECKS=$EMPTY FX_COMMIT_RUNS='{"check_runs":[{"status":"completed","conclusion":"failure"}]}' run || fail "dispatch failure exited non-zero"
+if ! logged "pr merge" && logged "api repos/o/psim/commits/abc123/check-runs" && logged "pr comment 61" && grep -q "a check failed" "$tmp/out"; then
+    ok "a dispatched run failed on the head commit (not in the PR rollup): failed, not merged"; else fail "dispatch failure: $(cat "$tmp/gh.log") $(cat "$tmp/out")"; fi
+fixture
+FX_LATEST=v1.0.60 FX_OPEN=$OPEN_BUMP FX_CHECKS=$PASSED FX_COMMIT_RUNS='{"check_runs":[{"status":"in_progress","conclusion":null}]}' run || fail "dispatch running exited non-zero"
+! logged "pr merge" && grep -q "checks pending" "$tmp/out" && ok "rollup passed, a dispatched run still going: waits" || fail "dispatch running: $(cat "$tmp/out")"
+fixture
+FX_LATEST=v1.0.60 FX_OPEN=$OPEN_BUMP FX_CHECKS=$EMPTY FX_COMMIT_RUNS='{"check_runs":[{"status":"completed","conclusion":"success"}]}' run || fail "dispatch passed exited non-zero"
+logged "pr merge 61" && ok "only a dispatched run, passed: merges" || fail "dispatch passed: $(cat "$tmp/gh.log")"
+fixture
+FX_LATEST=v1.0.60 FX_OPEN=$OPEN_BUMP FX_CHECKS=$PASSED FX_STATUSES='{"statuses":[{"state":"failure"}]}' run || fail "status failure exited non-zero"
+! logged "pr merge" && grep -q "a check failed" "$tmp/out" && ok "a failed commit status: not merged" || fail "status failure: $(cat "$tmp/out")"
+fixture
+FX_LATEST=v1.0.60 FX_OPEN=$OPEN_BUMP FX_CHECKS=$PASSED FX_API_FAILS=1 run || fail "unreadable exited non-zero"
+! logged "pr merge" && ! logged "pr comment" && grep -q "can't read its checks" "$tmp/out" && ok "commit checks unreadable: not merged" || fail "unreadable: $(cat "$tmp/out")"
 
 [ "$fails" = 0 ] && echo "all passed" || { echo "$fails failed"; exit 1; }

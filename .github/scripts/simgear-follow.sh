@@ -155,6 +155,7 @@ if [ $((done_ok + failed)) -eq "$total" ] && [ "$open_sims" -eq 0 ] && [ -n "${P
                     say "**$REPO#$number won't merge** (a conflict, or a new commit since the checks): left for the owner."
                 fi ;;
             failed) say "Not merging $REPO#$number: a check failed. Left for the owner." ;;
+            unreadable) say "**Not merging $REPO#$number: can't read its checks** (PREPPED_TOKEN needs checks and statuses read). Left for the owner." ;;
             *) say "$REPO#$number: checks $v; it merges once they all pass." ;;
         esac
     fi

@@ -23,6 +23,8 @@ case "$*" in
     "pr list"*"--base"*) out "${FX_SIMS:-[]}" ;;
     "pr list"*) out '[{"number":274,"headRefName":"simgear/0.22.0","createdAt":"2026-12-15T05:25:01Z"}]' ;;
     "run list"*) out "$FX_RUNS" ;;
+    "api repos/"*"/check-runs"*) [ -z "${FX_API_FAILS:-}" ] || exit 1; out "${FX_COMMIT_RUNS:-{\"check_runs\":[]\}}" ;;
+    "api repos/"*"/status"*) out "${FX_STATUSES:-{\"statuses\":[]\}}" ;;
     "pr view"*statusCheckRollup*) out "$FX_CHECKS" ;;
     "pr view"*isDraft*) out "{\"isDraft\":${FX_DRAFT:-false},\"headRefOid\":\"abc123\"}" ;;
     "pr view"*comments*) out '{"comments":[]}' ;;
@@ -33,8 +35,8 @@ printf 'FERAL_CAT\nFURY\n' > "$tmp/specs"
 runs() { # conclusions for FERAL_CAT and FURY
     printf '[{"displayTitle":"FERAL_CAT @ simgear/0.22.0","status":"completed","conclusion":"%s","databaseId":1},{"displayTitle":"FURY @ simgear/0.22.0","status":"%s","conclusion":"%s","databaseId":2}]' "$1" "$2" "$3"
 }
-PASSED='{"statusCheckRollup":[{"status":"COMPLETED","conclusion":"SUCCESS"},{"status":"COMPLETED","conclusion":"SUCCESS"}]}'
-FAILED='{"statusCheckRollup":[{"status":"COMPLETED","conclusion":"SUCCESS"},{"status":"COMPLETED","conclusion":"FAILURE"}]}'
+PASSED='{"headRefOid":"abc123","statusCheckRollup":[{"status":"COMPLETED","conclusion":"SUCCESS"},{"status":"COMPLETED","conclusion":"SUCCESS"}]}'
+FAILED='{"headRefOid":"abc123","statusCheckRollup":[{"status":"COMPLETED","conclusion":"SUCCESS"},{"status":"COMPLETED","conclusion":"FAILURE"}]}'
 run() {
     : > "$tmp/gh.log"
     PATH="$tmp/bin:$PATH" GH_LOG="$tmp/gh.log" REPO=o/prepped SPECS="$tmp/specs" MAX=8 GH_TOKEN=x PREPPED_TOKEN=y \
@@ -61,7 +63,13 @@ FX_RUNS=$(runs success in_progress "") FX_CHECKS=$PASSED run || fail "running ex
 FX_RUNS=$(runs success completed success) FX_CHECKS=$PASSED FX_SIMS='[{"number":300,"isDraft":false,"headRefName":"sim/FURY"}]' run || fail "open sim exited non-zero"
 ! logged "pr merge 274" && ok "a sim PR still merging into the branch: the update waits" || fail "open sim: $(cat "$tmp/gh.log")"
 
-FX_RUNS=$(runs success completed success) FX_CHECKS='{"statusCheckRollup":[{"status":"IN_PROGRESS","conclusion":""}]}' run || fail "pending exited non-zero"
+FX_RUNS=$(runs success completed success) FX_CHECKS='{"headRefOid":"abc123","statusCheckRollup":[{"status":"IN_PROGRESS","conclusion":""}]}' run || fail "pending exited non-zero"
 ! logged "pr merge" && grep -q "checks pending" "$tmp/out" && ok "checks pending: waits" || fail "pending: $(cat "$tmp/gh.log")"
+
+FX_RUNS=$(runs success completed success) FX_CHECKS='{"headRefOid":"abc123","statusCheckRollup":[]}' FX_COMMIT_RUNS='{"check_runs":[{"status":"completed","conclusion":"failure"}]}' run || fail "dispatch failure exited non-zero"
+! logged "pr merge" && grep -q "a check failed" "$tmp/out" && ok "a failed run on the head commit, not in the rollup: not merged" || fail "dispatch failure: $(cat "$tmp/out")"
+
+FX_RUNS=$(runs success completed success) FX_CHECKS=$PASSED FX_API_FAILS=1 run || fail "unreadable exited non-zero"
+! logged "pr merge" && grep -q "can't read its checks" "$tmp/out" && ok "commit checks unreadable: not merged" || fail "unreadable: $(cat "$tmp/out")"
 
 [ "$fails" = 0 ] && echo "all passed" || { echo "$fails failed"; exit 1; }

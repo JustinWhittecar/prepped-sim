@@ -15,6 +15,8 @@ permissions:
     contents: write # push upstream/<tag>
     pull-requests: write # open its pull request, comment on it
     # contents: write above also lets it merge the pull request once every check passed
+    checks: read # checks-verdict.sh reads the head commit's check runs
+    statuses: read # and its statuses
     actions: write # start test.yml on it
 concurrency:
     group: upstream-bump

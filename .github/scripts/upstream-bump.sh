@@ -49,6 +49,7 @@ while IFS=$'\t' read -r n head ref; do
                 act gh pr comment "$n" -R "$SIM_REPO" --body "$marker
 A check failed on this pin, so it won't merge on its own. Fix the branch (a talent copy that upstream changed fails upstreamcopy/), and it merges on the next hourly pass once every check passes."
             fi ;;
+        unreadable) say "- **#$n ($ref): can't read its checks** (the token needs checks and statuses read): left open" ;;
         *) say "- #$n ($ref): checks $v; it merges once they all pass" ;;
     esac
 done < <(gh pr list -R "$SIM_REPO" --state open --limit 50 --json number,headRefName,headRefOid \
