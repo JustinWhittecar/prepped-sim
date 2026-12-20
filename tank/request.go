@@ -71,11 +71,8 @@ func (p Profile) Boss() string {
 
 // Apply turns a reference request (profile.Build) into the tank one: the profile's encounter in place of the
 // reference's (its boss's zone, not Hyjal), the player tanking it in front of the boss, healed by the profile's
-// healing model. The raid keeps its buffs, but loses the debuffs that cut the boss's damage or swing rate
-// (Demoralizing Roar and Shout, Thunder Clap, Curse of Recklessness's attack power, Insect Swarm and Scorpid Sting's
-// misses, Hex of Weakness, Demoralizing Screech, Vindication), as tank mode always has: the tank's own Demoralizing
-// Roar or Shout and Thunder Clap come from its rotation. Upstream's tank defaults differ by spec here (Insect Swarm,
-// Vindication, Curse of Recklessness on for some); see docs/SPEC.md §6 "Tanks".
+// healing model. The raid keeps the reference raid's buffs and debuffs (owner 2026-12-19: Umbrinoth is a scripted
+// boss, not a log fit that already carried the groups' debuffs, so the ones that cut its damage or swing rate stay).
 func (p Profile) Apply(req *proto.RaidSimRequest) error {
 	if p.Encounter == nil || len(p.Encounter.Targets) == 0 {
 		return fmt.Errorf("tank profile has no encounter")
@@ -83,11 +80,6 @@ func (p Profile) Apply(req *proto.RaidSimRequest) error {
 	req.Encounter = googleProto.Clone(p.Encounter).(*proto.Encounter)
 	req.Raid.Tanks = []*proto.UnitReference{{Type: proto.UnitReference_Player, Index: 0}}
 	req.Raid.TargetDummies = 0
-	if req.Raid.Debuffs != nil {
-		d := req.Raid.Debuffs
-		d.DemoralizingRoar, d.DemoralizingShout, d.ThunderClap, d.CurseOfRecklessness = false, false, false, false
-		d.InsectSwarm, d.ScorpidSting, d.HexOfWeakness, d.DemoralizingScreech, d.Vindication = false, false, false, false, false
-	}
 	pl := req.Raid.Parties[0].Players[0]
 	pl.InFrontOfTarget = true
 	if p.Healing != nil {

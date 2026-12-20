@@ -431,7 +431,7 @@ upstream's UI gives it to every tank spec. Consumables stay Prepped's plan (upst
 `BiSConsumables` default is not copied: Prepped's plan is the whole plan).
 - **Kept:** ranking by TMI among sets at or above the **threat floor**, still read from `calibration/ubrs.json` (589 TPS,
   the UBRS logs' rule below; `-tank-floor` overrides it). Upstream has no floor. The raid keeps the reference raid's buffs
-  and tank mode's debuff strip (below); `InFrontOfTarget` stays on.
+  and debuffs (owner 2026-12-19: the debuff strip is gone, below); `InFrontOfTarget` stays on.
 - **Removed:** the log-fitted Custom Boss model (`tank.Model`, `Pool`, `Tune`, `Reference`, the "UBRS pooled" ranking
   boss), `tank.RaidHitScale` and `-tank-hit-scale` (and run.yml's `tank_hit_scale` input), and `cmd/tankcheck` (it
   checked that model against the logs). `cmd/calibrate`, package `tanklog` and `calibration/ubrs.json` stay: the floor
@@ -487,12 +487,11 @@ filled from the calibration:
 - **Spells** of other schools become one **magic spell** of the school that did most of that damage, even on [min, max] with the
   logs' mean and spread. `Tune` sims the model once and scales the swing timer and the spell's size so the sim's attempts and
   damage per second before mitigation match the logs (upstream reads cooldowns in whole seconds).
-- In a tank request (`tank.Profile.Apply`) the player tanks it, a healing model heals it, and the raid keeps its buffs but drops the
-  debuffs that cut boss damage or swing rate (Demoralizing Roar and Shout, Thunder Clap, Curse of Recklessness, Insect Swarm,
-  Scorpid Sting, Hex of Weakness, Demoralizing Screech, Vindication). The logs already carry those. (Still so on Umbrinoth,
-  2026-12-19, whose swing does scale with attack power: the tank's own Demoralizing Roar or Shout and Thunder Clap come
-  from its rotation. Upstream's tank defaults differ by spec: Protection Warrior's turn on Curse of Recklessness, Insect
-  Swarm and Vindication, the bear's Vindication. Open for the owner.)
+- In a tank request (`tank.Profile.Apply`) the player tanks it, a healing model heals it, and (until 2026-12-19) the raid kept
+  its buffs but dropped the debuffs that cut boss damage or swing rate (Demoralizing Roar and Shout, Thunder Clap, Curse of
+  Recklessness, Insect Swarm, Scorpid Sting, Hex of Weakness, Demoralizing Screech, Vindication), since the logs already
+  carried those. Owner 2026-12-19: on Umbrinoth the strip is gone and tanks get the reference raid's debuffs (Curse of
+  Recklessness stays off there, as for every spec: up in almost no logged kill).
 - **The ranking boss** (until raid logs exist): one model **pooled** over the level 62-63 UBRS bosses with physical melee (Rend,
   The Beast, Drakkisath, Valthalak; not Emberseer, whose melee is fire), at the reference level 63, 5 min ± 20%. Healing:
   the logged healing per second on that class's tanks of those bosses (394 HPS for bears), with upstream's healing model preset

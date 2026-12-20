@@ -193,3 +193,25 @@ func TestApplyDoesNotShareThePreset(t *testing.T) {
 		t.Errorf("changing a built request changed the profile")
 	}
 }
+
+// Owner 2026-12-19: tanks get the reference raid's debuffs, the ones that cut the boss's damage or swing rate
+// included (the old strip was for a log-fitted boss whose swings already carried them).
+func TestTanksKeepTheRaidsDebuffs(t *testing.T) {
+	for _, spec := range []string{"Druid FERAL_BEAR", "Warrior PROTECTION", "Paladin PROTECTION"} {
+		player, err := tank.Player(spec, upstream)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ref, err := profile.Build(player, search.Set{"main hand": 18420}, nil, 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := googleProto.Clone(ref.Raid.Debuffs)
+		if got := tankRequest(t, spec).Raid.Debuffs; !googleProto.Equal(got, want) {
+			t.Errorf("%s: tank debuffs %v, want the reference raid's %v", spec, got, want)
+		}
+		if d := ref.Raid.Debuffs; !d.DemoralizingRoar || !d.ThunderClap {
+			t.Errorf("%s: the reference raid has no Demoralizing Roar or Thunder Clap, so this test proves nothing", spec)
+		}
+	}
+}
