@@ -1,0 +1,27 @@
+{
+  "source": {
+    "logs": "public Forever Warcraft Logs speed rankings, encounter 3488: 34 ranked kills, 33 since 2026-12-16, the fastest 80% of those",
+    "files": 27,
+    "kills": 27,
+    "from": "2026-12-16",
+    "to": "2026-12-20",
+    "tool": "cmd/wclfloor"
+  },
+  "threat": {
+    "rule": "each kill's floor is the most threat per second any other player made on the boss (1 threat per damage) over their pull margin (110% melee, 130% ranged); floor_tps is the 90th percentile of the kills' floors",
+    "melee_margin": 1.1,
+    "ranged_margin": 1.3,
+    "per_kill": {
+      "n": 27,
+      "mean": 826.75,
+      "stdev": 83.21,
+      "p10": 718.22,
+      "p50": 822.32,
+      "p90": 931.82,
+      "min": 674.01,
+      "max": 1001.66
+    },
+    "floor_tps": 931.8
+  },
+  "bosses": []
+}

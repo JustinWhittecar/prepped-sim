@@ -43,7 +43,7 @@ var tier1Specs = map[proto.Class][]string{
 func tier1Player(t *testing.T, key string) *proto.Player {
 	t.Helper()
 	if slices.Contains(tank.Specs(), key) {
-		p, _, err := tank.Player(key, upstreamDir())
+		p, err := tank.Player(key, upstreamDir())
 		if err != nil {
 			t.Fatal(err)
 		}

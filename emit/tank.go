@@ -14,7 +14,7 @@ const RoleTank = "tank"
 type Tank struct {
 	TPS   float64 // the best set's threat per second
 	Floor float64 // the threat floor its rows were held to (TPS)
-	Boss  string  // the boss model's name ("UBRS pooled")
+	Boss  string  // the ranking encounter's boss ("Umbrinoth", upstream's Barrow Deeps/Umbrinoth preset)
 }
 
 // writeTank: a tank run's head: role, the best set's TMI (BestDPS holds its score, -TMI), TPS, the floor and boss.

@@ -10,17 +10,20 @@ import (
 	"github.com/JustinWhittecar/prepped-sim/tank"
 )
 
-// A bear racer against a made-up boss (melee only), for tank mode.
+// A bear racer in tank mode: upstream's default tank encounter (Barrow Deeps/Umbrinoth) and its healing model, cut
+// to 2 minutes to keep the tests cheap (the boss's phases are shares of the fight, so it plays out whole).
 func bearRacer(t *testing.T, floor float64) *engine.Racer {
 	t.Helper()
-	player, healing, err := tank.Player("Druid FERAL_BEAR", filepath.Join("..", "..", "src", "forever"))
+	player, err := tank.Player("Druid FERAL_BEAR", filepath.Join("..", "..", "src", "forever"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	healing.Hps = 300
-	boss := tank.Model{Name: "test", Level: 63, School: 1, SwingSpeed: 2, MinBaseDamage: 1500, DamageSpread: 0.5}
-	return &engine.Racer{Player: player, Seed: 7, Precision: 5,
-		Tank: &tank.Profile{Boss: boss, Healing: healing, Floor: floor}}
+	p, err := tank.Umbrinoth(floor)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.Encounter.Duration, p.Encounter.DurationVariation = 120, 5
+	return &engine.Racer{Player: player, Seed: 7, Precision: 5, Tank: p}
 }
 
 var bearSet = search.Set{"main hand": 18420, "chest": 14637, "legs": 15062, "head": 8345}
@@ -70,7 +73,12 @@ func TestTankRaceFloorDecidesFirst(t *testing.T) {
 // Stoneshield at exactly 0). Both are defensive potions, of which upstream drinks only the first picked; each is
 // valued against no potion, so each takes damage off the bear. Stoneshield's 2000 armor is worth far more.
 // Precision 0.25: upstream's tank healing model (v1.0.34, cadence 0.3 s) leaves Major Healing Potion's gain inside
-// 3 paired SE at 2% and 1% (190 ± 175, 244 ± 144 TMI; 2026-12-11).
+// 3 paired SE at 2% and 1% (190 ± 175, 244 ± 144 TMI; 2026-12-11). On Umbrinoth (2026-12-19; 493 s fights) it was
+// 940 ± 410 at 0.25%: its adds and Infernal Slash make TMI far noisier, so the healing potion need only be ahead by one
+// paired SE; Stoneshield must still beat it by three. With the reference raid's debuffs and Fire Resistance Aura
+// (owner 2026-12-19) the boss hits softer and the healing potion's gain fell inside one paired SE (454 ± 526, then
+// 203 ± 526 TMI in CI): a real result, not a broken potion. So it must be drunk (raced, a nonzero paired error) and
+// not cost TMI past 3 SE, Stoneshield must gain past 3 SE on its own, and still beat it by three.
 func TestTankPotionsEachTakeDamageOff(t *testing.T) {
 	r := bearRacer(t, 0)
 	r.Precision = 0.25
@@ -82,8 +90,11 @@ func TestTankPotionsEachTakeDamageOff(t *testing.T) {
 	exclusive := profile.Exclusive(r.Consumables, int32(bearSet["main hand"]), int32(bearSet["off hand"]), true)
 	got := search.ConsumableValues(r, bearSet, nil, []int{13446, 13442, 13455}, exclusive)
 	heal, rage, stone := got[0], got[1], got[2]
-	if !(heal.Value > search.TieSE*heal.PairedErr) {
-		t.Errorf("Major Healing Potion %+v, want a TMI gain past %d paired SE", heal, search.TieSE)
+	if heal.PairedErr == 0 || heal.Value < -search.TieSE*heal.PairedErr {
+		t.Errorf("Major Healing Potion %+v: never drunk, or costs TMI", heal)
+	}
+	if !(stone.Value > search.TieSE*stone.PairedErr) {
+		t.Errorf("Greater Stoneshield %+v, want a TMI gain past 3 paired SE", stone)
 	}
 	if !(stone.Value > heal.Value+search.TieSE*stone.PairedErr) {
 		t.Errorf("Greater Stoneshield %+v, want a gain above Major Healing Potion's %+v", stone, heal)

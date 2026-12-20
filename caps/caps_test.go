@@ -29,7 +29,7 @@ func player(t *testing.T, spec string) *proto.Player {
 	t.Helper()
 	for _, k := range tank.Specs() {
 		if k == spec {
-			p, _, err := tank.Player(spec, upstream)
+			p, err := tank.Player(spec, upstream)
 			if err != nil {
 				t.Fatal(err)
 			}
