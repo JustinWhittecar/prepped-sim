@@ -709,7 +709,7 @@ prepped-sim always follows the latest wowsims/forever release, and Tuesdays are 
   `UPSTREAM_TAG`, `go.mod` and the spec maps' `engine` lines, and opens a pull request listing the upstream
   `ui/specs/` files that changed between the tags. It starts test.yml on the branch. A tag that already has an
   `upstream/<tag>` pull request in any state, or any release while an open pull request changes `UPSTREAM_TAG`, is left
-  alone. Owner 2026-12-16: a later pass merges it once every check on its head commit passed (`checks-verdict.sh`); a
+  alone. Owner 2026-12-16: a later pass merges it once every check on its head commit passed (`checks-verdict.sh`: the pull request's rollup plus the commit's own check runs and statuses, since the rollup leaves out the dispatched test.yml; unreadable never merges); a
   failed check leaves it open for the owner with one comment. The spec maps copy talents from upstream, so
   `upstreamcopy/` fails while any copied talent string is no longer in its spec's upstream folder: an upstream preset
   change stops the merge until the copy is updated. Copied options other than talents are not checked. The next weekly
