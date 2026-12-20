@@ -59,7 +59,7 @@ The two databases have separate jobs:
 Every ranking is made against one shared reference profile. CI never sees a player's character.
 
 - **Encounter, single target:** one level-63 raid boss, 5 min ±20% (`duration 300`, `duration_variation 60`),
-  for every role.
+  for every role but the tanks, which run upstream's default tank encounter, Barrow Deeps/Umbrinoth (§6 "Tanks").
 - **Encounter, AoE:** 4 targets (`Encounter.targets` is a list), `duration 60`. No longer than about 1 min.
 - **Raid:** one faction-neutral raid with a standard 40-player raid's class buffs. Both factions have paladins and shamans, so the raid
   gets blessings **and** totems. **No world buffs**, because they don't apply in Forever raids. From the Forever raid logs
@@ -416,6 +416,28 @@ measured demand, not a full healing sim". See Prepped's `docs/prepped-sim-spec.m
 
 ### Tanks (milestone 4)
 
+**Ranking encounter: upstream's (owner 2026-12-19, "match upstream").** Every tank spec now runs against upstream's
+default tank encounter, the one a fresh Protection Warrior, Protection Paladin or Feral Bear session loads since upstream
+9576f59141 (v1.0.104): the **Barrow Deeps/Umbrinoth** preset (`sim/encounters/umbrinoth_ai.go`), with its adds (12 Fel
+Imps, an Enraged Felguard, 8 Felhunters) and **its healing model** (828 HPS, cadence 0.81 s ± 2.44, absorb 0.0255, 6 s
+burst window, Inspiration 0.244; the boss's AI shapes that budget over the fight's phases, EV-0317). `tank.Umbrinoth`
+builds it from upstream's preset registry (`core.PresetEncounters`) and adds what upstream's UI adds when it applies
+the preset (`ui/sim/raid/umbrinoth.ts`, `apply_build.ts`): **493 s ± 22** (the logged kill times), `ENCOUNTER_DEFAULTS`'
+execute proportions (0.2, 0.35), the boss's zone (The Barrow Deeps, 16871) and its areas (Haunted, Cavernous), the
+player tanking (`tanks = player 0`) and no target dummies. `TestTankRequestIsUpstreamsUmbrinoth` reads every one of these
+off the upstream checkout (its `db.json` preset, NPC and zone, and `umbrinoth.ts`), so an upstream change fails the
+test until the constants follow it. The spec map no longer carries a healing model; every tank takes the preset's, as
+upstream's UI gives it to every tank spec. Consumables stay Prepped's plan (upstream's new Protection Warrior
+`BiSConsumables` default is not copied: Prepped's plan is the whole plan).
+- **Kept:** ranking by TMI among sets at or above the **threat floor**, still read from `calibration/ubrs.json` (589 TPS,
+  the UBRS logs' rule below; `-tank-floor` overrides it). Upstream has no floor. The raid keeps the reference raid's buffs
+  and tank mode's debuff strip (below); `InFrontOfTarget` stays on.
+- **Removed:** the log-fitted Custom Boss model (`tank.Model`, `Pool`, `Tune`, `Reference`, the "UBRS pooled" ranking
+  boss), `tank.RaidHitScale` and `-tank-hit-scale` (and run.yml's `tank_hit_scale` input), and `cmd/tankcheck` (it
+  checked that model against the logs). `cmd/calibrate`, package `tanklog` and `calibration/ubrs.json` stay: the floor
+  comes from them. The sections below on the boss model, raid-sized hits and the model-vs-log check are the history
+  of the 2026-12-07 to 12-19 design.
+
 **Owner decisions, 2026-12-07:**
 - Start milestone 4 now, calibrated from the maintainer's existing dungeon logs, **UBRS** especially. Re-check against the raid
   that opens 2026-12-09.
@@ -467,7 +489,10 @@ filled from the calibration:
   damage per second before mitigation match the logs (upstream reads cooldowns in whole seconds).
 - In a tank request (`tank.Profile.Apply`) the player tanks it, a healing model heals it, and the raid keeps its buffs but drops the
   debuffs that cut boss damage or swing rate (Demoralizing Roar and Shout, Thunder Clap, Curse of Recklessness, Insect Swarm,
-  Scorpid Sting, Hex of Weakness, Demoralizing Screech, Vindication). The logs already carry those.
+  Scorpid Sting, Hex of Weakness, Demoralizing Screech, Vindication). The logs already carry those. (Still so on Umbrinoth,
+  2026-12-19, whose swing does scale with attack power: the tank's own Demoralizing Roar or Shout and Thunder Clap come
+  from its rotation. Upstream's tank defaults differ by spec: Protection Warrior's turn on Curse of Recklessness, Insect
+  Swarm and Vindication, the bear's Vindication. Open for the owner.)
 - **The ranking boss** (until raid logs exist): one model **pooled** over the level 62-63 UBRS bosses with physical melee (Rend,
   The Beast, Drakkisath, Valthalak; not Emberseer, whose melee is fire), at the reference level 63, 5 min ± 20%. Healing:
   the logged healing per second on that class's tanks of those bosses (394 HPS for bears), with upstream's healing model preset
@@ -518,7 +543,8 @@ and the memo (its key holds the tank profile).
 **Outputs:** a tank run's `data/sim/<SPEC>.lua` entry carries `role = "tank"`, `metric = "tmi"`, `tmi` (the best set's), `tps`,
 `floor` and `boss` in place of `dps`. Its `slots`, `near` and `consumables` figures are TMI differences against the best set (negative: more damage
 taken). Items whose set falls under the floor go to `belowFloor = { [itemID] = true }` and are never ranked. Run it with
-`prepped-sim -spec "Druid FERAL_BEAR" -tank calibration/ubrs.json ...`; the tank spec map is `tank/specs.json` (§4's map holds
+`prepped-sim -spec "Druid FERAL_BEAR" -tank calibration/ubrs.json ...` (the calibration gives the floor; the encounter is
+upstream's Umbrinoth); the tank spec map is `tank/specs.json` (§4's map holds
 DPS specs).
 
 **Shipping: every tank spec** (owner 2026-12-10, #39; from 2026-12-07 to 12-10 the bear only, #12). `tank/specs.json`
@@ -531,7 +557,7 @@ one, else the spec name: Warrior and Paladin both have PROTECTION, so their rows
 Open for the owner (#39): the reference races (Orc and Human are upstream's placeholders, and Orc is Horde while the runs
 are Alliance), and whether Protection Paladin takes v1.0.34+'s preset (talents `-05302102313501531-50233000201` and
 Protection Warrior's healing model; its row keeps v1.0.30's). Protection Warrior's row already has that healing model:
-it is the one v1.0.34 gave every tank. The bear keeps its own (#41).
+it is the one v1.0.34 gave every tank. The bear keeps its own (#41). (Superseded 2026-12-19: every tank takes the Umbrinoth preset's healing model, above.)
 
 **Warrior and paladin check, 2026-12-10** (#13, #39). Logs now run to 2026-12-09: 68 distinct UBRS kills (34 warrior-,
 29 bear-, 4 paladin-tanked, 1 by a tank of unknown class; copies across the archives counted once) and 2 Hyjal Summit kills (Bandalar and Old
@@ -615,14 +641,17 @@ a loaded desktop. All three ran to the end and wrote a tank `SimRankings.lua`.
 
 No best set came near the 589 TPS floor, so nothing fell below it in these runs.
 
-**Not modelled yet, or open:**
+**Not modelled yet, or open** (the first three are the retired UBRS model's, 2026-12-19):
 - Drakkisath's **Pierce Armor** (−75% armor) and **Rage**: the Custom Boss has no armor debuff, so his check fails. The ranking
   boss pools his swings before armor, so the debuff is left out there too.
 - Spikes from physical specials (folded into the melee). One magic spell per boss stands in for all of its spells.
 - `RaceTop` in tank mode races every row: no early culling. Exhaustive tank runs cost the full field; tanks run quick mode.
 - ~~Near ties use the DPS bound~~: **done** (#12), the shared 0.5% (owner 2026-12-07).
 - The change report (`report`) still labels figures DPS. Chance of death is not used.
-- The healing model's HPS is a fixed logged average, so TMI measures spikes net of steady healing.
+- ~~The healing model's HPS is a fixed logged average~~: on Umbrinoth the preset's healing model and the boss's AI
+  set it (828 HPS reference, shaped by phase, 2026-12-19).
+- Umbrinoth runs 493 s with 22 targets against the old 300 s with one: tank runs cost more per iteration. Check the first
+  CI tank run's wall time against the 40-min figures above.
 - ~~Potions in tank mode look wrong~~: **fixed** (#12, "Tank run settings" above): exclusive potions.
 - ~~Quick mode at K = 2 misses tier-set combinations~~: **fixed for the bear** (#12): K 8. Warrior and paladin (Battlegear
   of Heroism, Soulforge) need their own K check on their first runs (#39): K 8, then look for `MISS` lines.

@@ -1,3 +1,6 @@
+// Package tank is the tank role (spec §6, milestone 4): the tank spec map, and the request a tank set is simmed with,
+// upstream's default tank encounter (request.go). Ranking by TMI among sets at or above the threat floor is the
+// engine's (engine.Racer with Tank set).
 package tank
 
 import (
@@ -21,7 +24,6 @@ type specRow struct {
 	Key        string          `json:"key"`
 	Confidence string          `json:"confidence"`
 	APL        string          `json:"apl"`
-	Healing    json.RawMessage `json:"healing"`
 	Player     json.RawMessage `json:"player"`
 }
 
@@ -73,47 +75,43 @@ func Key(spec string) (string, error) {
 	return spec[strings.LastIndex(spec, " ")+1:], nil
 }
 
-// Player: the tank spec map's player for key with its APL read from the upstream checkout, and the spec's healing
-// model (its HPS left 0 for the caller to set).
-func Player(key, upstream string) (*proto.Player, *proto.HealingModel, error) {
+// Player: the tank spec map's player for key with its APL read from the upstream checkout. Its healing model is the
+// encounter's (Profile.Apply), as upstream's UI gives every tank the preset's.
+func Player(key, upstream string) (*proto.Player, error) {
 	raw, err := Row(key)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	var r specRow
 	if err := json.Unmarshal(raw, &r); err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	p := &proto.Player{}
 	if err := protojson.Unmarshal(r.Player, p); err != nil {
-		return nil, nil, fmt.Errorf("tank spec map %s: %w", key, err)
-	}
-	h := &proto.HealingModel{}
-	if err := protojson.Unmarshal(r.Healing, h); err != nil {
-		return nil, nil, fmt.Errorf("tank spec map %s healing: %w", key, err)
+		return nil, fmt.Errorf("tank spec map %s: %w", key, err)
 	}
 	path := filepath.Join(upstream, r.APL)
 	switch {
 	case strings.HasSuffix(r.APL, ".siml"):
 		f, err := siml.ReadFile(path)
 		if err != nil {
-			return nil, nil, err
+			return nil, err
 		}
 		p.Rotation = f.Rotation()
 	case strings.HasSuffix(r.APL, ".json"):
 		b, err := os.ReadFile(path)
 		if err != nil {
-			return nil, nil, err
+			return nil, err
 		}
 		p.Rotation = &proto.APLRotation{}
 		if err := (protojson.UnmarshalOptions{DiscardUnknown: true}).Unmarshal(b, p.Rotation); err != nil {
-			return nil, nil, fmt.Errorf("tank spec map %s APL: %w", key, err)
+			return nil, fmt.Errorf("tank spec map %s APL: %w", key, err)
 		}
 	default:
-		return nil, nil, fmt.Errorf("tank spec map %s: APL %q is neither .siml nor .json", key, r.APL)
+		return nil, fmt.Errorf("tank spec map %s: APL %q is neither .siml nor .json", key, r.APL)
 	}
 	if p.Rotation == nil || len(p.Rotation.PriorityList) == 0 {
-		return nil, nil, fmt.Errorf("tank spec map %s: APL %s has no priority list", key, r.APL)
+		return nil, fmt.Errorf("tank spec map %s: APL %s has no priority list", key, r.APL)
 	}
-	return p, h, nil
+	return p, nil
 }

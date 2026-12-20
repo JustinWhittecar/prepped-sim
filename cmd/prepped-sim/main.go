@@ -79,9 +79,8 @@ func main() {
 	memoOut := flag.String("memo-out", "", "sharded: write every race's answer here, for the next stage")
 	slotsCap := flag.Int("exhaustive-slots", 0, "TEST ONLY: give only the first n slots a runner-up in step 3 (2^n - 1 combinations); 0: all")
 	deferTasks := flag.Bool("defer-tasks", false, "sharded: leave every task this stage can't replay to the next shard round (every stage but the last)")
-	tankCal := flag.String("tank", "", "tank mode (spec §6): rank by TMI among sets at or above the threat floor, against the boss in this calibration (calibration/ubrs.json); -spec is a tank spec map key (tank/specs.json)")
+	tankCal := flag.String("tank", "", "tank mode (spec §6): rank by TMI among sets at or above the threat floor, against upstream's default tank encounter (Barrow Deeps/Umbrinoth); the floor from this calibration (calibration/ubrs.json); -spec is a tank spec map key (tank/specs.json)")
 	tankFloor := flag.Float64("tank-floor", 0, "tank mode: the threat floor in TPS; 0: the calibration's")
-	tankHitScale := flag.Float64("tank-hit-scale", tank.RaidHitScale, "tank mode: every boss swing this many times the fitted size, healing on the tank scaled with its intake (default: a raid boss's, tank.RaidHitScale); 1: as fitted")
 	faction := flag.String("faction", "Alliance", "the faction Prepped's export left the other side's items out for (spec §4: Alliance, the owner's); written as each run's faction")
 	flag.Parse()
 
@@ -169,7 +168,7 @@ func main() {
 	var player *proto.Player
 	var tankProfile *tank.Profile
 	if *tankCal != "" {
-		player, tankProfile = tankMode(*spec, *upstream, *tankCal, *tankFloor, *tankHitScale, *seed)
+		player, tankProfile = tankMode(*spec, *upstream, *tankCal, *tankFloor)
 		set := false
 		flag.Visit(func(f *flag.Flag) { set = set || f.Name == "precision" })
 		if !set {
@@ -486,7 +485,7 @@ func main() {
 	if tankProfile != nil {
 		tmi, tps := racer.TankFigures(out.Best, out.Enchants)
 		fmt.Printf("tank: best set %.1f TMI, %.1f TPS (floor %.1f)\n", tmi, tps, tankProfile.Floor)
-		run.Role, run.Tank = emit.RoleTank, &emit.Tank{TPS: tps, Floor: tankProfile.Floor, Boss: tankProfile.Boss.Name}
+		run.Role, run.Tank = emit.RoleTank, &emit.Tank{TPS: tps, Floor: tankProfile.Floor, Boss: tankProfile.Boss()}
 	}
 	lua, err := emit.Lua([]emit.Run{run})
 	must(err)

@@ -17,20 +17,24 @@ import (
 // varies far more per iteration than DPS: at the DPS default (0.2%) most lanes would run to the 40000 cap.
 const tankPrecision = 1.0
 
-// tankMode: tank mode's player (the tank spec map's) and profile (spec §6): the ranking boss from the calibration
-// at calPath, its healing and its threat floor (floor > 0 overrides the calibration's), its hits hitScale times the
-// fitted size (an experiment; 1: as fitted).
-func tankMode(spec, upstream, calPath string, floor, hitScale float64, seed int64) (*proto.Player, *tank.Profile) {
-	player, healing, err := tank.Player(spec, upstream)
+// tankMode: tank mode's player (the tank spec map's) and profile (spec §6): upstream's default tank encounter, the
+// Barrow Deeps/Umbrinoth preset with its healing model (tank.Umbrinoth), and the threat floor from the calibration at
+// calPath (floor > 0 overrides it).
+func tankMode(spec, upstream, calPath string, floor float64) (*proto.Player, *tank.Profile) {
+	player, err := tank.Player(spec, upstream)
 	must(err)
 	b, err := os.ReadFile(calPath)
 	must(err)
 	var cal tanklog.Calibration
 	must(json.Unmarshal(b, &cal))
-	p, err := tank.Reference(cal, spec, player, healing, floor, hitScale, seed)
+	if floor <= 0 {
+		floor = cal.Threat.Floor
+	}
+	p, err := tank.Umbrinoth(floor)
 	must(err)
-	fmt.Printf("tank mode: %s (%d kills %s to %s); boss %+v; healing %.0f HPS; threat floor %.1f TPS\n",
-		calPath, cal.Source.Kills, cal.Source.From, cal.Source.To, p.Boss, p.Healing.Hps, p.Floor)
+	fmt.Printf("tank mode: encounter %s (%d targets, %.0f s ± %.0f), healing %.0f HPS (the preset's); threat floor %.1f TPS (%s: %d kills %s to %s)\n",
+		p.Preset, len(p.Encounter.Targets), p.Encounter.Duration, p.Encounter.DurationVariation, p.Healing.Hps, p.Floor,
+		calPath, cal.Source.Kills, cal.Source.From, cal.Source.To)
 	fmt.Printf("tank mode: every DPS figure below is the score, -TMI (higher takes less damage)\n")
 	return player, p
 }

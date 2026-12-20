@@ -49,10 +49,6 @@ on:
                 description: Run ID the change report compares against (empty = the last successful run of this spec on this branch)
                 type: string
                 default: ''
-            tank_hit_scale:
-                description: Tank specs only - every ranking-boss swing this many times the fitted size, healing scaled with intake (empty = tank.RaidHitScale, a raid boss's; 1 = as fitted)
-                type: string
-                default: ''
             row_items:
                 description: Which items get per-slot rows - full (every candidate; tanks, healers) or narrow (DPS, #48 - only set pieces, weapons, relics, trinkets and on-use/proc items); .github/sim-specs.txt sets it per spec
                 type: choice
@@ -239,7 +235,6 @@ jobs:
                   exhaustive-slots: ${{ inputs.exhaustive_slots }}
                   shards: ${{ inputs.shards }}
                   slug: ${{ steps.names.outputs.slug }}
-                  tank-hit-scale: ${{ inputs.tank_hit_scale }}
                   row-items: ${{ inputs.row_items }}
                   rows: ${{ inputs.rows }}
 
@@ -308,7 +303,6 @@ jobs:
                   exhaustive-chunk: ${{ inputs.exhaustive_chunk }}
                   exhaustive-slots: ${{ inputs.exhaustive_slots }}
                   slug: ${{ needs.prepare.outputs.slug }}
-                  tank-hit-scale: ${{ inputs.tank_hit_scale }}
                   row-items: ${{ inputs.row_items }}
                   rows: ${{ inputs.rows }}
 
@@ -340,7 +334,6 @@ jobs:
                   exhaustive-slots: ${{ inputs.exhaustive_slots }}
                   shards: ${{ inputs.shards }}
                   slug: ${{ needs.prepare.outputs.slug }}
-                  tank-hit-scale: ${{ inputs.tank_hit_scale }}
                   row-items: ${{ inputs.row_items }}
                   rows: ${{ inputs.rows }}
 
@@ -376,7 +369,6 @@ jobs:
                   exhaustive-chunk: ${{ inputs.exhaustive_chunk }}
                   exhaustive-slots: ${{ inputs.exhaustive_slots }}
                   slug: ${{ needs.prepare.outputs.slug }}
-                  tank-hit-scale: ${{ inputs.tank_hit_scale }}
                   row-items: ${{ inputs.row_items }}
                   rows: ${{ inputs.rows }}
 
@@ -406,7 +398,6 @@ jobs:
                   exhaustive-slots: ${{ inputs.exhaustive_slots }}
                   shards: ${{ inputs.shards }}
                   slug: ${{ needs.prepare.outputs.slug }}
-                  tank-hit-scale: ${{ inputs.tank_hit_scale }}
                   row-items: ${{ inputs.row_items }}
                   rows: ${{ inputs.rows }}
 
