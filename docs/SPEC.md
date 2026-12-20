@@ -491,7 +491,8 @@ filled from the calibration:
   its buffs but dropped the debuffs that cut boss damage or swing rate (Demoralizing Roar and Shout, Thunder Clap, Curse of
   Recklessness, Insect Swarm, Scorpid Sting, Hex of Weakness, Demoralizing Screech, Vindication), since the logs already
   carried those. Owner 2026-12-19: on Umbrinoth the strip is gone and tanks get the reference raid's debuffs (Curse of
-  Recklessness stays off there, as for every spec: up in almost no logged kill).
+  Recklessness stays off there, as for every spec: up in almost no logged kill). The raid also gets Fire Resistance Aura for
+  every tank (owner 2026-12-19: upstream's Feral Bear Umbrinoth build has it; Prot Warrior's and Prot Paladin's don't).
 - **The ranking boss** (until raid logs exist): one model **pooled** over the level 62-63 UBRS bosses with physical melee (Rend,
   The Beast, Drakkisath, Valthalak; not Emberseer, whose melee is fire), at the reference level 63, 5 min ± 20%. Healing:
   the logged healing per second on that class's tanks of those bosses (394 HPS for bears), with upstream's healing model preset

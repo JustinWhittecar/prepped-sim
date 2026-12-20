@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/JustinWhittecar/prepped-sim/profile"
@@ -212,6 +213,23 @@ func TestTanksKeepTheRaidsDebuffs(t *testing.T) {
 		}
 		if d := ref.Raid.Debuffs; !d.DemoralizingRoar || !d.ThunderClap {
 			t.Errorf("%s: the reference raid has no Demoralizing Roar or Thunder Clap, so this test proves nothing", spec)
+		}
+	}
+}
+
+// Owner 2026-12-19: every tank gets Fire Resistance Aura, as upstream's Feral Bear Umbrinoth build does
+// (ui/specs/druid/feralbear/presets.ts DefaultRaidBuffs); the reference raid has none.
+func TestTanksGetFireResistanceAura(t *testing.T) {
+	bear, err := os.ReadFile(filepath.Join(upstream, "ui/specs/druid/feralbear/presets.ts"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(bear), "fireResistanceAura: true") {
+		t.Fatalf("upstream's bear presets no longer turn on Fire Resistance Aura: ask the owner again")
+	}
+	for _, spec := range []string{"Druid FERAL_BEAR", "Warrior PROTECTION", "Paladin PROTECTION"} {
+		if !tankRequest(t, spec).Raid.Buffs.FireResistanceAura {
+			t.Errorf("%s: no Fire Resistance Aura", spec)
 		}
 	}
 }

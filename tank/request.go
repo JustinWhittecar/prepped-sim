@@ -72,7 +72,8 @@ func (p Profile) Boss() string {
 // Apply turns a reference request (profile.Build) into the tank one: the profile's encounter in place of the
 // reference's (its boss's zone, not Hyjal), the player tanking it in front of the boss, healed by the profile's
 // healing model. The raid keeps the reference raid's buffs and debuffs (owner 2026-12-19: Umbrinoth is a scripted
-// boss, not a log fit that already carried the groups' debuffs, so the ones that cut its damage or swing rate stay).
+// boss, not a log fit that already carried the groups' debuffs, so the ones that cut its damage or swing rate stay),
+// plus Fire Resistance Aura (owner 2026-12-19: upstream's Feral Bear Umbrinoth build has it; all three tanks share it).
 func (p Profile) Apply(req *proto.RaidSimRequest) error {
 	if p.Encounter == nil || len(p.Encounter.Targets) == 0 {
 		return fmt.Errorf("tank profile has no encounter")
@@ -80,6 +81,10 @@ func (p Profile) Apply(req *proto.RaidSimRequest) error {
 	req.Encounter = googleProto.Clone(p.Encounter).(*proto.Encounter)
 	req.Raid.Tanks = []*proto.UnitReference{{Type: proto.UnitReference_Player, Index: 0}}
 	req.Raid.TargetDummies = 0
+	if req.Raid.Buffs == nil {
+		req.Raid.Buffs = &proto.RaidBuffs{}
+	}
+	req.Raid.Buffs.FireResistanceAura = true
 	pl := req.Raid.Parties[0].Players[0]
 	pl.InFrontOfTarget = true
 	if p.Healing != nil {
