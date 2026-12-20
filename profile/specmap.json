@@ -1,5 +1,5 @@
 {
-  "engine": "wowsims/forever v1.0.75",
+  "engine": "wowsims/forever v1.0.95",
   "comment": "Spec map (spec §4): Prepped spec key -> upstream player (protojson: class, talents, the spec oneof and its options, race) and APL file (under the upstream checkout). Values are upstream's own presets at the pinned tag (ui/specs/*/presets.ts, spec.ts, builds/). confidence: confident = one upstream preset is the obvious match; unsure = a guess between presets, or upstream's default rotation is a Simple rotation built on the APL, not the APL itself. settings (optional): an upstream setup (full .siml or .build.json) whose player options, reaction and channel-clip timings, distance and facing the row takes; the row's own player fields win. apl: .siml (an .apl.siml or a full setup), .apl.json or .build.json. Only rows with a race (owner's choice per spec; milestone 2's are provisional, upstream's own) can run.",
   "specs": [
     {"prepped": "Druid FERAL_CAT", "confidence": "confident",
@@ -67,9 +67,9 @@
      "apl": "ui/specs/rogue/dps/apls/default.apl.json",
      "player": {"class": "ClassRogue", "talentsString": "00530320201-3200132202012321551", "rogue": {"options": {"classOptions": {}}}, "race": "RaceHuman", "reactionTimeMs": 150, "reactionTimeMaxMs": 350, "distanceFromTarget": 5}},
     {"prepped": "Rogue SUBTLETY", "confidence": "unsure",
-     "source": "rogue/dps: TALENTS_SUB_HEMO (also Hemo Seal Fate), DEFAULT_APL; default rotation is Simple; timings: OtherDefaults (distance 5) and player.ts's reaction default; race: upstream's default for the class (its first race; no preset sets one), provisional (milestone 2, 2026-12-07: owner to confirm); talents: TALENTS_SUB_HEMO at v1.0.30 (named Subtlety Death Mark); poisons: Prepped's plan (prepped#110: Instant Poison VI main hand, Deadly Poison IV off hand, upstream's DefaultConsumables in ui/specs/rogue/dps/presets.ts)",
+     "source": "rogue/dps: TALENTS_SUB_NO_SLICE (the Subtlety Death Mark builds; also Death Mark with Slice, Hemo Seal Fate), DEFAULT_APL; default rotation is Simple; timings: OtherDefaults (distance 5) and player.ts's reaction default; race: upstream's default for the class (its first race; no preset sets one), provisional (milestone 2, 2026-12-07: owner to confirm); talents: TALENTS_SUB_NO_SLICE at v1.0.95 (TALENTS_SUB_HEMO renamed and split, upstream 221ef25b49); poisons: Prepped's plan (prepped#110: Instant Poison VI main hand, Deadly Poison IV off hand, upstream's DefaultConsumables in ui/specs/rogue/dps/presets.ts)",
      "apl": "ui/specs/rogue/dps/apls/default.apl.json",
-     "player": {"class": "ClassRogue", "talentsString": "005320011-320003-025210231321101151", "rogue": {"options": {"classOptions": {}}}, "race": "RaceHuman", "reactionTimeMs": 150, "reactionTimeMaxMs": 350, "distanceFromTarget": 5}},
+     "player": {"class": "ClassRogue", "talentsString": "005320012-320002-025210231321101151", "rogue": {"options": {"classOptions": {}}}, "race": "RaceHuman", "reactionTimeMs": 150, "reactionTimeMaxMs": 350, "distanceFromTarget": 5}},
     {"prepped": "Shaman ELEMENTAL", "confidence": "confident",
      "source": "shaman/elemental: defaults.siml (StandardTalents, ROTATION_PRESET_DEFAULT); settings: defaults.siml; race: upstream preset's, provisional (milestone 2, 2026-12-07: owner to confirm)",
      "apl": "ui/specs/shaman/elemental/defaults.siml",

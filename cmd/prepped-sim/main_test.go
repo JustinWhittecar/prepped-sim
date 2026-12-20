@@ -60,8 +60,9 @@ func TestUnmodelledTrinketsAreEstimated(t *testing.T) {
 
 // The pinned upstream's own data and code (engine's init registers its item effects): the trinkets the owner asked
 // about on 2026-12-08 all have upstream code, so they stay raced; on TMI a damage effect is worth nothing, and that is
-// the sim's answer, not a gap. Smotts' Compass (an on-use), Royal Seal of Eldre'Thalas (a stat aura) and the Gnomish
-// Death Ray (leftover_db.json, no effect data) have none.
+// the sim's answer, not a gap. Smotts' Compass (an on-use), 219326 (a proc) and the Gnomish Death Ray (leftover_db.json,
+// no effect data) have none. Royal Seal of Eldre'Thalas 18469 was the stat aura until v1.0.95 folded its Spirit into area
+// stats (upstream 6aaa03ab10); no trinket is a stat aura there.
 func TestPinnedUpstreamsUnmodelledTrinkets(t *testing.T) {
 	trinkets, err := crosscheck.LoadTrinketsDir(filepath.Join(upstreamDir(), "assets", "database"))
 	if err != nil {
@@ -71,13 +72,14 @@ func TestPinnedUpstreamsUnmodelledTrinkets(t *testing.T) {
 		t.Fatalf("%d trinkets in the pinned upstream's databases, want 200 or more", len(trinkets))
 	}
 	got := crosscheck.Unmodelled(trinkets, core.HasItemEffect)
-	for id, why := range map[int]string{4130: "on-use", 18469: "stat aura", 10645: "no effect data (leftover_db.json)"} {
+	for id, why := range map[int]string{4130: "on-use", 219326: "proc", 10645: "no effect data (leftover_db.json)"} {
 		if got[id] != why {
 			t.Errorf("%d: %q, want %q", id, got[id], why)
 		}
 	}
 	for id, name := range map[int]string{11815: "Hand of Justice", 13965: "Blackhand's Breadth",
-		272437: "Adaptive Combat Assistant", 22321: "Heart of Wyrmthalak", 10455: "Chained Essence of Eranikus"} {
+		272437: "Adaptive Combat Assistant", 22321: "Heart of Wyrmthalak", 10455: "Chained Essence of Eranikus",
+		18469: "Royal Seal of Eldre'Thalas"} {
 		if why, ok := got[id]; ok {
 			t.Errorf("%s %d estimated (%s), but upstream has code for it", name, id, why)
 		}
