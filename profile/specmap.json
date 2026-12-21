@@ -1,5 +1,5 @@
 {
-  "engine": "wowsims/forever v1.0.108",
+  "engine": "wowsims/forever v1.0.111",
   "comment": "Spec map (spec §4): Prepped spec key -> upstream player (protojson: class, talents, the spec oneof and its options, race) and APL file (under the upstream checkout). Values are upstream's own presets at the pinned tag (ui/specs/*/presets.ts, spec.ts, builds/). confidence: confident = one upstream preset is the obvious match; unsure = a guess between presets, or upstream's default rotation is a Simple rotation built on the APL, not the APL itself. settings (optional): an upstream setup (full .siml or .build.json) whose player options, reaction and channel-clip timings, distance and facing the row takes; the row's own player fields win. apl: .siml (an .apl.siml or a full setup), .apl.json or .build.json. Only rows with a race (owner's choice per spec; milestone 2's are provisional, upstream's own) can run.",
   "specs": [
     {"prepped": "Druid FERAL_CAT", "confidence": "confident",
