@@ -907,6 +907,26 @@ The report also produces a **plain-language player changelog entry** for the rel
   Healers (Holy and Discipline Priest, Holy Paladin: ranked on prepped-sim's own healing-demand model; Restoration Druid
   and Shaman: no upstream rotation) and Smite get none (`ep.Skipped`).
 
+- **Set bonus and item effect worths** (prepped#271 Phase 4, 2026-12-21; nothing uses them yet): what stats can't state,
+  measured by `cmd/worth` in run.yml's prepare job after the EP step, on the EP step's own reference (the same request:
+  upstream's preset gear, the run's consumables, tanks in Umbrinoth), so both are in one unit. Each worth is a paired
+  difference between two sims that differ in one thing (`UseLabeledRands`, so both draw the same random numbers):
+  `setValues = { [set ID] = { [pieces] = { v, se } } }` is a bonus on against off in the same gear, no piece worn, each on
+  its own on top of the set's smaller ones (as SimGear's `setBonusSims` are); every other set bonus is off in both.
+  Measured: bonuses package `sets` finds are not plain stats, of sets the candidates (the raid case's too) have the
+  pieces for. `effects = { [item ID] = { v, se } }` is the item in its slot against a copy with the same stats and weapon
+  and no effect, for every candidate upstream has effect code for. Not a raced row's delta less EP times stats: rows are
+  measured against the best set, so they hold no zero (a relic has no plain relic to compare with), EP doesn't price a
+  weapon's speed, and hit past the cap would read as effect. `v` is in `worthMetric`, `dps` or `tmi` (TMI taken off: more is better in both), with
+  `threat = { v, se }` in TPS for a tank. `worthPerEP` (`worthPerThreatEP`) is what one EP point is worth in that metric,
+  from the run's own EP: `v / worthPerEP` is in points. Not listed: not measured; 0: measured, does nothing. Also
+  `worthGear` and `worthUpstream`.
+  A case stops at a standard error of 0.05% of the metric (1,000 to 2,000 fights; 300 if the two sims never differ).
+  Sets go first, then trinkets and relics, then the rest by Prepped's rank; measuring stops after 5 minutes and what is
+  left is listed in the log as out of time. **It never touches the rankings**: a separate program, read only when the run
+  is emitted. A failure (stopped at 9 minutes) writes nothing, and the job summary says why. Healers and Smite have none,
+  as with EP.
+
 **Display**
 - Store the difference, but **show it as % of the best set's DPS**, which matches the existing "% of BiS" wording. The tooltip adds the raw figure.
 - Rows flagged "≈" show as **"≈ BiS"**, sort as ties, and **never trigger a bag arrow**.

@@ -79,3 +79,7 @@ jobs:
             - name: ep-step.sh
               working-directory: prepped-sim
               run: bash .github/scripts/ep-step_test.sh
+
+            - name: worth-step.sh
+              working-directory: prepped-sim
+              run: bash .github/scripts/worth-step_test.sh

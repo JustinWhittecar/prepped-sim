@@ -207,6 +207,9 @@ func TestFromResultIsEachWeightOverTheReferencesSigned(t *testing.T) {
 			t.Errorf("stdev %s = %v, want %v", k, sd[k], want)
 		}
 	}
+	if p := ep.PointWorth(res, w, ep.DPS); p != 2 {
+		t.Errorf("a point is worth %v DPS, want 2", p)
+	}
 	if len(got) != 4 {
 		t.Errorf("%d EPs, want the 3 weighed stats and the reference: %v", len(got), got)
 	}
@@ -234,6 +237,9 @@ func TestEachNameReadsItsOwnWeight(t *testing.T) {
 		t.Fatal(err)
 	}
 	ref := float64(proto.Stat_StatStamina + 1)
+	if p := ep.PointWorth(res, w, ep.TMI); p != ref {
+		t.Errorf("a point takes %v TMI off, want %v", p, ref)
+	}
 	seen := map[float64]string{}
 	check := func(name string, want float64) {
 		if math.Abs(got[name]-want/ref) > 1e-12 {
