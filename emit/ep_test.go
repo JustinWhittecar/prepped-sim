@@ -67,12 +67,36 @@ func TestTheRunsEPFieldsAreTheOnesPreppedReads(t *testing.T) {
 	r := cat()
 	r.EP = catEP()
 	r.EP.Drift = map[string]emit.Drift{"StatAgility": {Ours: 1.13324, Upstream: 0.9, Pct: 25.916}}
+	r.EP.Threat = &emit.ThreatEP{Values: map[string]float64{"StatStrength": 1}, Stdev: map[string]float64{"StatStrength": 0.01},
+		Reference: "StatStrength"}
 	check(t, lua(t, r), "FERAL_CAT.preraid.single", `
 local got = {}
 for k in pairs(R) do if k:match("^ep") then got[#got + 1] = k end end
 table.sort(got)
-eq(table.concat(got, " "), "ep epDrift epGear epMetric epReference epStdev epUpstream", "fields")
+eq(table.concat(got, " "), "ep epDrift epGear epMetric epReference epStdev epThreat epThreatReference epThreatStdev epUpstream", "fields")
 `)
+}
+
+// A tank's run carries threat EP beside its TMI EP; a run without it has no epThreat.
+func TestATanksRunCarriesItsThreatEP(t *testing.T) {
+	r := cat()
+	r.EP = catEP()
+	r.EP.Metric, r.EP.Reference = "tmi", "StatStamina"
+	r.EP.Values["StatStamina"], r.EP.Stdev["StatStamina"] = 1, 0.03
+	check(t, lua(t, r), "FERAL_CAT.preraid.single", `eq(R.epThreat, nil, "epThreat")`)
+	r.EP.Threat = &emit.ThreatEP{Values: map[string]float64{"StatStrength": 1, "StatAgility": 0.81234}, Reference: "StatStrength",
+		Stdev: map[string]float64{"StatStrength": 0.01, "StatAgility": 0.02}}
+	check(t, lua(t, r), "FERAL_CAT.preraid.single", `
+eq(R.epMetric, "tmi", "ep's own metric")
+eq(R.epReference, "StatStamina", "ep's own reference")
+eq(R.epThreat.StatAgility, 0.8123, "threat agility")
+eq(R.epThreatStdev.StatAgility, 0.02, "threat stdev")
+eq(R.epThreatReference, "StatStrength", "threat reference")
+`)
+	r.EP.Threat.Values["StatStrength"] = 2
+	if _, err := emit.Lua([]emit.Run{r}); err == nil {
+		t.Error("threat EP whose reference isn't 1: written")
+	}
 }
 
 func TestARunWithoutEPHasNone(t *testing.T) {

@@ -26,6 +26,8 @@ import (
 const (
 	DPS = "dps"
 	TMI = "tmi"
+	// TPS: a tank's threat, read from its TMI run (upstream measures every metric in one run). Not a run's own metric.
+	TPS = "tps"
 )
 
 // Weigh: what a spec weighs, from its spec.ts.
@@ -219,10 +221,20 @@ type File struct {
 	Seed       int64  `json:"seed"`
 	EP         Values `json:"ep"`
 	Stdev      Values `json:"stdev"`
-	Preset     string `json:"preset,omitempty"` // the preset the drift check compared against; empty: none
+	// Threat: a tank's TPS weights from the same runs, over the spec.ts reference stat; nil for DPS specs.
+	Threat *Threat `json:"threat,omitempty"`
+	Preset string  `json:"preset,omitempty"` // the preset the drift check compared against; empty: none
 	// Drift: the stats more than the tolerance from Preset (owner 2026-12-14: a recorded warning, not a block);
 	// empty when none.
 	Drift map[string]DriftValue `json:"drift,omitempty"`
+}
+
+// Threat: a tank's threat EP beside its TMI EP. TMI alone reads 0 for the stats that only make threat (Strength, attack
+// power, weapon DPS).
+type Threat struct {
+	Reference string `json:"reference"`
+	EP        Values `json:"ep"`
+	Stdev     Values `json:"stdev"`
 }
 
 // DriftValue: one stat past the drift check's tolerance: our EP and upstream's preset EP, both over the same
@@ -248,7 +260,7 @@ func Warnings(misses []Miss) map[string]DriftValue {
 // Values: EP by upstream proto name (StatStrength, PseudoStatMainHandDps).
 type Values map[string]float64
 
-// Reference: the stat a metric's EP is divided by: the spec's for DPS, Stamina for TMI, as upstream's Protection Warrior
+// Reference: the stat a metric's EP is divided by: the spec's for DPS and TPS, Stamina for TMI, as upstream's Protection Warrior
 // presets have it (warrior/protection ep_test.go: "TMI weights (Stamina = 1)"). Not Armor, upstream's DTPSReferenceStat:
 // against Umbrinoth a point of Armor takes too little off a bear's TMI to be told from noise, and every EP is divided
 // by the reference.
@@ -281,8 +293,11 @@ func FromResult(res *proto.StatWeightsResult, w Weigh, metric string) (Values, V
 		return nil, nil, fmt.Errorf("stat weights dropped %v: the reference weight could not be told from 0", res.GetDroppedMetrics())
 	}
 	values := res.GetDps()
-	if metric == TMI {
+	switch metric {
+	case TMI:
 		values = res.GetTmi()
+	case TPS:
+		values = res.GetTps()
 	}
 	weights, stdev, samples := values.GetWeights(), values.GetWeightsStdev(), res.GetSampleCounts()
 	ref := Reference(w, metric)
@@ -290,8 +305,8 @@ func FromResult(res *proto.StatWeightsResult, w Weigh, metric string) (Values, V
 	switch {
 	case math.IsNaN(refW) || refW == 0:
 		return nil, nil, fmt.Errorf("reference %s has weight %v", ref, refW)
-	case metric == DPS && refW < 0:
-		return nil, nil, fmt.Errorf("reference %s costs DPS (%v per point)", ref, refW)
+	case metric != TMI && refW < 0:
+		return nil, nil, fmt.Errorf("reference %s costs %s (%v per point)", ref, strings.ToUpper(metric), refW)
 	case metric == TMI && refW > 0:
 		return nil, nil, fmt.Errorf("reference %s adds TMI (%v per point)", ref, refW)
 	}

@@ -36,6 +36,9 @@ func readEP(path, spec, upstream string) (*emit.EP, error) {
 		}
 		e.Drift[k] = emit.Drift{Ours: d.Ours, Upstream: d.Upstream, Pct: d.Pct}
 	}
+	if f.Threat != nil {
+		e.Threat = &emit.ThreatEP{Values: f.Threat.EP, Stdev: f.Threat.Stdev, Reference: f.Threat.Reference}
+	}
 	if err := e.Check(); err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}

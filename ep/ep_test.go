@@ -284,6 +284,29 @@ func TestTMIEPIsOverStamina(t *testing.T) {
 	}
 }
 
+// A tank's threat EP comes from the same runs: TPS over the spec's reference stat, beside TMI's.
+func TestThreatEPIsTPSOverTheSpecsReference(t *testing.T) {
+	w := ep.Weigh{Stats: []proto.Stat{proto.Stat_StatStamina, proto.Stat_StatAgility}, Reference: proto.Stat_StatStrength}
+	res := result(nil, nil)
+	res.Tps = &proto.StatWeightValues{
+		Weights:      &proto.UnitStats{Stats: make([]float64, stats.ProtoStatsLen), PseudoStats: make([]float64, stats.PseudoStatsLen)},
+		WeightsStdev: &proto.UnitStats{Stats: make([]float64, stats.ProtoStatsLen), PseudoStats: make([]float64, stats.PseudoStatsLen)},
+	}
+	res.Tps.Weights.Stats[proto.Stat_StatStrength] = 2
+	res.Tps.Weights.Stats[proto.Stat_StatAgility] = 3
+	got, _, err := ep.FromResult(res, w, ep.TPS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got["StatStrength"] != 1 || got["StatAgility"] != 1.5 || got["StatStamina"] != 0 || len(got) != 3 {
+		t.Errorf("threat EP %v: want Strength 1, Agility 1.5, Stamina 0", got)
+	}
+	res.Tps.Weights.Stats[proto.Stat_StatStrength] = -2
+	if _, _, err := ep.FromResult(res, w, ep.TPS); err == nil {
+		t.Error("a reference that costs threat accepted")
+	}
+}
+
 func TestFromResultFailsClosed(t *testing.T) {
 	w := ep.Weigh{Stats: []proto.Stat{proto.Stat_StatAgility}, Reference: proto.Stat_StatStrength}
 	ok := func() *proto.StatWeightsResult {

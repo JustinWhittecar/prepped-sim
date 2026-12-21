@@ -886,7 +886,8 @@ The report also produces a **plain-language player changelog entry** for the rel
   before the search, so the weekly run computes it with no extra dispatch; the run emits `ep = { [StatAgility] = ... }`
   (each stat's weight over the reference's, signed, at 1e-4), `epStdev` (each EP's standard error: upstream's
   per-iteration paired stdev over the root of its samples, over the reference's weight), `epGear`, `epMetric`, `epReference` and
-  `epUpstream`. **Fails closed**: an error, a dropped metric, or a reference weight of 0 or with a standard error over 10% writes nothing. **Drift** is a
+  `epUpstream`. A tank also gets `epThreat`, `epThreatStdev` and `epThreatReference`: TPS weights from the same runs, over
+  the `spec.ts` reference (TMI reads 0 for Strength, attack power and weapon DPS). **Fails closed**: an error, a dropped metric, or a reference weight of 0 or with a standard error over 10% writes nothing. **Drift** is a
   recorded warning, not a block (owner 2026-12-14): a stat more than 15% from upstream's own preset EP for the spec
   (`presets.ts`, `feral_ep.ts`), over the same reference stat, is written as `epDrift = { [stat] = { ours, upstream,
   pct } }` beside the EP and listed in the run's job summary. Compared: the stats the preset values at 10% of the
