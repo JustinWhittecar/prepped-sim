@@ -876,6 +876,26 @@ The report also produces a **plain-language player changelog entry** for the rel
   Survival (melee) (hunter/dps caps ranged hit only). `caps/caps_test.go` checks the table against the pinned checkout's
   `spec.ts` and presets, so a new tag that moves a number fails the tests until the table follows.
 
+- **Stat weights (EP)** (prepped#271 Phase 1, 2026-12-14; Prepped reads them, nothing uses them yet): `cmd/ep` runs
+  upstream's `StatWeights` (`proto/api.proto` `StatWeightsRequest`) on the run's reference profile (§4, the run's
+  consumable plan) wearing upstream's own preset gear for the spec (`ep.Spec.Gear`: the gear the spec map's build or
+  setup wears, else its `spec.ts` default; owner 2026-12-14, follow upstream). It weighs `spec.ts`'s `epStats` and
+  `epPseudoStats` at the pinned tag, over its `epReferenceStat` (DPS specs); tanks weigh TMI in the encounter their
+  runs rank on (`tank.Umbrinoth`), over Stamina, as upstream's Protection Warrior presets do (a bear's Armor is worth
+  too little against Umbrinoth to divide by). 12,500 iterations at the run's seed. run.yml's prepare job runs it
+  before the search, so the weekly run computes it with no extra dispatch; the run emits `ep = { [StatAgility] = ... }`
+  (each stat's weight over the reference's, signed, at 1e-4), `epStdev` (each EP's standard error: upstream's
+  per-iteration paired stdev over the root of its samples, over the reference's weight), `epGear`, `epMetric`, `epReference` and
+  `epUpstream`. **Fails closed**: an error, a dropped metric, or a reference weight of 0 or with a standard error over 10% writes nothing. **Drift** is a
+  recorded warning, not a block (owner 2026-12-14): a stat more than 15% from upstream's own preset EP for the spec
+  (`presets.ts`, `feral_ep.ts`), over the same reference stat, is written as `epDrift = { [stat] = { ours, upstream,
+  pct } }` beside the EP and listed in the run's job summary. Compared: the stats the preset values at 10% of the
+  reference or more, but hit, expertise and spell penetration (upstream measures those below the cap; Prepped takes
+  caps from `hit`). Specs with no comparable preset (Mage, Warlock, the tanks) are not drift-checked. A failed EP step (stopped at 12 minutes) leaves the run's rankings to ship
+  without `ep`; the job summary says so and why.
+  Healers (Holy and Discipline Priest, Holy Paladin: ranked on prepped-sim's own healing-demand model; Restoration Druid
+  and Shaman: no upstream rotation) and Smite get none (`ep.Skipped`).
+
 **Display**
 - Store the difference, but **show it as % of the best set's DPS**, which matches the existing "% of BiS" wording. The tooltip adds the raw figure.
 - Rows flagged "≈" show as **"≈ BiS"**, sort as ties, and **never trigger a bag arrow**.

@@ -90,6 +90,9 @@ runs:
                   -candidates "$RUN/inputs/candidates.json" -consumables "$RUN/inputs/consumables.json"
                   -exhaustive-chunk "$CHUNK" -exhaustive-slots "$SLOTS" -row-items "$ROW_ITEMS" -rows "$ROWS")
               if [ -f "$RUN/inputs/enchants.json" ]; then args+=(-enchants "$RUN/inputs/enchants.json"); fi
+              # The spec's stat weights (run.yml's EP step, prepped#271), emitted with the run; none when that step
+              # skipped the spec (healers) or failed.
+              if [ -f "$RUN/inputs/ep.json" ]; then args+=(-ep "$RUN/inputs/ep.json"); fi
               # The raid case's pool (run.yml's export, when Prepped has a raids mode): every job of the run reads it,
               # so each replays the same raid case.
               if [ -f "$RUN/inputs/raid_candidates.json" ]; then args+=(-raid-candidates "$RUN/inputs/raid_candidates.json"); fi
