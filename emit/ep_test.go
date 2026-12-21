@@ -61,6 +61,20 @@ eq(n, 1, "only the drifting stat")
 	check(t, lua(t, r), "FERAL_CAT.preraid.single", `eq(R.epDrift, nil, "epDrift")`)
 }
 
+// The contract with Prepped: these are the ep* fields its Sim.ep reads (test/sim_ep_test.lua checks the same set against
+// a real sample). A field added or renamed here needs its reader there.
+func TestTheRunsEPFieldsAreTheOnesPreppedReads(t *testing.T) {
+	r := cat()
+	r.EP = catEP()
+	r.EP.Drift = map[string]emit.Drift{"StatAgility": {Ours: 1.13324, Upstream: 0.9, Pct: 25.916}}
+	check(t, lua(t, r), "FERAL_CAT.preraid.single", `
+local got = {}
+for k in pairs(R) do if k:match("^ep") then got[#got + 1] = k end end
+table.sort(got)
+eq(table.concat(got, " "), "ep epDrift epGear epMetric epReference epStdev epUpstream", "fields")
+`)
+}
+
 func TestARunWithoutEPHasNone(t *testing.T) {
 	check(t, lua(t, cat()), "FERAL_CAT.preraid.single", `
 eq(R.ep, nil, "ep")
