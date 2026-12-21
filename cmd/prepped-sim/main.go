@@ -509,11 +509,11 @@ func main() {
 		}
 	}
 	if len(enchValues) > 0 {
-		next.Enchants, next.NotSimmed, next.EnchantNames = map[string][]report.Row{}, map[string][]int{}, map[int]string{}
+		next.Enchants, next.NotSimmed, next.EnchantNames = map[string][]report.Row{}, map[string][]int{}, map[string]string{}
 	}
 	for slot, vs := range enchValues {
 		for _, v := range vs {
-			next.EnchantNames[v.ID] = enchName[fmt.Sprint(slot, v.ID)]
+			next.EnchantNames[report.EnchantKey(slot, v.ID)] = enchName[fmt.Sprint(slot, v.ID)]
 			if v.NotSimmed {
 				next.NotSimmed[slot] = append(next.NotSimmed[slot], v.ID)
 				continue
