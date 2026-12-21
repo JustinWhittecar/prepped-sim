@@ -705,7 +705,8 @@ prepped-sim always follows the latest wowsims/forever release, and Tuesdays are 
 - **Gate** (`.github/scripts/upstream-gate.sh`): the wowsims/forever tags newer than the pin, newest first, at most 3
   (upstream ships several a day; the week checks once). For each, prepped-sim checked out against it as `test.yml`
   does: upstream at the tag beside it, its protos generated, `go.mod` and `UPSTREAM_TAG` moved to it, then gofmt,
-  `go vet` and `go test`. The first that passes is the **week's tag**; none passing (or none newer), the week stays on
+  `go vet` and `go test`, then Prepped's item data from that tag's db.json (`item-data.sh`: Prepped's own generator, which
+  refuses a tag that lost over 5% of a class's items). The first that passes is the **week's tag**; none passing (or none newer), the week stays on
   the pin. Logs go to the run's `gate-logs` artifact.
 - **Check** (`.github/scripts/weekly-rerun.sh`):
   - **The bump PR**: one rolling draft PR here, branch `upstream/latest`, one commit on main moving `UPSTREAM_TAG` and
@@ -732,7 +733,8 @@ prepped-sim always follows the latest wowsims/forever release, and Tuesdays are 
 - **The record** of a full rerun is a ```` ```sim-inputs ```` block on its Prepped PR: in the body of a `weekly/<date>`
   PR, or a comment rerun-follow adds to one that has none. The check compares with the record on
   the newest `weekly/*` PR merged into Prepped's main, so a rerun counts once it is merged. A merged rerun PR with no record (older than this) counts as changed.
-- **On a change**, with no rerun PR open in Prepped, it creates `weekly/<date>` from main (one empty commit), opens a
+- **On a change**, with no rerun PR open in Prepped, it creates `weekly/<date>` from main with one commit, Prepped's item
+  data regenerated at the week's tag (below), opens a
   draft PR into main and starts rerun-follow, which runs every spec on that branch and merges each sim PR into it. Once every spec is in with
   none failed and every check on the PR passed, it merges the PR into main (owner 2026-12-16: upstream updates merge on
   their own); a failure leaves it for the owner. Players get it only with a release, which stays the owner's.
@@ -741,6 +743,14 @@ prepped-sim always follows the latest wowsims/forever release, and Tuesdays are 
   `upstream` of that rerun's record, so one rerun never mixes tags even if main's pin moves while it runs; with no
   record it leaves `run.yml` its default, the pin. A rerun PR still open on Tuesday holds the week back: nothing
   starts, and the next Tuesday checks again.
+- **Item data and sims share a tag** (#271). Prepped's `PreppedData_*` and `EnchantData.lua` move only on the weekly
+  branch, made from the db.json of the tag its sims run on, and both reach Prepped's main in that one PR. A pin that moves
+  mid-week changes nothing in Prepped: item data ahead of the rankings would be the drift this avoids. The gate is the
+  generator's count check, in three places: `test.yml` (a pin bump that fails it doesn't merge), the weekly gate (such a
+  tag isn't the week's) and the regeneration itself (if it fails, no rerun starts). `run.yml` stops a weekly run whose
+  item data is from another tag than its engine, and warns on any other ref (`item-tag.sh`). When upstream really did
+  drop or add that many items: look (`build_items.py --report`), then regenerate by hand in a Prepped PR with
+  `--allow-count`. Not covered: `RaidLoot.lua`, whose Wowhead loot lists aren't in the repo, is still built by hand.
 - **The pin bump** (owner 2026-12-14: stay on the newest wowsims/forever release at all times):
   `.github/workflows/upstream-bump.yml` checks hourly. On a newer release it pushes `upstream/<tag>`, which moves
   `UPSTREAM_TAG`, `go.mod` and the spec maps' `engine` lines, and opens a pull request listing the upstream

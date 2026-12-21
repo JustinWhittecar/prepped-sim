@@ -76,6 +76,21 @@ jobs:
               working-directory: prepped-sim
               run: bash .github/scripts/rerun-follow_test.sh
 
+            # A tag that lost items fails here, so upstream-bump.sh doesn't merge its pin.
+            - name: Check out Prepped
+              uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+              with:
+                  repository: JustinWhittecar/prepped
+                  path: prepped
+                  persist-credentials: false
+
+            - name: Prepped's item data at the pinned tag (written to a temp dir)
+              working-directory: prepped-sim
+              env:
+                  PREPPED_DIR: ${{ github.workspace }}/prepped
+                  DB_JSON: ${{ github.workspace }}/src/forever/assets/database/db.json
+              run: .github/scripts/item-data.sh "$(tr -d '[:space:]' < UPSTREAM_TAG)" "$(mktemp -d)"
+
             - name: ep-step.sh
               working-directory: prepped-sim
               run: bash .github/scripts/ep-step_test.sh

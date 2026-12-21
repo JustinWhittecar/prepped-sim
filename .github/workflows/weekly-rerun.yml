@@ -71,12 +71,20 @@ jobs:
                   echo "$RUNNER_TEMP/protoc/bin" >> "$GITHUB_PATH"
                   go install google.golang.org/protobuf/cmd/protoc-gen-go@v1.36.12
                   sudo apt-get update -q && sudo apt-get install -y -q luajit
+            - name: Prepped's main, for its item data
+              if: steps.when.outputs.go == 'true'
+              uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+              with:
+                  repository: JustinWhittecar/prepped
+                  path: prepped
+                  persist-credentials: false
             - name: Newest upstream tag prepped-sim passes on
               id: gate
               if: steps.when.outputs.go == 'true'
               working-directory: prepped-sim
               env:
                   LOG_DIR: ${{ runner.temp }}/gate-logs
+                  PREPPED_DIR: ${{ github.workspace }}/prepped
               run: .github/scripts/upstream-gate.sh
             - name: Keep the gate logs
               if: always() && steps.when.outputs.go == 'true'
@@ -99,14 +107,25 @@ jobs:
         steps:
             - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
               with:
+                  path: prepped-sim
                   persist-credentials: false
+            - name: Prepped's main, for its item data
+              uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+              with:
+                  repository: JustinWhittecar/prepped
+                  path: prepped
+                  persist-credentials: false
+            - name: Install luajit
+              run: sudo apt-get update -q && sudo apt-get install -y -q luajit
             - name: Bump PR, gate issue; compare the sim inputs, start a rerun if they changed
+              working-directory: prepped-sim
               env:
                   PREPPED_REPO: JustinWhittecar/prepped
                   SIM_REPO: ${{ github.repository }}
                   GH_TOKEN: ${{ github.token }}
                   PREPPED_TOKEN: ${{ secrets.PREPPED_TOKEN }}
                   SCHEDULE: ${{ github.event.schedule }}
+                  PREPPED_DIR: ${{ github.workspace }}/prepped
                   SIM_UPSTREAM: ${{ needs.gate.outputs.tag }}
                   UPSTREAM_NEWEST: ${{ needs.gate.outputs.newest }}
                   GATE_FAILURES: ${{ needs.gate.outputs.failures }}

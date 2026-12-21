@@ -142,6 +142,16 @@ jobs:
                       echo "run=$run"
                   } >> "$GITHUB_OUTPUT"
 
+            # The sims and Prepped's item data share a wowsims/forever tag: the weekly branch regenerates the data at the
+            # tag its runs get. A run by hand on another tag still goes, with a warning.
+            - name: Prepped's item data is from the engine's tag
+              working-directory: prepped
+              env:
+                  CLASS: ${{ steps.names.outputs.class }}
+                  WANT: ${{ steps.upstream.outputs.tag }}
+                  REF: ${{ inputs.prepped_ref }}
+              run: ../prepped-sim/.github/scripts/item-tag.sh "$CLASS" "$WANT" "$REF"
+
             - name: Export from Prepped
               working-directory: prepped
               env:

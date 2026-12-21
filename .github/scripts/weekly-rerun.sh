@@ -11,7 +11,8 @@
 #      Nothing to start.
 #   4. Compare this pass's sim inputs (sim-inputs.sh: for prepped-sim's checkout and Prepped's main) with the record
 #      on the newest rerun PR merged into Prepped's main. Same: nothing to do. Different, or no record: create
-#      weekly/<date> in Prepped from main (one empty commit, so a PR can be opened), open a draft PR into main with
+#      weekly/<date> in Prepped from main with one commit, Prepped's item data regenerated from this week's tag
+#      (item-data.sh; empty if nothing moved), so the items and the sims share a tag; open a draft PR into main with
 #      the record in its body, and start rerun-follow, which reruns every spec on it and merges each sim PR into it.
 #      Merging the weekly PR into main stays the owner's.
 #
@@ -20,6 +21,7 @@
 #   UPSTREAM_NEWEST the newest upstream tag (default SIM_UPSTREAM)
 #   GATE_FAILURES the gate's failed tags, one per line ("v1.0.60: go test failed"); empty: none
 #   PREPPED_REPO  Prepped (JustinWhittecar/prepped)
+#   PREPPED_DIR   a checkout of Prepped's main: the weekly branch starts from its commit
 #   SIM_REPO      this repo (owner/name), for the issue and the rerun-follow dispatch
 #   GH_TOKEN      this repo's token: read Prepped (public), issues, the bump branch and PR, dispatch rerun-follow
 #   PREPPED_TOKEN Prepped's PAT (contents + pull requests): the branch and the PR
@@ -206,13 +208,26 @@ if [ -z "${PREPPED_TOKEN:-}" ] && [ "$DRY_RUN" != true ]; then
     say "**No PREPPED_TOKEN: can't create the rerun branch in $PREPPED_REPO.**"
     exit 1
 fi
+# The item data at this week's tag, before anything is created: if it can't be made, no rerun starts (the sims and the
+# items would be from two tags). A dry run makes it elsewhere, so the checkout stays as it was.
+: "${PREPPED_DIR:?}"
+items_out=$PREPPED_DIR
+[ "$DRY_RUN" != true ] || items_out=$(mktemp -d)
+if ! made=$("$here/item-data.sh" "$SIM_UPSTREAM" "$items_out" 2>&1); then
+    say "**Prepped's item data can't be made from $SIM_UPSTREAM: no rerun started.**"
+    say "$made"
+    exit 1
+fi
+made=$(grep '^wrote ' <<< "$made")
+say "$made"
 date=$(pt +%F)
 branch="weekly/$date"
 n=1
 while gh api "repos/$PREPPED_REPO/git/matching-refs/heads/$branch" --jq "map(select(.ref == \"refs/heads/$branch\")) | length" | grep -qx 1; do
     n=$((n + 1)); branch="weekly/$date-$n"
 done
-body="Weekly full sim rerun: every spec in prepped-sim's \`.github/sim-specs.txt\`, because a sim input changed since the last full rerun merged into main:$changed
+weekly_body() { cat << EOF
+Weekly full sim rerun: every spec in prepped-sim's \`.github/sim-specs.txt\`, because a sim input changed since the last full rerun merged into main:$changed
 
 prepped-sim's rerun-follow reruns each spec on this branch, a few at a time, merges each spec's sim PR in here and comments once all are in.
 
@@ -223,21 +238,45 @@ prepped-sim's rerun-follow reruns each spec on this branch, a few at a time, mer
 - [ ] CHANGELOG entry under \`[Unreleased]\`
 - [ ] Mark ready, merge (never done by the workflow)
 
+Item data, regenerated from the same tag the sims run on ($SIM_UPSTREAM):
+
+$made
+
 The sim inputs this rerun is made from (prepped-sim \`docs/SPEC.md\` §7). The next weekly check compares against this record once this PR is merged:
 
 $(record_block "$current")
-Opened by prepped-sim's \`.github/workflows/weekly-rerun.yml\`${RUN_URL:+: $RUN_URL}"
-say "Would start: branch **$branch** from $PREPPED_REPO main, a draft PR into main, then rerun-follow."
+Opened by prepped-sim's \`.github/workflows/weekly-rerun.yml\`${RUN_URL:+: $RUN_URL}
+EOF
+}
+say "Would start: branch **$branch** from $PREPPED_REPO main, item data at $SIM_UPSTREAM, a draft PR into main, then rerun-follow."
 if [ "$DRY_RUN" = true ]; then
-    echo "(dry run) the PR body would be:"
-    echo "$body"
+    echo "(dry run) the PR body would be (its record: main's, before the item data moves):"
+    weekly_body
     exit 0
 fi
-main=$(GH_TOKEN=$PREPPED_TOKEN gh api "repos/$PREPPED_REPO/git/ref/heads/main" --jq .object.sha)
-tree=$(GH_TOKEN=$PREPPED_TOKEN gh api "repos/$PREPPED_REPO/git/commits/$main" --jq .tree.sha)
-commit=$(GH_TOKEN=$PREPPED_TOKEN gh api "repos/$PREPPED_REPO/git/commits" -f "message=Weekly sim rerun $date" \
+main=$(git -C "$PREPPED_DIR" rev-parse HEAD)
+tree=$(git -C "$PREPPED_DIR" rev-parse 'HEAD^{tree}')
+git -C "$PREPPED_DIR" add -A
+entries='[]'
+while IFS= read -r f; do
+    [ -n "$f" ] || continue
+    blob=$(jq -Rs '{content: ., encoding: "utf-8"}' < "$PREPPED_DIR/$f" |
+        GH_TOKEN=$PREPPED_TOKEN gh api "repos/$PREPPED_REPO/git/blobs" --input - --jq .sha)
+    # GitHub's blob is git's: the file arrived whole.
+    [ "$blob" = "$(git -C "$PREPPED_DIR" rev-parse ":$f")" ] || { say "**$f: GitHub stored $blob, not the file made here**"; exit 1; }
+    entries=$(jq --arg p "$f" --arg s "$blob" '. + [{path: $p, mode: "100644", type: "blob", sha: $s}]' <<< "$entries")
+done < <(git -C "$PREPPED_DIR" diff --cached --name-only)
+if [ "$entries" != '[]' ]; then
+    tree=$(jq -n --arg base "$tree" --argjson t "$entries" '{base_tree: $base, tree: $t}' |
+        GH_TOKEN=$PREPPED_TOKEN gh api "repos/$PREPPED_REPO/git/trees" --input - --jq .sha)
+fi
+commit=$(GH_TOKEN=$PREPPED_TOKEN gh api "repos/$PREPPED_REPO/git/commits" \
+    -f "message=Weekly sim rerun $date: item data from wowsims/forever $SIM_UPSTREAM" \
     -f "tree=$tree" -f "parents[]=$main" --jq .sha)
 GH_TOKEN=$PREPPED_TOKEN gh api "repos/$PREPPED_REPO/git/refs" -f "ref=refs/heads/$branch" -f "sha=$commit" --silent
+# The record is the branch's, regenerated item data included: that is what main holds once this PR is merged.
+current=$(PREPPED_REF=$branch sim_inputs)
+body=$(weekly_body)
 url=$(GH_TOKEN=$PREPPED_TOKEN gh pr create -R "$PREPPED_REPO" --base main --head "$branch" --draft \
     --title "Weekly sim rerun $date" --body "$body")
 say "Opened $url"
