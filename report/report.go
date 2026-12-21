@@ -50,17 +50,20 @@ type Row struct {
 }
 
 // Run is one spec, tier and encounter's result. From search: Best = Outcome.Best, Rows = Outcome.Rows (each
-// search.Row copied), Names = each search.Candidate's ID -> Name. BestDPS is the best set's absolute DPS,
+// search.Row copied), Names = each search.Candidate's ID -> Name. BestDPS is the best set's absolute figure in Metric,
 // Estimated the IDs of candidates missing upstream, WeightRanks their search.Candidate.WeightRank.
 type Run struct {
 	Spec, Tier, Encounter string
-	Provenance            Provenance
-	Best                  map[string]int // set position -> item ID
-	BestDPS               float64
-	Rows                  map[string][]Row // export slot -> ranking
-	Names                 map[int]string
-	Estimated             []int
-	WeightRanks           map[int]int // estimated item -> its rank by weights in its slot (1 = best)
+	// Metric: what the figures (BestDPS, every Delta) are: DPS, HPS, or TMI, a tank's score of -TMI; empty: DPS (and
+	// every run.json from before the field).
+	Metric      string `json:",omitempty"`
+	Provenance  Provenance
+	Best        map[string]int // set position -> item ID
+	BestDPS     float64
+	Rows        map[string][]Row // export slot -> ranking
+	Names       map[int]string
+	Estimated   []int
+	WeightRanks map[int]int // estimated item -> its rank by weights in its slot (1 = best)
 	// Enchant values (search.EnchantValues), by export slot, best gain first: Row.Delta is the gain against no
 	// enchant there. NotSimmed: the enchants that fit but upstream can't model, unraced. EnchantNames: EnchantKey -> name.
 	Enchants     map[string][]Row
@@ -75,6 +78,33 @@ type Run struct {
 	Raid *Raid `json:",omitempty"`
 }
 
+// The metrics a run's figures are in (Run.Metric), as the report writes them.
+const (
+	DPS = "DPS"
+	HPS = "HPS"
+	TMI = "TMI"
+)
+
+// unit: the run's metric as written.
+func (r Run) unit() string {
+	if r.Metric == "" {
+		return DPS
+	}
+	return r.Metric
+}
+
+// shown: a figure of the search's as the report shows it. The search's figures are higher-is-better, a tank's -TMI; the
+// report shows the TMI itself.
+func (r Run) shown(x float64) float64 {
+	if r.Metric == TMI {
+		return -x
+	}
+	return x
+}
+
+// delta: a difference as the report words it: "+4.0 DPS"; a tank's 4 ahead is "-4.0 TMI".
+func (r Run) delta(x float64) string { return fmt.Sprintf("%+.1f %s", r.shown(x), r.unit()) }
+
 // Raid is the raid case's result (search.RaidCase): the best set with every raid's loot let in.
 type Raid struct {
 	Filters string         // its first filter state, as Prepped keys it ("barrow+hyjal+onyxia+profession+pvp")
@@ -87,7 +117,7 @@ type Raid struct {
 type Near struct {
 	Case      string         // the case: "reference", or its first filter combination ("reputation+darkmoon")
 	Swap      map[string]int // set position -> the item it wears instead of the case's best (0: emptied)
-	Delta     float64        // its DPS against the case's best set
+	Delta     float64        // its figure against the case's best set
 	PairedErr float64
 	SetID     int    `json:",omitempty"` // the item set it completes (0: one of step 3's combinations)
 	SetName   string `json:",omitempty"`
@@ -128,6 +158,9 @@ func section(md *strings.Builder, old []Run, n Run) (changelog []string) {
 		unlike(md, o.Provenance, n.Provenance)
 	}
 	stamp(md, o.Provenance, n.Provenance)
+	if n.Metric == TMI {
+		md.WriteString("TMI: lower is better.\n\n")
+	}
 	if !ok {
 		md.WriteString("First run: no previous rankings to compare.\n")
 	}
@@ -142,7 +175,7 @@ func section(md *strings.Builder, old []Run, n Run) (changelog []string) {
 		what := fmt.Sprintf("%s replaces %s", n.names(m.to), o.names(m.from))
 		amount := fmt.Sprintf("%s not ranked in the new run", o.name(m.from[0]))
 		if m.ranked {
-			amount = fmt.Sprintf("+%.1f DPS (+%.1f%%)", m.gain, m.percent)
+			amount = fmt.Sprintf("%s (%+.1f%%)", n.delta(m.gain), n.shown(m.percent))
 		}
 		if m.tie {
 			amount += ", ≈ within the noise"
@@ -182,7 +215,7 @@ func section(md *strings.Builder, old []Run, n Run) (changelog []string) {
 	return changelog
 }
 
-// raidSection: the raid case's best set where it differs from the reference's, and its DPS against it. For the
+// raidSection: the raid case's best set where it differs from the reference's, and its figure against it. For the
 // report only: the case is in the data file, and the addon ranks raid items by weights.
 func raidSection(md *strings.Builder, n Run) {
 	if n.Raid == nil {
@@ -190,8 +223,8 @@ func raidSection(md *strings.Builder, n Run) {
 	}
 	r := n.Raid
 	fmt.Fprintf(md, "\n### Raid case (%s)\n\n", r.Filters)
-	fmt.Fprintf(md, "Best set with the raids' loot (%d items) let in: %.1f DPS, %+.1f against the reference's.\n", r.Added,
-		r.BestDPS, r.BestDPS-n.BestDPS)
+	fmt.Fprintf(md, "Best set with the raids' loot (%d items) let in: %.1f %s, %+.1f against the reference's.\n", r.Added,
+		n.shown(r.BestDPS), n.unit(), n.shown(r.BestDPS-n.BestDPS))
 	var swaps []string
 	for _, pos := range slices.Sorted(maps.Keys(r.Best)) {
 		if id := r.Best[pos]; n.Best[pos] != id {
@@ -212,7 +245,7 @@ func raidSection(md *strings.Builder, n Run) {
 	}
 }
 
-// nearSection: a line per near alternative: the case, what it swaps in, its DPS against the case's best set, and
+// nearSection: a line per near alternative: the case, what it swaps in, its figure against the case's best set, and
 // the item set it completes.
 func nearSection(md *strings.Builder, n Run) {
 	if len(n.Misses) > 0 {
@@ -225,13 +258,13 @@ func nearSection(md *strings.Builder, n Run) {
 	if len(n.Near) == 0 {
 		return
 	}
-	md.WriteString("\n### Near alternatives (within 2 DPS)\n\n")
+	fmt.Fprintf(md, "\n### Near alternatives (within %g%% of the best set's %s)\n\n", 100*search.NearShare, n.unit())
 	for _, a := range n.Near {
 		n.nearLine(md, a)
 	}
 }
 
-// nearLine: one alternative: the case, what it swaps in, its DPS against the case's best set, the item set.
+// nearLine: one alternative: the case, what it swaps in, its figure against the case's best set, the item set.
 func (n Run) nearLine(md *strings.Builder, a Near) {
 	var items []string
 	for _, pos := range slices.Sorted(maps.Keys(a.Swap)) {
@@ -241,7 +274,7 @@ func (n Run) nearLine(md *strings.Builder, a Near) {
 		}
 		items = append(items, fmt.Sprintf("%s (%s)", what, pos))
 	}
-	fmt.Fprintf(md, "- %s: %s: %+.1f DPS ± %.1f", a.Case, strings.Join(items, ", "), a.Delta, a.PairedErr)
+	fmt.Fprintf(md, "- %s: %s: %s ± %.1f", a.Case, strings.Join(items, ", "), n.delta(a.Delta), a.PairedErr)
 	if a.SetID != 0 {
 		name := a.SetName
 		if name == "" {
@@ -306,9 +339,9 @@ func enchantChanges(o, n Run) []string {
 			topThen, rankedThen := row(was, top.ID)
 			noiseNow := valued && within(top, oldNow)
 			if !(noiseNow && rankedThen && within(oldTop, topThen)) {
-				l := fmt.Sprintf("%s: top enchant %s %s replaces %s", slot, n.enchantName(slot, top.ID), gain(top), o.enchantName(slot, oldTop.ID))
+				l := fmt.Sprintf("%s: top enchant %s %s replaces %s", slot, n.enchantName(slot, top.ID), n.gain(top), o.enchantName(slot, oldTop.ID))
 				if valued {
-					l += ", now " + gain(oldNow)
+					l += ", now " + n.gain(oldNow)
 				} else {
 					l += ", not valued in the new run"
 				}
@@ -320,17 +353,17 @@ func enchantChanges(o, n Run) []string {
 		}
 		for _, r := range now {
 			if _, ok := row(was, r.ID); !ok {
-				out = append(out, fmt.Sprintf("%s: new %s %s", slot, n.enchantName(slot, r.ID), gain(r)))
+				out = append(out, fmt.Sprintf("%s: new %s %s", slot, n.enchantName(slot, r.ID), n.gain(r)))
 			}
 		}
 		for _, r := range was {
 			if _, ok := row(now, r.ID); !ok {
-				out = append(out, fmt.Sprintf("%s: removed %s, was %s", slot, o.enchantName(slot, r.ID), gain(r)))
+				out = append(out, fmt.Sprintf("%s: removed %s, was %s", slot, o.enchantName(slot, r.ID), n.gain(r)))
 			}
 		}
 		for _, r := range now {
 			if before, ok := row(was, r.ID); ok && !within(r, before) {
-				out = append(out, fmt.Sprintf("%s: %s %+.1f → %+.1f DPS", slot, n.enchantName(slot, r.ID), before.Delta, r.Delta))
+				out = append(out, fmt.Sprintf("%s: %s %+.1f → %s", slot, n.enchantName(slot, r.ID), n.shown(before.Delta), n.delta(r.Delta)))
 			}
 		}
 	}
@@ -343,11 +376,11 @@ func within(a, b Row) bool {
 }
 
 // gain: an enchant's gain as the report words it, "+6.0 DPS", "≈ +0.1 DPS" for a tie with no enchant.
-func gain(r Row) string {
-	if r.Tie {
-		return fmt.Sprintf("≈ %+.1f DPS", r.Delta)
+func (r Run) gain(e Row) string {
+	if e.Tie {
+		return "≈ " + r.delta(e.Delta)
 	}
-	return fmt.Sprintf("%+.1f DPS", r.Delta)
+	return r.delta(e.Delta)
 }
 
 // EnchantKey: how EnchantNames keys an enchant: its export slot and effect ID, since one ID can be several slots'
@@ -501,7 +534,7 @@ func moves(o, n Run) []move {
 			return // within the noise both times: the two items tie, whichever is worn
 		}
 		m := move{from: from, to: to, gain: -after.Delta, ranked: ranked, tie: after.Tie}
-		m.percent = 100 * m.gain / n.BestDPS
+		m.percent = 100 * m.gain / math.Abs(n.BestDPS)
 		out = append(out, m)
 	}
 	weapons := func(set map[string]int) []int {

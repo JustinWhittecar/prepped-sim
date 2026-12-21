@@ -19,7 +19,7 @@ func TestNearAlternativesGetALineEach(t *testing.T) {
 	md, changelog := report.Diff(nil, []report.Run{next})
 
 	for _, want := range []string{
-		"### Near alternatives (within 2 DPS)",
+		"### Near alternatives (within 0.5% of the best set's DPS)",
 		"- reference: Set Boots (feet), Set Shoulders (shoulder): -1.8 DPS ± 0.3; completes Wild Raiment (4 pieces)",
 		"- reputation: item 202 (hands), Helm B (head): +0.4 DPS ± 0.3\n",
 	} {
