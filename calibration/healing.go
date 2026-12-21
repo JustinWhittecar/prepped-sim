@@ -87,6 +87,7 @@ type HealFight struct {
 	Members     int
 	Profiles    [2]HealProfileFight
 	Healers     []HealerFight
+	Duplicates  int // double-logged events dropped (raid.go)
 }
 
 // HealerShare: a member is a healer when its effective healing on other members is at least this share of every

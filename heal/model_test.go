@@ -57,24 +57,24 @@ func TestPaired(t *testing.T) {
 }
 
 func TestDemandFromFile(t *testing.T) {
-	d, err := DemandFor("General Drakkisath", "tank", 50)
+	d, err := DemandFor(UBRS, "General Drakkisath", "tank", 50)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if d.HPS <= 0 || d.Seconds <= 0 || d.Overheal <= 0 || d.Overheal >= 1 || d.Targets != 1 {
 		t.Errorf("demand = %+v", d)
 	}
-	g, err := DemandFor("all", "group", 90)
+	g, err := DemandFor(UBRS, "all", "group", 90)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if g.Targets < 2 {
 		t.Errorf("group targets = %d", g.Targets)
 	}
-	if _, err := DemandFor("Ragnaros", "tank", 50); err == nil {
+	if _, err := DemandFor(UBRS, "Ragnaros", "tank", 50); err == nil {
 		t.Error("an unmeasured boss gave a demand")
 	}
-	if _, err := DemandFor("all", "tank", 75); err == nil {
+	if _, err := DemandFor(UBRS, "all", "tank", 75); err == nil {
 		t.Error("an unmeasured percentile gave a demand")
 	}
 }
