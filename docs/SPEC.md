@@ -921,7 +921,7 @@ The report also produces a **plain-language player changelog entry** for the rel
   `threat = { v, se }` in TPS for a tank. `worthPerEP` (`worthPerThreatEP`) is what one EP point is worth in that metric,
   from the run's own EP: `v / worthPerEP` is in points. Not listed: not measured; 0: measured, does nothing. Also
   `worthGear` and `worthUpstream`.
-  A case stops at a standard error of 0.05% of the metric (1,000 to 5,000 fights; 300 if the two sims never differ).
+  A case stops at a standard error of 0.05% of the metric (1,000 to 2,000 fights; 300 if the two sims never differ).
   Sets go first, then trinkets and relics, then the rest by Prepped's rank; measuring stops after 5 minutes and what is
   left is listed in the log as out of time. **It never touches the rankings**: a separate program, read only when the run
   is emitted. A failure (stopped at 9 minutes) writes nothing, and the job summary says why. Healers and Smite have none,

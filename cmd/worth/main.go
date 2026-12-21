@@ -33,7 +33,7 @@ func main() {
 	candPaths := flag.String("candidates", "", "Prepped's candidate exports, comma-separated (the reference's, and the raid case's when there is one)")
 	seed := flag.Int64("seed", 20261204, "the fixed RNG seed")
 	target := flag.Float64("target", 0.05, "stop a comparison at this standard error, in percent of the reference's metric")
-	maxIt := flag.Int("max", 5000, "the most iterations a comparison takes")
+	maxIt := flag.Int("max", 2000, "the most iterations a comparison takes")
 	budget := flag.Duration("budget", 5*time.Minute, "stop measuring after this long, each comparison with the iterations it has")
 	workers := flag.Int("workers", 0, "simulation workers; 0: every core")
 	out := flag.String("out", "", "write the worths here (JSON)")
