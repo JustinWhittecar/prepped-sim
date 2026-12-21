@@ -126,14 +126,14 @@ func TestAHealerRunRefusesWhatItCannotDo(t *testing.T) {
 	if _, err := healerRuns(in); err == nil || !strings.Contains(err.Error(), "quick mode") {
 		t.Errorf("exhaustive: %v", err)
 	}
-	sham, err := heal.SpecFor("Shaman RESTORATION")
+	druid, err := heal.SpecFor("Druid RESTORATION")
 	if err != nil {
 		t.Fatal(err)
 	}
 	in = holyInputs(t, nil)
-	in.Spec = sham
+	in.Spec = druid
 	if _, err := healerRuns(in); err == nil || !strings.Contains(err.Error(), "can't sim") {
-		t.Errorf("Shaman RESTORATION: %v", err)
+		t.Errorf("Druid RESTORATION: %v", err)
 	}
 }
 
@@ -157,5 +157,53 @@ func TestAHolyPaladinRunIsFiledUnderItsOwnKey(t *testing.T) {
 		if r.Spec != "PALADIN_HOLY" || r.Provenance.Class != "PALADIN" {
 			t.Errorf("%s run: spec %q class %q, want PALADIN_HOLY and PALADIN", r.Encounter, r.Spec, r.Provenance.Class)
 		}
+	}
+}
+
+// shamanCands: a few Restoration Shaman candidates from Prepped's export, weights' order: enough slots for a set, and
+// more than one item where the rows are checked.
+func shamanCands() []search.Candidate {
+	return []search.Candidate{
+		{ID: 252561, Name: "Living Crown", Slot: "head", WeightRank: 1},
+		{ID: 14140, Name: "Mooncloth Circlet", Slot: "head", WeightRank: 2},
+		{ID: 18510, Name: "Hide of the Wild", Slot: "back", WeightRank: 1},
+		{ID: 14139, Name: "Mooncloth Shoulders", Slot: "shoulder", WeightRank: 1},
+		{ID: 18527, Name: "Harmonious Gauntlets", Slot: "hands", WeightRank: 1},
+		{ID: 16058, Name: "Fordring's Seal", Slot: "finger", WeightRank: 1},
+		{ID: 272439, Name: "Serenity Field", Slot: "trinket", WeightRank: 1},
+		{ID: 812, Name: "Glowing Brightwood Staff", Slot: "main hand", WeightRank: 1, TwoHand: true},
+		{ID: 272431, Name: "Tidal Totem", Slot: "ranged", WeightRank: 1},
+	}
+}
+
+// A Restoration Shaman run (#37) is filed under SHAMAN_RESTORATION for the class SHAMAN, and ranks against the group
+// demand only: on the tank demand's one target Chain Heal can't bounce.
+func TestARestorationShamanRunIsGroupOnlyUnderItsOwnKey(t *testing.T) {
+	sham, err := heal.SpecFor("Shaman RESTORATION")
+	if err != nil {
+		t.Fatal(err)
+	}
+	in := holyInputs(t, nil)
+	in.Spec, in.Cands = sham, shamanCands()
+	res, err := healerRuns(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Runs) != 1 || len(res.Verdicts) != 1 {
+		t.Fatalf("runs: %d, want 1 (group)", len(res.Runs))
+	}
+	r := res.Runs[0]
+	if r.Spec != "SHAMAN_RESTORATION" || r.Provenance.Class != "SHAMAN" || r.Encounter != "group" || r.Profile != "group" {
+		t.Errorf("run: spec %q class %q encounter %q profile %q", r.Spec, r.Provenance.Class, r.Encounter, r.Profile)
+	}
+	if len(r.Outcome.Rows["head"]) != 2 || r.Outcome.BestDPS <= 0 {
+		t.Errorf("head rows %v, best %v", r.Outcome.Rows["head"], r.Outcome.BestDPS)
+	}
+	file, err := emit.Lua(res.Runs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Contains(file, []byte("SHAMAN_RESTORATION")) || !bytes.Contains(file, []byte("group = {")) || bytes.Contains(file, []byte("tank = {")) {
+		t.Errorf("the file should set SHAMAN_RESTORATION with a group run alone:\n%s", file)
 	}
 }

@@ -297,8 +297,8 @@ runner in milestone 1, before any release cadence is promised.
 - Specs: `HealerPriest` (Holy and Discipline by talents) has heals and two rotations, the "Holy Testing" and "Disc
   Testing" builds (`ui/specs/priest/healer/builds/`). `HolyPaladin` has Holy Light, Flash of Light and Holy Shock but
   no rotation (`sim/paladin/holy/holy_test.go`: "a gear planner, it has no healing rotation"). `RestorationShaman`
-  has no heals in the build: `sim/shaman/_heals.go` is left out by its leading underscore. `RestorationDruid` has no
-  healing spell code at all.
+  had no heals in the build (it has since v1.0.62, see "Spec status"). `RestorationDruid` has no healing spell code
+  at all.
 - Incoming damage: none. Healers heal target dummies (`Raid.target_dummies`), which have **no health bar**, so they
   take no damage and every heal lands in full. The `HealingModel` message is the reverse (healing given *to* a tank in a
   tank sim). A dummy can't be given a damage profile.
@@ -367,7 +367,7 @@ every healer spec's status, upstream's pre-raid priest gear judged against every
 
 **Healer runs** (`cmd/prepped-sim`, `run.yml`; issue #4). A spec in `heal/specmap.json` runs through `cmd/prepped-sim`
 and so the Run workflow, on the healer racer instead of the bulk one (`cmd/prepped-sim/healer.go`). **One run per
-spec ranks both profiles** (decision 2026-12-07, this PR): the tank healer demand, then the group healer demand, each
+spec ranks both profiles** (decision 2026-12-07, this PR; a map row's `profiles` can name one, as Restoration Shaman's does): the tank healer demand, then the group healer demand, each
 the pooled UBRS bosses at `-demand-pct` of the kills (p50 by default), `-iterations` per set (500), the run's seed. Each
 profile gets the quick search with rows and step 5b, the hiding filters' cases and the allowing ones; both go into
 the spec's one file as two encounters, so one dispatch makes one handoff PR. `-exhaustive` and shard jobs are refused
@@ -399,7 +399,7 @@ group (for example back −5.6 ± 0.2 and −6.1 ± 0.9, hands −0.5 ± 0.0 and
 | Priest HOLY | Simmed (`holy_testing` build, HolyTalents). Confidence unsure: upstream calls the build a testing build; race Undead is the build's, not an owner choice. |
 | Priest DISCIPLINE | Simmed (`disc_testing` build, DiscTalents). Same caveats. Its shields count as raw healing, absorbing nothing. |
 | Paladin HOLY | Simmed (`holy_testing` build from upstream 7720fb1, HolyTalents; owner 2026-12-14). Confidence unsure: upstream calls the build a testing build; race Human is the build's. Filed as `PALADIN_HOLY` (`data/sim/PALADIN_HOLY.lua`): `HOLY` is the Priest's. |
-| Shaman RESTORATION | Not simmed: no heals in upstream's build. Needs upstream work. |
+| Shaman RESTORATION | Simmed, **group profile only** (#37; wowsims/forever#1323, first in v1.0.62). Upstream has no build file for it, so the row copies the page's defaults: `chain_heal.apl.json` (read from the checkout; the rotation `spec.ts`'s `autoRotation` returns, `mana_first` being the other preset), RestorationTalents, DefaultConsumables, and race Dwarf, the class's first, which the page takes when the preset sets none. `heal/preset_test.go` fails when a copy is no longer upstream's default. Confidence unsure. Not ranked against the tank profile: on its one target Chain Heal can't bounce (open question, §12). Upstream's rotation never casts Water Shield, though its talents have it, so crits return no mana. Filed as `SHAMAN_RESTORATION`: `RESTORATION` is the Druid's too. |
 | Druid RESTORATION | Not simmed: no healing spells upstream. Needs upstream work. |
 
 **Output** (`emit`): a healer run has `role = "healer"`, `profile` (`"tank"` or `"group"`, also its encounter key),
@@ -968,7 +968,9 @@ dependency, for healers and the estimated fallback. Credit wowsims/forever (MIT)
   - **Reference race** per healer spec (the builds' Undead for now) and whether a 10-player dungeon keeps the 40-player
     reference raid's buffs (§4).
   - **Raid re-calibration** after 2026-12-09: `cmd/healcalib` needs the raid's encounter IDs (only UBRS's are listed).
-  - Paladin APL override (§4) with log evidence; Shaman and Druid heals upstream (asked first).
+  - Paladin APL override (§4) with log evidence; Druid heals upstream (asked first).
+  - **Restoration Shaman's tank profile** (#37): not run. Either leave it out, rank it as the other healers' (one target,
+    Chain Heal healing it alone), or put the group's dummies in the tank fight and count only the tank's share.
   - ~~Wiring~~: **done** (#4): the healer run in `cmd/prepped-sim` and `run.yml`, `heal.Memo`. The change report (§9)
     still says DPS in its tables; a note at its top says the figures are effective HPS.
   - ~~Prepped display~~: **done** (Prepped #29, healer half).

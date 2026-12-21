@@ -89,7 +89,7 @@ func SpecPlayer(key, upstream string) (*proto.Player, error) {
 		p.DistanceFromTarget, p.InFrontOfTarget = from.DistanceFromTarget, from.InFrontOfTarget
 	}
 	googleProto.Merge(p, t)
-	rot, err := readRotation(filepath.Join(upstream, apl))
+	rot, err := ReadRotation(filepath.Join(upstream, apl))
 	if err != nil {
 		return nil, fmt.Errorf("spec map %s: APL: %w", key, err)
 	}
@@ -117,9 +117,9 @@ func readSettings(path string) (*proto.IndividualSimSettings, error) {
 	return f.Settings, nil
 }
 
-// readRotation: an APL in any form upstream keeps them: an .apl.siml or a full .siml holding one, an .apl.json
+// ReadRotation: an APL in any form upstream keeps them: an .apl.siml or a full .siml holding one, an .apl.json
 // (APLRotation JSON), or a .build.json (its player's rotation).
-func readRotation(path string) (*proto.APLRotation, error) {
+func ReadRotation(path string) (*proto.APLRotation, error) {
 	switch {
 	case strings.HasSuffix(path, ".build.json"):
 		s, err := readSettings(path)

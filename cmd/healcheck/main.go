@@ -62,10 +62,10 @@ func main() {
 		must(err)
 		set, err := heal.GearSet(filepath.Join(*upstream, *gear))
 		must(err)
-		fmt.Printf("\n%s (%s; %s), %d items from %s\n", s.Prepped, s.Confidence, s.Build, len(set), *gear)
+		fmt.Printf("\n%s (%s; %s), %d items from %s\n", s.Prepped, s.Confidence, s.File(), len(set), *gear)
 		fmt.Printf("  %-24s %-6s %5s %6s %7s %8s %9s %6s %5s %9s\n", "boss", "prof", "secs", "demand", "rawHPS", "effHPS", "lasts", "left", "HPM", "overheal")
 		for _, b := range bosses {
-			for _, p := range []string{"tank", "group"} {
+			for _, p := range s.DemandProfiles() {
 				d, err := heal.DemandFor(b, p, *pct)
 				must(err)
 				r := &heal.Racer{Player: player, Demand: d, Seed: *seed, Iterations: *iters}
