@@ -8,6 +8,7 @@ import (
 	"math"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/JustinWhittecar/prepped-sim/search"
@@ -61,10 +62,10 @@ type Run struct {
 	Estimated             []int
 	WeightRanks           map[int]int // estimated item -> its rank by weights in its slot (1 = best)
 	// Enchant values (search.EnchantValues), by export slot, best gain first: Row.Delta is the gain against no
-	// enchant there. NotSimmed: the enchants that fit but upstream can't model, unraced. EnchantNames: ID -> name.
+	// enchant there. NotSimmed: the enchants that fit but upstream can't model, unraced. EnchantNames: EnchantKey -> name.
 	Enchants     map[string][]Row
 	NotSimmed    map[string][]int
-	EnchantNames map[int]string
+	EnchantNames map[string]string
 	// Near: each filter case's near alternatives to its best set (search step 5b), by case in emit's order.
 	Near []Near `json:",omitempty"`
 	// Misses: alternatives that beat a case's best set outside the tie group (search step 5b) and were not adopted
@@ -276,7 +277,7 @@ func enchantSection(md *strings.Builder, o Run, ok bool, n Run) {
 		for _, slot := range slices.Sorted(maps.Keys(n.NotSimmed)) {
 			var names []string
 			for _, id := range n.NotSimmed[slot] {
-				names = append(names, n.enchantName(id))
+				names = append(names, n.enchantName(slot, id))
 			}
 			slots = append(slots, slot+" "+strings.Join(names, ", "))
 		}
@@ -305,7 +306,7 @@ func enchantChanges(o, n Run) []string {
 			topThen, rankedThen := row(was, top.ID)
 			noiseNow := valued && within(top, oldNow)
 			if !(noiseNow && rankedThen && within(oldTop, topThen)) {
-				l := fmt.Sprintf("%s: top enchant %s %s replaces %s", slot, n.enchantName(top.ID), gain(top), o.enchantName(oldTop.ID))
+				l := fmt.Sprintf("%s: top enchant %s %s replaces %s", slot, n.enchantName(slot, top.ID), gain(top), o.enchantName(slot, oldTop.ID))
 				if valued {
 					l += ", now " + gain(oldNow)
 				} else {
@@ -319,17 +320,17 @@ func enchantChanges(o, n Run) []string {
 		}
 		for _, r := range now {
 			if _, ok := row(was, r.ID); !ok {
-				out = append(out, fmt.Sprintf("%s: new %s %s", slot, n.enchantName(r.ID), gain(r)))
+				out = append(out, fmt.Sprintf("%s: new %s %s", slot, n.enchantName(slot, r.ID), gain(r)))
 			}
 		}
 		for _, r := range was {
 			if _, ok := row(now, r.ID); !ok {
-				out = append(out, fmt.Sprintf("%s: removed %s, was %s", slot, o.enchantName(r.ID), gain(r)))
+				out = append(out, fmt.Sprintf("%s: removed %s, was %s", slot, o.enchantName(slot, r.ID), gain(r)))
 			}
 		}
 		for _, r := range now {
 			if before, ok := row(was, r.ID); ok && !within(r, before) {
-				out = append(out, fmt.Sprintf("%s: %s %+.1f → %+.1f DPS", slot, n.enchantName(r.ID), before.Delta, r.Delta))
+				out = append(out, fmt.Sprintf("%s: %s %+.1f → %+.1f DPS", slot, n.enchantName(slot, r.ID), before.Delta, r.Delta))
 			}
 		}
 	}
@@ -349,8 +350,16 @@ func gain(r Row) string {
 	return fmt.Sprintf("%+.1f DPS", r.Delta)
 }
 
-func (r Run) enchantName(id int) string {
-	if n, ok := r.EnchantNames[id]; ok {
+// EnchantKey: how EnchantNames keys an enchant: its export slot and effect ID, since one ID can be several slots'
+// enchants, each with its own name (prepped-sim#16).
+func EnchantKey(slot string, id int) string { return fmt.Sprintf("%s %d", slot, id) }
+
+func (r Run) enchantName(slot string, id int) string {
+	n, ok := r.EnchantNames[EnchantKey(slot, id)]
+	if !ok {
+		n, ok = r.EnchantNames[strconv.Itoa(id)] // a run.json from before the names were kept by slot
+	}
+	if ok {
 		return fmt.Sprintf("%s (%d)", n, id)
 	}
 	return fmt.Sprintf("enchant %d", id)

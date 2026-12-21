@@ -1,6 +1,7 @@
 package report_test
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 
@@ -11,7 +12,7 @@ import (
 func enchanted(hands []report.Row) report.Run {
 	r := run(101, []report.Row{{ID: 101, Tie: true}})
 	r.Enchants = map[string][]report.Row{"hands": hands}
-	r.EnchantNames = map[int]string{1: "Agility", 2: "Strength", 3: "Threat", 4: "Minor Haste"}
+	r.EnchantNames = map[string]string{"hands 1": "Agility", "hands 2": "Strength", "hands 3": "Threat", "hands 4": "Minor Haste"}
 	return r
 }
 
@@ -106,7 +107,7 @@ func TestFirstEnchantValuesHaveNothingToCompare(t *testing.T) {
 func TestEnchantsUpstreamCannotModelAreListedAsNotSimmed(t *testing.T) {
 	r := enchanted([]report.Row{{ID: 1, Delta: 6, PairedErr: 0.5}})
 	r.NotSimmed = map[string][]int{"main hand": {912, 1899}, "hands": {909}}
-	r.EnchantNames[912], r.EnchantNames[909] = "Demonslaying", "Advanced Herbalism"
+	r.EnchantNames["main hand 912"], r.EnchantNames["hands 909"] = "Demonslaying", "Advanced Herbalism"
 
 	md, _ := report.Diff(nil, []report.Run{r})
 
@@ -118,4 +119,27 @@ func TestARunWithoutEnchantValuesHasNoEnchantSection(t *testing.T) {
 	r := run(101, []report.Row{{ID: 101, Tie: true}})
 	md, _ := report.Diff([]report.Run{r}, []report.Run{r})
 	lacks(t, md, "Enchant")
+}
+
+// One effect ID can be several slots' enchants with a name each (1887: a bracer's and a boot's Agility): each slot's
+// line has its own slot's name, whichever slot was filled in last (prepped-sim#16).
+func TestAnEnchantIsNamedByItsSlot(t *testing.T) {
+	next := run(101, []report.Row{{ID: 101, Tie: true}})
+	next.NotSimmed = map[string][]int{"feet": {1887}, "hands": {1887}}
+	next.EnchantNames = map[string]string{
+		report.EnchantKey("feet", 1887):  "Greater Agility",
+		report.EnchantKey("hands", 1887): "Superior Agility",
+	}
+	md, _ := report.Diff(nil, []report.Run{next})
+	contains(t, md, "feet Greater Agility (1887); hands Superior Agility (1887)")
+}
+
+// A run.json from before names were kept by slot has them by ID alone: still read, still named.
+func TestAnOldRunsEnchantNamesStillRead(t *testing.T) {
+	var old []report.Run
+	if err := json.Unmarshal([]byte(`[{"EnchantNames": {"1887": "Greater Agility"}, "NotSimmed": {"feet": [1887]}}]`), &old); err != nil {
+		t.Fatal(err)
+	}
+	md, _ := report.Diff(nil, old)
+	contains(t, md, "feet Greater Agility (1887)")
 }
