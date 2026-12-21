@@ -65,6 +65,15 @@ func main() {
 	values, stdev, err := ep.FromResult(res, w, metric)
 	must(err)
 	fmt.Printf("stat weights: %s\n", time.Since(begin).Round(time.Second))
+	var threat *ep.Threat
+	if s.Tank {
+		// Without threat EP the TMI EP still stands.
+		if v, sd, err := ep.FromResult(res, w, ep.TPS); err != nil {
+			fmt.Printf("::warning::%s: no threat EP: %v\n", *spec, err)
+		} else {
+			threat = &ep.Threat{Reference: ep.Reference(w, ep.TPS).String(), EP: v, Stdev: sd}
+		}
+	}
 	names := make([]string, 0, len(values))
 	for k := range values {
 		names = append(names, k)
@@ -73,6 +82,12 @@ func main() {
 	fmt.Printf("%-34s %10s %10s\n", "stat", "ep", "std err")
 	for _, k := range names {
 		fmt.Printf("%-34s %10.4f %10.4f\n", k, values[k], stdev[k])
+	}
+	if threat != nil {
+		fmt.Printf("%-34s %10s %10s\n", "stat (threat over "+threat.Reference+")", "ep", "std err")
+		for _, k := range names {
+			fmt.Printf("%-34s %10.4f %10.4f\n", k, threat.EP[k], threat.Stdev[k])
+		}
 	}
 
 	check := s.Preset
@@ -111,7 +126,7 @@ func main() {
 	}
 	f := ep.File{Spec: *spec, Upstream: strings.TrimSpace(string(tag)), Gear: s.Gear, Metric: metric,
 		Reference: ep.Reference(w, metric).String(), Iterations: int32(*iterations), Seed: *seed, EP: values, Stdev: stdev,
-		Preset: check, Drift: drift}
+		Threat: threat, Preset: check, Drift: drift}
 	b, err := json.MarshalIndent(f, "", " ")
 	must(err)
 	must(os.WriteFile(*out, b, 0o644))
