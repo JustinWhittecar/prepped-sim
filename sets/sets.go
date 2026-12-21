@@ -106,6 +106,19 @@ func wearers(items []core.Item, players map[proto.Class]*proto.Player) []proto.C
 	return out
 }
 
+// Measure: the n-piece bonus of s on one player. The player must be of a class that can wear the set.
+func Measure(s *core.ItemSet, n int32, player *proto.Player) (Bonus, error) {
+	if _, ok := s.Bonuses[n]; !ok {
+		return Bonus{}, fmt.Errorf("%s has no %d-piece bonus", s.Name, n)
+	}
+	items := s.Items()
+	i := slices.IndexFunc(items, func(it core.Item) bool { return it.UsableBy(player.GetClass()) })
+	if i < 0 {
+		return Bonus{}, fmt.Errorf("no piece of %s is for a %v", s.Name, player.GetClass())
+	}
+	return measure(s, n, items[i].ID, player)
+}
+
 func measureAll(s *core.ItemSet, n, item int32, classes []proto.Class, players map[proto.Class]*proto.Player) (Bonus, error) {
 	var out Bonus
 	for i, class := range classes {

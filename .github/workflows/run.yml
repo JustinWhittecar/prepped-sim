@@ -234,6 +234,20 @@ jobs:
                   PRESET: ${{ inputs.ep_preset }}
               run: .github/scripts/ep-step.sh
 
+            # prepped#271 Phase 4: what the spec's set bonuses and item effects are worth (cmd/worth: each on against off,
+            # on the reference the stat weights use), into inputs/worth.json, emitted as setValues and effects. As the
+            # step above: healers and Smite have none, and any failure writes nothing, never fails the run, never
+            # touches its rankings, and shows in the job summary (worth-step.sh). It stops measuring after 5 minutes
+            # with what it has.
+            - name: Set bonus and item effect worths
+              continue-on-error: true
+              timeout-minutes: 12
+              working-directory: prepped-sim
+              env:
+                  RUN: ${{ steps.names.outputs.run }}
+                  SPEC: ${{ inputs.spec }}
+              run: .github/scripts/worth-step.sh
+
             # Before the search: the other jobs run this build on these inputs, whatever happens to the branches since.
             - name: Hand the build and inputs on
               uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
