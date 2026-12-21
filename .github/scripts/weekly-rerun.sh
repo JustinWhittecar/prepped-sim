@@ -7,12 +7,12 @@
 #      newest wowsims/forever tag prepped-sim builds and tests green on. The week's sims run on it; the rolling bump PR
 #      here (branch upstream/latest) moves UPSTREAM_TAG and go.mod to it for the owner to merge (never merged here); a
 #      newest tag that failed the gate gets one issue. SIM_UPSTREAM goes in the sim inputs, so a new tag alone reruns.
-#   3. A rerun PR (simgear/* or weekly/*) already open in Prepped: simgear-follow is on it, or it waits for the owner.
+#   3. A rerun PR (weekly/*) already open in Prepped: rerun-follow is on it, or it waits for the owner.
 #      Nothing to start.
 #   4. Compare this pass's sim inputs (sim-inputs.sh: for prepped-sim's checkout and Prepped's main) with the record
 #      on the newest rerun PR merged into Prepped's main. Same: nothing to do. Different, or no record: create
 #      weekly/<date> in Prepped from main (one empty commit, so a PR can be opened), open a draft PR into main with
-#      the record in its body, and start simgear-follow, which reruns every spec on it and merges each sim PR into it.
+#      the record in its body, and start rerun-follow, which reruns every spec on it and merges each sim PR into it.
 #      Merging the weekly PR into main stays the owner's.
 #
 #   PHASE         schedule: only step 1, writing go=true or go=false to GITHUB_OUTPUT (the gate job's first step)
@@ -20,8 +20,8 @@
 #   UPSTREAM_NEWEST the newest upstream tag (default SIM_UPSTREAM)
 #   GATE_FAILURES the gate's failed tags, one per line ("v1.0.60: go test failed"); empty: none
 #   PREPPED_REPO  Prepped (JustinWhittecar/prepped)
-#   SIM_REPO      this repo (owner/name), for the issue and the simgear-follow dispatch
-#   GH_TOKEN      this repo's token: read Prepped (public), issues, the bump branch and PR, dispatch simgear-follow
+#   SIM_REPO      this repo (owner/name), for the issue and the rerun-follow dispatch
+#   GH_TOKEN      this repo's token: read Prepped (public), issues, the bump branch and PR, dispatch rerun-follow
 #   PREPPED_TOKEN Prepped's PAT (contents + pull requests): the branch and the PR
 #   SCHEDULE      the cron that started a scheduled pass (github.event.schedule); empty for a manual one
 #   DRY_RUN       true: print the inputs, the stored record and what it would do, change nothing
@@ -158,16 +158,16 @@ fi
 
 # 3. A rerun already open.
 open=$(gh pr list -R "$PREPPED_REPO" --state open --limit 100 --json number,headRefName \
-    --jq '.[] | select(.headRefName | test("^(simgear|weekly)/")) | "#\(.number) \(.headRefName)"' | tr '\n' ' ')
+    --jq '.[] | select(.headRefName | startswith("weekly/")) | "#\(.number) \(.headRefName)"' | tr '\n' ' ')
 if [ -n "$open" ]; then
-    say "- a rerun PR is open in $PREPPED_REPO ($open): simgear-follow is on it or it waits for the owner. Nothing to start."
+    say "- a rerun PR is open in $PREPPED_REPO ($open): rerun-follow is on it or it waits for the owner. Nothing to start."
     exit 0
 fi
 
 # 4. Compare with the newest merged rerun.
 current=$(sim_inputs)
 last=$(gh pr list -R "$PREPPED_REPO" --state merged --base main --limit 200 --json number,headRefName,mergedAt \
-    --jq '[.[] | select(.headRefName | test("^(simgear|weekly)/"))] | sort_by(.mergedAt) | last // empty | "\(.number) \(.headRefName)"')
+    --jq '[.[] | select(.headRefName | startswith("weekly/"))] | sort_by(.mergedAt) | last // empty | "\(.number) \(.headRefName)"')
 stored=
 if [ -n "$last" ]; then
     stored=$(gh pr view "${last%% *}" -R "$PREPPED_REPO" --json body,comments --jq '.body, .comments[].body' | last_record)
@@ -214,7 +214,7 @@ while gh api "repos/$PREPPED_REPO/git/matching-refs/heads/$branch" --jq "map(sel
 done
 body="Weekly full sim rerun: every spec in prepped-sim's \`.github/sim-specs.txt\`, because a sim input changed since the last full rerun merged into main:$changed
 
-prepped-sim's simgear-follow reruns each spec on this branch, a few at a time, merges each spec's sim PR in here and comments once all are in.
+prepped-sim's rerun-follow reruns each spec on this branch, a few at a time, merges each spec's sim PR in here and comments once all are in.
 
 ### For the owner
 
@@ -227,7 +227,7 @@ The sim inputs this rerun is made from (prepped-sim \`docs/SPEC.md\` §7). The n
 
 $(record_block "$current")
 Opened by prepped-sim's \`.github/workflows/weekly-rerun.yml\`${RUN_URL:+: $RUN_URL}"
-say "Would start: branch **$branch** from $PREPPED_REPO main, a draft PR into main, then simgear-follow."
+say "Would start: branch **$branch** from $PREPPED_REPO main, a draft PR into main, then rerun-follow."
 if [ "$DRY_RUN" = true ]; then
     echo "(dry run) the PR body would be:"
     echo "$body"
@@ -241,5 +241,5 @@ GH_TOKEN=$PREPPED_TOKEN gh api "repos/$PREPPED_REPO/git/refs" -f "ref=refs/heads
 url=$(GH_TOKEN=$PREPPED_TOKEN gh pr create -R "$PREPPED_REPO" --base main --head "$branch" --draft \
     --title "Weekly sim rerun $date" --body "$body")
 say "Opened $url"
-gh workflow run simgear-follow.yml -R "$SIM_REPO" --ref main
-say "Started simgear-follow."
+gh workflow run rerun-follow.yml -R "$SIM_REPO" --ref main
+say "Started rerun-follow."

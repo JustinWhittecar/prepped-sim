@@ -64,7 +64,7 @@ jobs:
               working-directory: prepped-sim
               run: bash .github/scripts/handoff_test.sh
 
-            - name: weekly-rerun.sh, sim-inputs.sh, simgear-follow.sh's branch choice
+            - name: weekly-rerun.sh, sim-inputs.sh, rerun-follow.sh's branch choice
               working-directory: prepped-sim
               run: bash .github/scripts/weekly-rerun_test.sh
 
@@ -72,9 +72,9 @@ jobs:
               working-directory: prepped-sim
               run: bash .github/scripts/upstream-bump_test.sh
 
-            - name: simgear-follow.sh's merge step
+            - name: rerun-follow.sh's merge step
               working-directory: prepped-sim
-              run: bash .github/scripts/simgear-follow_test.sh
+              run: bash .github/scripts/rerun-follow_test.sh
 
             - name: ep-step.sh
               working-directory: prepped-sim

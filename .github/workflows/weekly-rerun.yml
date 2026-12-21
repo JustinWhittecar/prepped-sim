@@ -5,7 +5,7 @@ name: Weekly rerun
 # it when a sim input changed since the last full rerun merged into Prepped's main (the check job,
 # .github/scripts/weekly-rerun.sh, sim-inputs.sh). The tag is a sim input, so a new tag alone reruns. The check job
 # opens or updates the rolling bump PR here (upstream/latest: UPSTREAM_TAG and go.mod), opens an issue for a newest tag
-# that fails the gate, opens a weekly/<date> draft PR in Prepped and starts simgear-follow.yml, which drives the runs.
+# that fails the gate, opens a weekly/<date> draft PR in Prepped and starts rerun-follow.yml, which drives the runs.
 # Nothing else moves to a new tag: no per-tag or daily trigger. Merging the bump PR and Prepped's PR stays the owner's.
 on:
     schedule:
@@ -95,7 +95,7 @@ jobs:
             contents: write # the upstream/latest bump branch
             pull-requests: write # the bump PR
             issues: write # the gate failure issue
-            actions: write # start simgear-follow
+            actions: write # start rerun-follow
         steps:
             - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
               with:

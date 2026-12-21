@@ -1,12 +1,12 @@
-name: SimGear follow
-# When Prepped's simgear-watch.yml opens a SimGear update PR (branch simgear/<version>), rerun every spec in
-# .github/sim-specs.txt on that branch, a few at a time, with each spec's sim PR going into the simgear branch and
-# merged there, then comment on the SimGear PR once all are in (.github/scripts/simgear-follow.sh). Every 15 minutes
+name: Rerun follow
+# When weekly-rerun.yml opens a rerun PR in Prepped (branch weekly/<date>), rerun every spec in .github/sim-specs.txt on
+# that branch, a few at a time, with each spec's sim PR going into the weekly branch and merged there, then comment on
+# the weekly PR once all are in (.github/scripts/rerun-follow.sh). Every 15 minutes
 # (owner 2026-12-09: hourly left a freed slot idle ~30 min per hand-off); a pass with nothing to do takes ~15 s.
 # Once every spec is in with none failed and every check passed, it merges the PR into Prepped's main (owner
 # 2026-12-16); a failure leaves it for the owner. Releasing stays the owner's.
-# It follows weekly-rerun.yml's weekly/<date> PRs the same way (PREFIXES; a simgear/ PR goes first), and puts the sim
-# inputs on each followed PR that has none (RECORD), for the weekly check (docs/SPEC.md §7, "Weekly rerun").
+# It puts the sim inputs on a followed PR that has none (RECORD), for the weekly check (docs/SPEC.md §7, "Weekly rerun").
+# (Was simgear-follow.yml, which also followed simgear/<version> branches, until Prepped dropped SimGear's data.)
 on:
     schedule:
         - cron: "2,17,32,47 * * * *"
@@ -32,7 +32,7 @@ permissions:
     contents: read
     actions: write # dispatch run.yml
 concurrency:
-    group: simgear-follow
+    group: rerun-follow
     cancel-in-progress: false
 jobs:
     follow:
@@ -53,6 +53,5 @@ jobs:
                   GH_TOKEN: ${{ github.token }}
                   PREPPED_TOKEN: ${{ secrets.PREPPED_TOKEN }}
                   SUMMARY: ${{ github.step_summary }}
-                  PREFIXES: simgear/ weekly/
                   RECORD: true
-              run: .github/scripts/simgear-follow.sh
+              run: .github/scripts/rerun-follow.sh

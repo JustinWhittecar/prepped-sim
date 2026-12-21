@@ -1,5 +1,5 @@
 name: Run
-# The run's title names its spec and Prepped ref, so simgear-follow.yml can tell which specs already ran for a branch.
+# The run's title names its spec and Prepped ref, so rerun-follow.yml can tell which specs already ran for a branch.
 run-name: ${{ inputs.spec }} @ ${{ inputs.prepped_ref }}
 # Spec §2 and §5: one spec's search on a GitHub runner, from Prepped's exports, at an upstream tag.
 on:
@@ -148,9 +148,6 @@ jobs:
                   CLASS: ${{ steps.names.outputs.class }}
                   SPECNAME: ${{ steps.names.outputs.specname }}
                   IN: ${{ steps.names.outputs.run }}/inputs
-                  # Prepped's own snapshot of SimGear's data (PreppedBackup_<Class>), as Prepped's CI reads it:
-                  # the runner has no WoW AddOns folder, and SimGear is on CurseForge only.
-                  PREPPED_TEST_DATA: backup
               run: |
                   luajit tools/sim_export.lua "$CLASS" "$SPECNAME" > "$IN/candidates.json"
                   luajit tools/sim_export.lua "$CLASS" "$SPECNAME" consumables > "$IN/consumables.json"
@@ -488,22 +485,22 @@ jobs:
                   export SUMMARY="$GITHUB_STEP_SUMMARY"
                   .github/scripts/handoff.sh
 
-    # A run for a SimGear update or weekly rerun branch (simgear-follow.yml dispatched it): when it ends, however it
+    # A run for a weekly rerun branch (rerun-follow.yml dispatched it): when it ends, however it
     # ends, start the follower's next pass, so it merges this run's PR and dispatches the next spec now. GitHub's schedule for the
     # follower is only a backstop: it never fired on its first day (owner 2026-12-09). workflow_dispatch is the one
     # event GITHUB_TOKEN may start.
     next:
         needs: [prepare, combine-1, combine-2, handoff]
-        if: ${{ always() && (startsWith(inputs.prepped_ref, 'simgear/') || startsWith(inputs.prepped_ref, 'weekly/')) }}
+        if: ${{ always() && startsWith(inputs.prepped_ref, 'weekly/') }}
         runs-on: ubuntu-latest
         timeout-minutes: 5
         permissions:
             actions: write
         steps:
-            - name: Start simgear-follow's next pass
+            - name: Start rerun-follow's next pass
               env:
                   GH_TOKEN: ${{ github.token }}
                   GH_REPO: ${{ github.repository }}
                   # This run is still in progress while its last job runs: tell the follower it has ended, and how.
                   OK: ${{ needs.handoff.result == 'success' }}
-              run: gh workflow run simgear-follow.yml --ref main -f "finished_run=$GITHUB_RUN_ID" -f "finished_ok=$OK"
+              run: gh workflow run rerun-follow.yml --ref main -f "finished_run=$GITHUB_RUN_ID" -f "finished_ok=$OK"
