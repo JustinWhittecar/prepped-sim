@@ -5,6 +5,7 @@ package heal_test
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/JustinWhittecar/prepped-sim/heal"
@@ -27,6 +28,16 @@ func priestRacer(t *testing.T, key, profile string, obj heal.Objective) (*heal.R
 // healerRacer: the spec's racer on a Drakkisath demand profile, and upstream's gear file (under the checkout) as the set.
 func healerRacer(t *testing.T, key, profile string, obj heal.Objective, gear string) (*heal.Racer, search.Set) {
 	t.Helper()
+	set, err := heal.GearSet(filepath.Join(upstream(), gear))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return specRacer(t, key, profile, obj), set
+}
+
+// specRacer: the spec's racer on a Drakkisath demand profile.
+func specRacer(t *testing.T, key, profile string, obj heal.Objective) *heal.Racer {
+	t.Helper()
 	spec, err := heal.SpecFor(key)
 	if err != nil {
 		t.Fatal(err)
@@ -39,11 +50,7 @@ func healerRacer(t *testing.T, key, profile string, obj heal.Objective, gear str
 	if err != nil {
 		t.Fatal(err)
 	}
-	set, err := heal.GearSet(filepath.Join(upstream(), gear))
-	if err != nil {
-		t.Fatal(err)
-	}
-	return &heal.Racer{Player: player, Demand: d, Objective: obj, Seed: 7, Iterations: 200}, set
+	return &heal.Racer{Player: player, Demand: d, Objective: obj, Seed: 7, Iterations: 200}
 }
 
 // A priest set heals, spends mana, and its own race against itself is a tie at 0 ± 0.
@@ -102,6 +109,50 @@ func TestPaladinHeals(t *testing.T) {
 	}
 }
 
+// shamanSet: a pre-raid Restoration Shaman set, the top picks by weights in Prepped's export (upstream has no gear set for
+// the spec).
+var shamanSet = search.Set{"head": 252561, "neck": 18723, "shoulder": 14139, "back": 18510, "chest": 10020, "wrist": 13969,
+	"hands": 18527, "waist": 14553, "legs": 12945, "feet": 275609, "finger 1": 16058, "trinket 1": 272439,
+	"trinket 2": 272438, "main hand": 812, "ranged": 272431}
+
+// Restoration Shaman heals with upstream's default rotation (Chain Heal, #37), is filed under its own key (RESTORATION is
+// the Druid's too), and ranks against the group demand only: Chain Heal can't bounce on the tank demand's one target.
+func TestRestorationShamanHeals(t *testing.T) {
+	s, err := heal.SpecFor("Shaman RESTORATION")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.Key() != "SHAMAN_RESTORATION" {
+		t.Errorf("key = %q, want SHAMAN_RESTORATION", s.Key())
+	}
+	if !slices.Equal(s.DemandProfiles(), []string{"group"}) {
+		t.Errorf("profiles = %v, want group only", s.DemandProfiles())
+	}
+	r, set := specRacer(t, "Shaman RESTORATION", "group", heal.Effective), shamanSet
+	out, v := r.Verdict(set, nil)
+	if out.RawHPS <= 0 || out.ManaSpent <= 0 || v.HPM <= 0 {
+		t.Fatalf("out %+v verdict %+v", out, v)
+	}
+	// Chain Heal bounces: it heals three of the group's dummies a cast, and the tank demand's one target only once.
+	one := specRacer(t, "Shaman RESTORATION", "tank", heal.Effective)
+	if alone := one.Run(set, nil); out.RawHPS < 1.3*alone.RawHPS {
+		t.Errorf("group %.0f raw HPS, one target %.0f: Chain Heal isn't bouncing", out.RawHPS, alone.RawHPS)
+	}
+}
+
+// A healer spec ranks against both demand profiles unless its row names its own.
+func TestDemandProfiles(t *testing.T) {
+	for _, key := range []string{"Priest HOLY", "Priest DISCIPLINE", "Paladin HOLY"} {
+		s, err := heal.SpecFor(key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Equal(s.DemandProfiles(), []string{"tank", "group"}) {
+			t.Errorf("%s: profiles %v, want tank and group", key, s.DemandProfiles())
+		}
+	}
+}
+
 // The Priest's keys stay the spec's last word.
 func TestPriestKeys(t *testing.T) {
 	for key, want := range map[string]string{"Priest HOLY": "HOLY", "Priest DISCIPLINE": "DISCIPLINE"} {
@@ -115,9 +166,9 @@ func TestPriestKeys(t *testing.T) {
 	}
 }
 
-// Shaman and druid healers have no healing sim upstream: no player, and a reason.
+// Druid healers have no healing sim upstream: no player, and a reason.
 func TestUnsupportedHealers(t *testing.T) {
-	for _, key := range []string{"Shaman RESTORATION", "Druid RESTORATION"} {
+	for _, key := range []string{"Druid RESTORATION"} {
 		s, err := heal.SpecFor(key)
 		if err != nil {
 			t.Fatal(err)

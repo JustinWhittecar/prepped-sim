@@ -52,7 +52,7 @@ check() {
             go mod edit -require="github.com/wowsims/forever@$tag" && echo "$tag" > UPSTREAM_TAG || step="pin edit"
             [ -n "$step" ] || [ -z "$(gofmt -l .)" ] || step="gofmt"
             [ -n "$step" ] || go vet --tags=with_db ./... || step="go vet"
-            [ -n "$step" ] || go test --tags=with_db ./... || step="go test"
+            [ -n "$step" ] || go test -count=1 --tags=with_db ./... || step="go test"
         fi
     } > "$log" 2>&1 || step=${step:-"check"}
     cp "$LOG_DIR/go.mod.keep" "$SIM_DIR/go.mod"

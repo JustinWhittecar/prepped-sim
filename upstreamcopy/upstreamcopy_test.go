@@ -24,6 +24,7 @@ type specMap struct {
 	Specs []struct {
 		Prepped string `json:"prepped"`
 		Source  string `json:"source"`
+		Talents string `json:"talents"` // heal/specmap.json's rows with a build file
 		Player  struct {
 			TalentsString string `json:"talentsString"`
 		} `json:"player"`
@@ -46,6 +47,9 @@ func TestTalentCopiesAreUpstreams(t *testing.T) {
 		}
 		for _, s := range m.Specs {
 			talents := s.Player.TalentsString
+			if talents == "" {
+				talents = s.Talents
+			}
 			if talents == "" {
 				continue // no copy: unmapped, or the talents are read from upstream's build file at run time
 			}
@@ -76,7 +80,8 @@ func TestTalentCopiesAreUpstreams(t *testing.T) {
 			checked++
 		}
 	}
-	if checked < 20 {
-		t.Errorf("checked %d talent copies, want at least 20 (24 specs have one): did the spec maps' shape change?", checked)
+	t.Logf("%d talent copies checked against %s", checked, upstream)
+	if checked < 24 {
+		t.Errorf("checked %d talent copies, want at least 24 (28 specs have one): did the spec maps' shape change?", checked)
 	}
 }

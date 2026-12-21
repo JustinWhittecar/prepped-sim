@@ -1,9 +1,10 @@
 package main
 
 // Healer specs (spec §6 "Healers", issue #4): a spec in heal/specmap.json runs here, not through the DPS search's
-// bulk racer. One run ranks the spec against both healing-demand profiles, tank healer then group healer (every
-// UBRS boss pooled, the demand at -demand-pct of the kills), each with its own heal.Racer, and writes both into the
-// spec's one file (data/sim/<SPEC>.lua), each profile its own encounter. One workflow run, one handoff PR per spec.
+// bulk racer. One run ranks the spec against both healing-demand profiles, tank healer then group healer, or the one its
+// map row names (Shaman RESTORATION: group). Each is every UBRS boss pooled, the demand at -demand-pct of the kills, with
+// its own heal.Racer, and its own encounter in the spec's one file (data/sim/<SPEC>.lua). One workflow run, one handoff
+// PR per spec.
 //
 // Quick mode only: the healer racer has no early culling (every set runs all its iterations), so the exhaustive check
 // (step 3) is out of reach in cost, and with no step 3 there is nothing for shard jobs to race. The staged workflow
@@ -41,9 +42,6 @@ var (
 	healerDemandPct  = flag.Float64("demand-pct", 50, "healer specs: the demand's percentile of the kills (10, 50 or 90)")
 )
 
-// healerProfiles: the demand profiles a healer run ranks against, in the file's order.
-var healerProfiles = []string{"tank", "group"}
-
 // healerInputs: one healer spec's run.
 type healerInputs struct {
 	Spec  heal.Spec
@@ -66,7 +64,7 @@ type healerInputs struct {
 	Faction     string // the export's side (spec §4), written as each run's faction
 }
 
-// healerResult: a run per profile, in healerProfiles' order, and the sims it took.
+// healerResult: a run per profile, in the spec's DemandProfiles order, and the sims it took.
 type healerResult struct {
 	Runs     []emit.Run
 	Verdicts []heal.Verdict // the best set's, per run
@@ -99,7 +97,7 @@ func healerRuns(in healerInputs) (healerResult, error) {
 	class, _, _ := strings.Cut(in.Spec.Prepped, " ")
 	key := in.Spec.Key()
 	exclude := map[string]bool{"pvp": true, "profession": true}
-	for _, p := range healerProfiles {
+	for _, p := range in.Spec.DemandProfiles() {
 		d, err := heal.DemandFor("all", p, in.Pct)
 		if err != nil {
 			return res, err
@@ -197,7 +195,7 @@ func runHealer(f healerFlags) {
 	tag := upstreamTag(f.Upstream)
 	now := time.Now().UTC()
 	fmt.Printf("healer: %s (%s); candidates %d; seed %d; %d iterations per set; K %d; quick mode; demand percentile %v\n",
-		f.Spec.Prepped, f.Spec.Build, len(f.Cands), f.Seed, f.Iterations, f.K, f.Pct)
+		f.Spec.Prepped, f.Spec.File(), len(f.Cands), f.Seed, f.Iterations, f.K, f.Pct)
 	res, err := healerRuns(healerInputs{Spec: f.Spec, Cands: f.Cands, Consumables: cons, Upstream: f.Upstream, Faction: f.Faction,
 		UpstreamTag: tag, Date: now, Seed: f.Seed, Iterations: f.Iterations, K: f.K, Rows: f.Rows, RowItems: f.RowItems, Pct: f.Pct, Memo: memo,
 		Exhaustive: f.Exhaustive, RaidCands: f.RaidCands, RaidAdded: f.RaidAdded})

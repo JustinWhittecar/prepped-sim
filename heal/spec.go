@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/JustinWhittecar/prepped-sim/profile"
 	"github.com/JustinWhittecar/prepped-sim/search"
 	"github.com/wowsims/forever/sim/core/proto"
 	"google.golang.org/protobuf/encoding/protojson"
@@ -25,8 +26,15 @@ type Spec struct {
 	Reason     string `json:"reason,omitempty"` // unsupported: what upstream lacks
 	Build      string `json:"build,omitempty"`  // under the upstream checkout
 	Talents    string `json:"talents,omitempty"`
+	// APL and Setup stand in for Build where upstream has no build file for the spec, only presets.ts (Restoration
+	// Shaman): its rotation file under the upstream checkout, read at run time, and a copy of the preset's player
+	// (upstream's Player JSON, talents included; preset_test.go fails when upstream's default changes).
+	APL   string          `json:"apl,omitempty"`
+	Setup json.RawMessage `json:"player,omitempty"`
+	// Profiles: the demand profiles the spec ranks against; none: both (DemandProfiles).
+	Profiles []string `json:"profiles,omitempty"`
 	// FileKey: the key the spec's runs are filed under, when the spec's last word is another class's too (Paladin
-	// HOLY: PALADIN_HOLY, as Prepped reads <CLASS>_<SPEC> first; HOLY is the Priest's).
+	// HOLY: PALADIN_HOLY, as Prepped reads <CLASS>_<SPEC> first; HOLY is the Priest's. Shaman RESTORATION likewise).
 	FileKey string `json:"key,omitempty"`
 }
 
@@ -38,8 +46,25 @@ func (s Spec) Key() string {
 	return s.Prepped[strings.LastIndex(s.Prepped, " ")+1:]
 }
 
+// File: the upstream file the spec's rotation comes from, for a run's output.
+func (s Spec) File() string {
+	if s.Build != "" {
+		return s.Build
+	}
+	return s.APL
+}
+
 // Simmed: whether upstream can sim the spec's healing.
 func (s Spec) Simmed() bool { return s.Status == "simmed" }
+
+// DemandProfiles: the healing-demand profiles the spec's run ranks against, in the file's order: tank then group, unless
+// its row names its own.
+func (s Spec) DemandProfiles() []string {
+	if len(s.Profiles) > 0 {
+		return s.Profiles
+	}
+	return []string{"tank", "group"}
+}
 
 // Specs: every healer spec Prepped has, in the map's order.
 func Specs() ([]Spec, error) {
@@ -69,6 +94,9 @@ func (s Spec) Player(upstream string) (*proto.Player, error) {
 	if !s.Simmed() {
 		return nil, fmt.Errorf("%s: upstream can't sim its healing: %s", s.Prepped, s.Reason)
 	}
+	if s.Build == "" {
+		return s.presetPlayer(upstream)
+	}
 	b, err := os.ReadFile(filepath.Join(upstream, s.Build))
 	if err != nil {
 		return nil, err
@@ -83,6 +111,26 @@ func (s Spec) Player(upstream string) (*proto.Player, error) {
 	}
 	p.TalentsString = s.Talents
 	p.Equipment = nil
+	return p, nil
+}
+
+// presetPlayer: the player of a row without a build file: its own player fields and upstream's rotation file.
+func (s Spec) presetPlayer(upstream string) (*proto.Player, error) {
+	if len(s.Setup) == 0 || s.APL == "" {
+		return nil, fmt.Errorf("%s: the healer spec map has neither a build nor a player and an APL", s.Prepped)
+	}
+	p := &proto.Player{}
+	if err := protojson.Unmarshal(s.Setup, p); err != nil {
+		return nil, fmt.Errorf("%s: player: %w", s.Prepped, err)
+	}
+	rot, err := profile.ReadRotation(filepath.Join(upstream, s.APL))
+	if err != nil {
+		return nil, fmt.Errorf("%s: APL: %w", s.Prepped, err)
+	}
+	if len(rot.GetPriorityList()) == 0 {
+		return nil, fmt.Errorf("%s: %s has no priority list", s.Prepped, s.APL)
+	}
+	p.Rotation = rot
 	return p, nil
 }
 
