@@ -876,6 +876,16 @@ The report also produces a **plain-language player changelog entry** for the rel
   Survival (melee) (hunter/dps caps ranged hit only). `caps/caps_test.go` checks the table against the pinned checkout's
   `spec.ts` and presets, so a new tag that moves a number fails the tests until the table follows.
 
+- **Item sets** (prepped#271 Phase 4, 2026-12-21; not per spec, no sims): `cmd/sets` writes upstream's item sets
+  (`core.ItemSets()`) as `Prepped/data/wowsims/ItemSets.lua`, a file Prepped commits: `ns.ItemSets = { upstream = tag,
+  sets = { [set ID] = { name, items, bonuses = { { n, stats, effect } } } } }`. One shared file, since a set's bonuses are
+  the same for every spec. db.json has no set bonuses (upstream writes them as Go), so package `sets` measures each: it
+  applies the bonus to a player of every class that can wear the set and reads what changed. `stats`: what it adds, by
+  upstream's stat names. `effect`: it leaves any other mark on the player (a proc, a spell mod, a multiplier, attack power
+  against one mob type), so only a sim can value it. Neither: upstream models nothing for it. A bonus upstream has no code
+  for is not listed. Any set it can't read whole fails the command, which then writes nothing. Rewrite the file when the
+  pin moves: `go run --tags=with_db ./cmd/sets -upstream ../src/forever -out <prepped>/Prepped/data/wowsims/ItemSets.lua`.
+  It is outside `Prepped/data/*.lua`, so it is no sim input (§7, "Weekly rerun").
 - **Stat weights (EP)** (prepped#271 Phase 1, 2026-12-14; Prepped reads them, nothing uses them yet): `cmd/ep` runs
   upstream's `StatWeights` (`proto/api.proto` `StatWeightsRequest`) on the run's reference profile (§4, the run's
   consumable plan) wearing upstream's own preset gear for the spec (`ep.Spec.Gear`: the gear the spec map's build or
