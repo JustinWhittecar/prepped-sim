@@ -496,6 +496,9 @@ func main() {
 	next := report.Run{Spec: specKey, Tier: "preraid", Encounter: "single", Provenance: prov, Best: out.Best,
 		BestDPS: out.BestDPS, Rows: map[string][]report.Row{}, Names: name, Estimated: estimated,
 		WeightRanks: estimatedRanks, Near: nears, Misses: misses, Raid: raid}
+	if tankProfile != nil {
+		next.Metric = report.TMI
+	}
 	for slot, rs := range out.Rows {
 		for _, r := range rs {
 			next.Rows[slot] = append(next.Rows[slot], report.Row{ID: r.ID, Delta: r.Delta, PairedErr: r.PairedErr, Tie: r.Tie})

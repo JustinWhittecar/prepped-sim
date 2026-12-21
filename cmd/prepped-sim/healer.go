@@ -260,7 +260,7 @@ func runHealer(f healerFlags) {
 
 	var next []report.Run
 	for _, r := range res.Runs {
-		rr := report.Run{Spec: key, Tier: r.Tier, Encounter: r.Encounter, Provenance: prov, Best: r.Outcome.Best,
+		rr := report.Run{Metric: report.HPS, Spec: key, Tier: r.Tier, Encounter: r.Encounter, Provenance: prov, Best: r.Outcome.Best,
 			BestDPS: r.Outcome.BestDPS, Rows: map[string][]report.Row{}, Names: name, Estimated: f.Estimated,
 			WeightRanks: f.EstimatedRanks}
 		for slot, rs := range r.Outcome.Rows {
@@ -292,7 +292,7 @@ func runHealer(f healerFlags) {
 	}
 	md, changelog := report.Diff(old, next)
 	var head strings.Builder
-	head.WriteString("> **Healer run** (spec §6): every figure below is **effective HPS**, not DPS, where the report says DPS. ")
+	head.WriteString("> **Healer run** (spec §6): every figure below is **effective HPS**. ")
 	head.WriteString("Model: healing against measured demand, not a full healing sim. Quick mode (K ")
 	fmt.Fprintf(&head, "%d, %d iterations per set); rows unenchanted; no consumable values.\n>\n", f.K, f.Iterations)
 	for _, r := range res.Runs {
