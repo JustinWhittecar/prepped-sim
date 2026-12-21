@@ -1,7 +1,7 @@
 // Package ep: each spec's stat weights (EP) from upstream's StatWeights API (proto/api.proto StatWeightsRequest,
 // sim/core/api.go StatWeights) on the run's reference profile wearing upstream's own preset gear for the spec
 // (prepped#271 Phase 1). The stats weighed and the reference stat are upstream's spec.ts epStats, epPseudoStats
-// and epReferenceStat at the pinned tag; DPS specs weigh DPS, tanks TMI (over Armor, upstream's DTPS reference).
+// and epReferenceStat at the pinned tag; DPS specs weigh DPS, tanks TMI (over Stamina: Reference).
 // Prepped receives the EP with each run (emit's ep, epStdev, epGear) and does not use it yet.
 package ep
 
@@ -162,8 +162,8 @@ func Base(player *proto.Player, gear *proto.EquipmentSpec, cons []profile.Consum
 }
 
 // Request: the StatWeights request for base (Base, then a tank profile's Apply for a tank) weighing w, every lane
-// at iterations (split above and below the baseline by upstream). A TMI run also weighs Armor, upstream's DTPS
-// reference stat, which TMI EP is divided by.
+// at iterations (split above and below the baseline by upstream). A TMI run also weighs Stamina, which TMI
+// EP is divided by.
 func Request(base *proto.RaidSimRequest, w Weigh, metric string, iterations int32) (*proto.StatWeightsRequest, error) {
 	switch metric {
 	case DPS, TMI:
@@ -176,8 +176,8 @@ func Request(base *proto.RaidSimRequest, w Weigh, metric string, iterations int3
 	req := googleProto.Clone(base).(*proto.RaidSimRequest)
 	party := req.Raid.Parties[0]
 	statsList := append([]proto.Stat(nil), w.Stats...)
-	if metric == TMI && !containsStat(statsList, proto.Stat_StatArmor) {
-		statsList = append(statsList, proto.Stat_StatArmor)
+	if metric == TMI && !containsStat(statsList, proto.Stat_StatStamina) {
+		statsList = append(statsList, proto.Stat_StatStamina)
 	}
 	opts := req.SimOptions
 	opts.Iterations = iterations
@@ -248,19 +248,27 @@ func Warnings(misses []Miss) map[string]DriftValue {
 // Values: EP by upstream proto name (StatStrength, PseudoStatMainHandDps).
 type Values map[string]float64
 
-// Reference: the stat a metric's EP is divided by: the spec's for DPS, Armor for TMI (upstream's DTPSReferenceStat).
+// Reference: the stat a metric's EP is divided by: the spec's for DPS, Stamina for TMI, as upstream's Protection Warrior
+// presets have it (warrior/protection ep_test.go: "TMI weights (Stamina = 1)"). Not Armor, upstream's DTPSReferenceStat:
+// against Umbrinoth a point of Armor takes too little off a bear's TMI to be told from noise, and every EP is divided
+// by the reference.
 func Reference(w Weigh, metric string) proto.Stat {
 	if metric == TMI {
-		return proto.Stat_StatArmor
+		return proto.Stat_StatStamina
 	}
 	return w.Reference
 }
+
+// MaxReferenceError: the largest standard error the reference's weight may have, as a share of the weight. Every EP is
+// divided by it, so its error is an error in all of them that their own standard errors don't show.
+const MaxReferenceError = 0.1
 
 // FromResult: each weighed stat's EP in metric and that EP's standard error: its weight over the reference stat's,
 // signed, so a stat that costs DPS (or adds TMI) reads negative (upstream's own EpValues drop the sign); the error is
 // upstream's WeightsStdev, the stdev of one iteration's paired difference, over the square root of the stat's paired
 // samples (SampleCounts), over the reference's weight. Fails closed: an error result, a dropped metric, a reference
-// weight of 0 (or one that moves the metric the wrong way: less DPS, more TMI), a weight with no samples behind it, or
+// weight of 0 (or one that moves the metric the wrong way: less DPS, more TMI, or one whose standard error is over
+// MaxReferenceError of it), a weight with no samples behind it, or
 // a value that isn't a number.
 func FromResult(res *proto.StatWeightsResult, w Weigh, metric string) (Values, Values, error) {
 	if res == nil {
@@ -287,6 +295,11 @@ func FromResult(res *proto.StatWeightsResult, w Weigh, metric string) (Values, V
 	case metric == TMI && refW > 0:
 		return nil, nil, fmt.Errorf("reference %s adds TMI (%v per point)", ref, refW)
 	}
+	if n := at(samples.GetStats(), int(ref)); n > 0 {
+		if e := at(stdev.GetStats(), int(ref)) / math.Sqrt(n) / math.Abs(refW); !(e <= MaxReferenceError) {
+			return nil, nil, fmt.Errorf("reference %s is noise: %v per point ± %.0f%%, over %.0f%%", ref, refW, 100*e, 100*MaxReferenceError)
+		}
+	}
 	ep, sd := Values{}, Values{}
 	add := func(name string, wt, s, n float64) error {
 		var se float64
@@ -299,6 +312,9 @@ func FromResult(res *proto.StatWeightsResult, w Weigh, metric string) (Values, V
 		e, d := wt/refW, se/math.Abs(refW)
 		if math.IsNaN(e) || math.IsInf(e, 0) || math.IsNaN(d) || math.IsInf(d, 0) || d < 0 {
 			return fmt.Errorf("%s: EP %v ± %v", name, e, d)
+		}
+		if e == 0 {
+			e = 0 // not -0: nothing over a negative (TMI) reference
 		}
 		ep[name], sd[name] = e, d
 		return nil

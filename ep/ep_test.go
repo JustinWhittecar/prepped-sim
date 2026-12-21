@@ -119,22 +119,22 @@ func TestRequestWeighsTheSpecsStatsInTheReferenceProfile(t *testing.T) {
 	}
 }
 
-func TestATMIRequestAlsoWeighsArmorOnce(t *testing.T) {
+func TestATMIRequestAlsoWeighsStaminaOnce(t *testing.T) {
 	w, _ := ep.ParseWeigh(catSpecTs)
 	req, err := ep.Request(base(), w, ep.TMI, 100)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if n := count(req.StatsToWeigh, proto.Stat_StatArmor); n != 1 {
-		t.Errorf("Armor weighed %d times, want 1", n)
+	if n := count(req.StatsToWeigh, proto.Stat_StatStamina); n != 1 {
+		t.Errorf("Stamina weighed %d times, want 1", n)
 	}
-	w.Stats = append(w.Stats, proto.Stat_StatArmor)
+	w.Stats = append(w.Stats, proto.Stat_StatStamina)
 	req, _ = ep.Request(base(), w, ep.TMI, 100)
-	if n := count(req.StatsToWeigh, proto.Stat_StatArmor); n != 1 {
-		t.Errorf("Armor already weighed: listed %d times, want 1", n)
+	if n := count(req.StatsToWeigh, proto.Stat_StatStamina); n != 1 {
+		t.Errorf("Stamina already weighed: listed %d times, want 1", n)
 	}
-	if ep.Reference(w, ep.TMI) != proto.Stat_StatArmor || ep.Reference(w, ep.DPS) != proto.Stat_StatStrength {
-		t.Errorf("reference: TMI's is Armor, DPS's the spec's")
+	if ep.Reference(w, ep.TMI) != proto.Stat_StatStamina || ep.Reference(w, ep.DPS) != proto.Stat_StatStrength {
+		t.Errorf("reference: TMI's is Stamina, DPS's the spec's")
 	}
 }
 
@@ -212,9 +212,65 @@ func TestFromResultIsEachWeightOverTheReferencesSigned(t *testing.T) {
 	}
 }
 
-// TMI: lower is better, so a stat that takes damage off has a negative weight, as Armor does; its EP is positive.
-func TestTMIEPIsOverArmor(t *testing.T) {
-	w := ep.Weigh{Stats: []proto.Stat{proto.Stat_StatStamina, proto.Stat_StatStrength}, Reference: proto.Stat_StatStrength}
+// Every stat's EP is its own weight: each index of upstream's arrays holds a different weight, and each name reads the
+// one at its proto number. (Protection Paladin's Agility and BlockValue EP once printed the same 3.2344.)
+func TestEachNameReadsItsOwnWeight(t *testing.T) {
+	res := result(nil, nil)
+	for i := range res.Tmi.Weights.Stats {
+		res.Tmi.Weights.Stats[i] = -float64(i + 1)
+	}
+	for i := range res.Tmi.Weights.PseudoStats {
+		res.Tmi.Weights.PseudoStats[i] = -float64(1000 + i)
+	}
+	w := ep.Weigh{Reference: proto.Stat_StatStrength}
+	for i := range res.Tmi.Weights.Stats {
+		w.Stats = append(w.Stats, proto.Stat(i))
+	}
+	for i := range res.Tmi.Weights.PseudoStats {
+		w.Pseudo = append(w.Pseudo, proto.PseudoStat(i))
+	}
+	got, _, err := ep.FromResult(res, w, ep.TMI)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ref := float64(proto.Stat_StatStamina + 1)
+	seen := map[float64]string{}
+	check := func(name string, want float64) {
+		if math.Abs(got[name]-want/ref) > 1e-12 {
+			t.Errorf("%s = %v, want %v", name, got[name], want/ref)
+		}
+		if other := seen[got[name]]; other != "" {
+			t.Errorf("%s and %s read the same weight %v", name, other, got[name])
+		}
+		seen[got[name]] = name
+	}
+	for i := range res.Tmi.Weights.Stats {
+		check(proto.Stat_name[int32(i)], float64(i+1))
+	}
+	for i := range res.Tmi.Weights.PseudoStats {
+		check(proto.PseudoStat_name[int32(i)], float64(1000+i))
+	}
+	if len(got) < 60 {
+		t.Errorf("only %d stats checked", len(got))
+	}
+}
+
+// A stat that does nothing for the metric reads 0, not -0 (0 over a negative TMI reference).
+func TestAStatWorthNothingReadsZero(t *testing.T) {
+	res := result(nil, nil)
+	res.Tmi.Weights.Stats[proto.Stat_StatStamina] = -0.05
+	got, _, err := ep.FromResult(res, ep.Weigh{Stats: []proto.Stat{proto.Stat_StatStrength}, Reference: proto.Stat_StatStrength}, ep.TMI)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v, ok := got["StatStrength"]; !ok || v != 0 || math.Signbit(v) {
+		t.Errorf("Strength %v (there %v), want 0", v, ok)
+	}
+}
+
+// TMI: lower is better, so a stat that takes damage off has a negative weight, as Stamina does; its EP is positive.
+func TestTMIEPIsOverStamina(t *testing.T) {
+	w := ep.Weigh{Stats: []proto.Stat{proto.Stat_StatArmor, proto.Stat_StatStrength}, Reference: proto.Stat_StatStrength}
 	res := result(nil, nil)
 	res.Tmi.Weights.Stats[proto.Stat_StatArmor] = -0.01
 	res.Tmi.Weights.Stats[proto.Stat_StatStamina] = -0.05
@@ -223,8 +279,8 @@ func TestTMIEPIsOverArmor(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if math.Abs(got["StatArmor"]-1) > 1e-12 || math.Abs(got["StatStamina"]-5) > 1e-12 || math.Abs(got["StatStrength"]+0.1) > 1e-12 {
-		t.Errorf("TMI EP %v: want Armor 1, Stamina 5, Strength -0.1", got)
+	if math.Abs(got["StatStamina"]-1) > 1e-12 || math.Abs(got["StatArmor"]-0.2) > 1e-12 || math.Abs(got["StatStrength"]+0.02) > 1e-12 {
+		t.Errorf("TMI EP %v: want Stamina 1, Armor 0.2, Strength -0.02", got)
 	}
 }
 
@@ -237,10 +293,12 @@ func TestFromResultFailsClosed(t *testing.T) {
 		t.Fatalf("a good result fails: %v", err)
 	}
 	cases := map[string]func(*proto.StatWeightsResult){
-		"error":                    func(r *proto.StatWeightsResult) { r.Error = &proto.ErrorOutcome{Message: "boom"} },
-		"dropped metric":           func(r *proto.StatWeightsResult) { r.DroppedMetrics = []proto.StatWeightsTargetMetric{0} },
-		"reference weight 0":       func(r *proto.StatWeightsResult) { r.Dps.Weights.Stats[proto.Stat_StatStrength] = 0 },
-		"reference costs DPS":      func(r *proto.StatWeightsResult) { r.Dps.Weights.Stats[proto.Stat_StatStrength] = -2 },
+		"error":               func(r *proto.StatWeightsResult) { r.Error = &proto.ErrorOutcome{Message: "boom"} },
+		"dropped metric":      func(r *proto.StatWeightsResult) { r.DroppedMetrics = []proto.StatWeightsTargetMetric{0} },
+		"reference weight 0":  func(r *proto.StatWeightsResult) { r.Dps.Weights.Stats[proto.Stat_StatStrength] = 0 },
+		"reference costs DPS": func(r *proto.StatWeightsResult) { r.Dps.Weights.Stats[proto.Stat_StatStrength] = -2 },
+		// 100 samples: a standard error of 0.3 on a weight of 2, 15%.
+		"reference is noise":       func(r *proto.StatWeightsResult) { r.Dps.WeightsStdev.Stats[proto.Stat_StatStrength] = 3 },
 		"not a number":             func(r *proto.StatWeightsResult) { r.Dps.Weights.Stats[proto.Stat_StatAgility] = math.NaN() },
 		"no weights at all (nil)":  func(r *proto.StatWeightsResult) { r.Dps = nil },
 		"a weight from no samples": func(r *proto.StatWeightsResult) { r.SampleCounts.Stats[proto.Stat_StatAgility] = 0 },
@@ -256,9 +314,9 @@ func TestFromResultFailsClosed(t *testing.T) {
 		t.Error("nil result accepted")
 	}
 	r := ok()
-	r.Tmi.Weights.Stats[proto.Stat_StatArmor] = 0.5 // armor adding TMI
+	r.Tmi.Weights.Stats[proto.Stat_StatStamina] = 0.5 // Stamina adding TMI
 	if _, _, err := ep.FromResult(r, w, ep.TMI); err == nil {
-		t.Error("TMI: Armor adding TMI accepted")
+		t.Error("TMI: Stamina adding TMI accepted")
 	}
 }
 

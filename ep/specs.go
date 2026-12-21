@@ -11,8 +11,8 @@ type Spec struct {
 	// (.siml or .build.json) whose player's equipment is taken. Upstream's own preset gear for the build the spec map
 	// takes (profile/specmap.json's source and settings; tank/specs.json for tanks), else its spec.ts default.
 	Gear string
-	// Tank: rank by TMI, as the tank runs do (spec §6 "Tanks"): the EP is the TMI weights over Armor's, upstream's
-	// DTPS reference stat. Otherwise DPS over the spec.ts reference stat.
+	// Tank: rank by TMI, as the tank runs do (spec §6 "Tanks"): the EP is the TMI weights over
+	// Stamina's (Reference). Otherwise DPS over the spec.ts reference stat.
 	Tank bool
 	// Preset: upstream's own EP preset for the drift check (Drift), "<file under ui/specs>:<export name>"; empty:
 	// none (no preset, or one measured in another unit, such as Bear's DPS + TMI + EHP score).
@@ -47,17 +47,18 @@ var bySpec = map[string]Spec{
 	"Paladin PROTECTION": {Source: "paladin/protection", Gear: "ui/specs/paladin/protection/defaults.siml", Tank: true},
 	"Priest SHADOW": {Source: "priest/dps", Gear: "ui/specs/priest/dps/defaults.siml",
 		Preset: "priest/dps/presets.ts:ShadowEpWeights"},
-	// Rogue: the build each talent set belongs to (presets.ts PRESET_BUILD_*): Asn Muti, Combat SS, Subtlety Death Mark.
-	"Rogue ASSASSINATION": {Source: "rogue/dps", Gear: "ui/specs/rogue/dps/gear_sets/muti.gear.json",
+	// Rogue: the Pre-raid build each talent set belongs to (presets.ts PRESET_BUILD_*): Asn Muti, Combat SS, Subtlety
+	// Death Mark.
+	"Rogue ASSASSINATION": {Source: "rogue/dps", Gear: "ui/specs/rogue/dps/gear_sets/muti/muti_preraid.gear.json",
 		Preset: "rogue/dps/presets.ts:EP_PRESET_ASSASSINATION"},
-	"Rogue COMBAT": {Source: "rogue/dps", Gear: "ui/specs/rogue/dps/gear_sets/sinister.gear.json",
+	"Rogue COMBAT": {Source: "rogue/dps", Gear: "ui/specs/rogue/dps/gear_sets/sinister/sinister_preraid.gear.json",
 		Preset: "rogue/dps/presets.ts:EP_PRESET_COMBAT_SINISTER"},
-	"Rogue SUBTLETY": {Source: "rogue/dps", Gear: "ui/specs/rogue/dps/gear_sets/hemo.gear.json",
+	"Rogue SUBTLETY": {Source: "rogue/dps", Gear: "ui/specs/rogue/dps/gear_sets/hemo/hemo_preraid.gear.json",
 		Preset: "rogue/dps/presets.ts:EP_PRESET_SUBTLETY"},
 	"Shaman ELEMENTAL": {Source: "shaman/elemental", Gear: "ui/specs/shaman/elemental/defaults.siml",
 		Preset: "shaman/elemental/presets.ts:DefaultEpWeights"},
 	"Shaman ENHANCEMENT": {Source: "shaman/enhancement", Gear: "ui/specs/shaman/enhancement/defaults.siml",
-		Preset: "shaman/enhancement/presets.ts:PreBiSEpWeights"},
+		Preset: "shaman/enhancement/presets.ts:PreRaidEpWeights"},
 	// Warlock: each build's own setup carries its gear. No EP preset.
 	"Warlock AFFLICTION":  {Source: "warlock/dps", Gear: "ui/specs/warlock/dps/builds/aff_wrack.build.json"},
 	"Warlock DEMONOLOGY":  {Source: "warlock/dps", Gear: "ui/specs/warlock/dps/builds/demo_fire_brand.build.json"},

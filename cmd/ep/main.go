@@ -3,8 +3,8 @@
 // where the spec has one, and writes them for the run (prepped-sim -ep), which emits them into data/sim/<SPEC>.lua.
 //
 //	ep -spec "Druid FERAL_CAT" -upstream ../src/forever -consumables consumables.json -out ep.json
-//	ep -spec "Druid FERAL_BEAR" -tank calibration/ubrs.json ... # a tank: TMI EP against the ranking boss
 //
+// A tank's EP is TMI in the encounter its runs rank on, upstream's Barrow Deeps/Umbrinoth (tank.Umbrinoth).
 // A spec with no EP (ep.Skipped: the healers, Smite) writes nothing and exits 0. EP outside the drift check's
 // tolerance is a warning (owner 2026-12-14): the EP is written with the drifting stats recorded (ep.File.Drift).
 package main
@@ -24,18 +24,13 @@ import (
 	_ "github.com/JustinWhittecar/prepped-sim/engine" // registers upstream's classes (sim.RegisterAll)
 	"github.com/JustinWhittecar/prepped-sim/ep"
 	"github.com/JustinWhittecar/prepped-sim/profile"
-	"github.com/JustinWhittecar/prepped-sim/tank"
-	"github.com/JustinWhittecar/prepped-sim/tanklog"
 	"github.com/wowsims/forever/sim/core"
-	"github.com/wowsims/forever/sim/core/proto"
 )
 
 func main() {
 	spec := flag.String("spec", "Druid FERAL_CAT", "the Prepped spec, a key of package ep's table")
 	upstream := flag.String("upstream", "../src/forever", "the upstream checkout at the pinned tag")
 	consPath := flag.String("consumables", "", "Prepped's consumable plan (tools/sim_export.lua <Class> <SPEC> consumables); none: no consumables")
-	tankCal := flag.String("tank", "", "a tank spec: the calibration its ranking boss comes from (calibration/ubrs.json), as the run's -tank")
-	tankHitScale := flag.Float64("tank-hit-scale", tank.RaidHitScale, "a tank spec: the boss's hits this many times the fitted size, as the run's")
 	seed := flag.Int64("seed", 20261204, "the fixed RNG seed")
 	iterations := flag.Int("iterations", 12500, "iterations per lane, half above the baseline and half below (upstream's TestDefaultEp default)")
 	preset := flag.String("preset", "", "check against this preset (<file under ui/specs>:<export name>) instead of the spec's own; TEST ONLY")
@@ -52,16 +47,9 @@ func main() {
 	if !ok {
 		fail("%s: not in package ep's table, and not skipped", *spec)
 	}
-	if s.Tank != (*tankCal != "") {
-		fail("%s: tank %v, but -tank is %q", *spec, s.Tank, *tankCal)
-	}
 	log.SetOutput(io.Discard) // upstream logs every sim
 	begin := time.Now()
 	tag, err := exec.Command("git", "-C", *upstream, "describe", "--tags").Output()
-	must(err)
-	w, err := ep.ReadWeigh(*upstream, s.Source)
-	must(err)
-	gear, err := ep.LoadGear(*upstream, s.Gear)
 	must(err)
 	var cons []profile.Consumable
 	if *consPath != "" {
@@ -69,30 +57,7 @@ func main() {
 		must(err)
 		must(json.Unmarshal(b, &cons))
 	}
-	metric := ep.DPS
-	var player *proto.Player
-	var tp *tank.Profile
-	if s.Tank {
-		metric = ep.TMI
-		p, healing, err := tank.Player(*spec, *upstream)
-		must(err)
-		b, err := os.ReadFile(*tankCal)
-		must(err)
-		var cal tanklog.Calibration
-		must(json.Unmarshal(b, &cal))
-		tp, err = tank.Reference(cal, *spec, p, healing, 0, *tankHitScale, *seed)
-		must(err)
-		player = p
-	} else {
-		player, err = profile.SpecPlayer(*spec, *upstream)
-		must(err)
-	}
-	base, err := ep.Base(player, gear, cons, *seed)
-	must(err)
-	if tp != nil {
-		must(tp.Apply(base))
-	}
-	req, err := ep.Request(base, w, metric, int32(*iterations))
+	req, w, metric, err := ep.SpecRequest(*spec, *upstream, cons, *seed, int32(*iterations))
 	must(err)
 	fmt.Printf("%s: %s EP over %v on %s (upstream %s), %d iterations, seed %d; weighs %v %v\n", *spec, metric,
 		ep.Reference(w, metric), s.Gear, strings.TrimSpace(string(tag)), *iterations, *seed, req.StatsToWeigh, req.PseudoStatsToWeigh)

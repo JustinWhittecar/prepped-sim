@@ -41,7 +41,7 @@ func isTank(spec string) bool {
 func player(t *testing.T, spec string) *proto.Player {
 	t.Helper()
 	if isTank(spec) {
-		p, _, err := tank.Player(spec, upstream)
+		p, err := tank.Player(spec, upstream)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -223,31 +223,20 @@ func TestEveryPresetParses(t *testing.T) {
 	t.Logf("%d specs have a preset to check against", n)
 }
 
-// The request for every spec: the spec map's player wearing the reference gear, with consumables fitted to it, and
-// spec.ts's stats weighed. Builds only: no sim runs (a tank's boss model is tuned by running sims, so its profile is
-// not applied here).
-func TestEverySpecsRequestBuilds(t *testing.T) {
+// The request cmd/ep runs for every spec (ep.SpecRequest): the spec map's player wearing the reference gear in the
+// reference profile, weighing spec.ts's stats over its reference. A tank's is the run's ranking encounter: the same
+// boss and adds, fight, healing model, raid buffs and debuffs as the engine's tank races (tank.Umbrinoth), the player
+// tanking.
+func TestEverySpecsRequestIsTheRunsReference(t *testing.T) {
 	cons := []profile.Consumable{}
+	tanks := 0
 	for _, spec := range ep.Specs() {
 		s, _ := ep.For(spec)
 		gear, err := ep.LoadGear(upstream, s.Gear)
 		if err != nil {
 			t.Fatal(err)
 		}
-		w, err := ep.ReadWeigh(upstream, s.Source)
-		if err != nil {
-			t.Fatal(err)
-		}
-		b, err := ep.Base(player(t, spec), gear, cons, 1)
-		if err != nil {
-			t.Errorf("%s: %v", spec, err)
-			continue
-		}
-		metric := ep.DPS
-		if s.Tank {
-			metric = ep.TMI
-		}
-		req, err := ep.Request(b, w, metric, 12500)
+		req, w, metric, err := ep.SpecRequest(spec, upstream, cons, 1, 12500)
 		if err != nil {
 			t.Errorf("%s: %v", spec, err)
 			continue
@@ -261,5 +250,34 @@ func TestEverySpecsRequestBuilds(t *testing.T) {
 		if req.EpReferenceStat != w.Reference {
 			t.Errorf("%s: reference %v, want %v", spec, req.EpReferenceStat, w.Reference)
 		}
+		want, err := profile.Build(player(t, spec), nil, nil, 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if isTank(spec) {
+			tanks++
+			tp, err := tank.Umbrinoth(0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := tp.Apply(want); err != nil {
+				t.Fatal(err)
+			}
+			if metric != ep.TMI || len(req.Tanks) != 1 || !req.Player.InFrontOfTarget || req.Player.GetHealingModel().GetHps() <= 0 {
+				t.Errorf("%s: metric %s, tanks %v, in front %v, healing %v: want TMI, tanking, healed", spec, metric, req.Tanks,
+					req.Player.InFrontOfTarget, req.Player.GetHealingModel())
+			}
+		} else if metric != ep.DPS {
+			t.Errorf("%s: metric %s, want dps", spec, metric)
+		}
+		wp := want.Raid.Parties[0].Players[0]
+		if !googleProto.Equal(req.Encounter, want.Encounter) || !googleProto.Equal(req.RaidBuffs, want.Raid.Buffs) ||
+			!googleProto.Equal(req.Debuffs, want.Raid.Debuffs) || !googleProto.Equal(req.PartyBuffs, want.Raid.Parties[0].Buffs) ||
+			!googleProto.Equal(req.Player.GetHealingModel(), wp.GetHealingModel()) || req.Player.InFrontOfTarget != wp.InFrontOfTarget {
+			t.Errorf("%s: not the run's reference encounter, raid or healing", spec)
+		}
+	}
+	if tanks != len(tank.Specs()) {
+		t.Errorf("%d tanks have EP, tank/specs.json has %d", tanks, len(tank.Specs()))
 	}
 }

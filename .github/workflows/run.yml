@@ -180,10 +180,6 @@ jobs:
               # Without with_db the engine has no item database (panics: "No item with id").
               run: go build --tags=with_db -o "${{ steps.names.outputs.run }}/bin/prepped-sim" ./cmd/prepped-sim
 
-            - name: Build ep
-              working-directory: prepped-sim
-              run: go build --tags=with_db -o "${{ steps.names.outputs.run }}/bin/ep" ./cmd/ep
-
             - name: Runner
               env:
                   RUN: ${{ steps.names.outputs.run }}
@@ -222,37 +218,21 @@ jobs:
                   prepped-sim/.github/scripts/previous-run.sh | tee -a "$RUN/runner.txt"
 
             # prepped#271 Phase 1: the spec's stat weights (cmd/ep: upstream's StatWeights on the reference profile in
-            # upstream's preset gear for the spec), into inputs/ep.json, which the stage that finishes the run emits
-            # into data/sim/<SPEC>.lua (ep, epStdev, epGear). Every weekly run computes them, so there is no separate
-            # dispatch. Healers and Smite have none (cmd/ep writes nothing). A stat more than 15% from upstream's own
-            # preset is a warning (owner 2026-12-14): the EP is written with it as epDrift, and the job summary lists it.
-            # Any other failure (an error, a dropped metric, a zero reference weight) writes nothing and fails this step
-            # only: the run's rankings still ship, without EP.
+            # upstream's preset gear for the spec; a tank's in its ranking encounter), into inputs/ep.json, which the
+            # stage that finishes the run emits into data/sim/<SPEC>.lua (ep, epStdev, epGear). Every weekly run computes
+            # them, so there is no separate dispatch. Healers and Smite have none (cmd/ep writes nothing). A stat more
+            # than 15% from upstream's own preset is a warning (owner 2026-12-14): the EP is written with it as epDrift.
+            # Any failure here, the build included, writes nothing and never fails the run: its rankings ship without EP,
+            # and the job summary says why (ep-step.sh).
             - name: Stat weights (EP)
               continue-on-error: true
-              timeout-minutes: 90
+              timeout-minutes: 15
               working-directory: prepped-sim
               env:
                   RUN: ${{ steps.names.outputs.run }}
                   SPEC: ${{ inputs.spec }}
-                  HIT_SCALE: ${{ inputs.tank_hit_scale }}
                   PRESET: ${{ inputs.ep_preset }}
-              run: |
-                  set -o pipefail
-                  args=(-spec "$SPEC" -upstream "$GITHUB_WORKSPACE/src/forever" -consumables "$RUN/inputs/consumables.json"
-                      -out "$RUN/inputs/ep.json" -summary "$GITHUB_STEP_SUMMARY")
-                  # A tank's EP is TMI against the run's ranking boss (the run's -tank and -tank-hit-scale).
-                  if jq -e --arg s "$SPEC" '.specs[] | select(.prepped == $s and .ship)' tank/specs.json > /dev/null; then
-                      args+=(-tank calibration/ubrs.json)
-                      if [ -n "$HIT_SCALE" ]; then args+=(-tank-hit-scale "$HIT_SCALE"); fi
-                  fi
-                  if [ -n "$PRESET" ]; then
-                      args+=(-preset "$PRESET")
-                      echo "::warning::TEST ONLY: EP checked against $PRESET, not the spec's own preset"
-                  fi
-                  start="$(date +%s)"
-                  "$RUN/bin/ep" "${args[@]}" 2>&1 | tee "$RUN/ep.txt"
-                  echo "ep: wall $(( $(date +%s) - start ))s" | tee -a "$RUN/ep.txt"
+              run: .github/scripts/ep-step.sh
 
             # Before the search: the other jobs run this build on these inputs, whatever happens to the branches since.
             - name: Hand the build and inputs on

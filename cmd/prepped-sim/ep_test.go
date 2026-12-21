@@ -46,6 +46,17 @@ func TestReadEPTakesOnlyThisSpecsAtTheRunsTag(t *testing.T) {
 	if _, err := readEP(writeEP(t, empty), "Druid FERAL_CAT", "v1.0.57"); err == nil {
 		t.Error("a file with no EP read")
 	}
+	unwritable := good
+	unwritable.EP = ep.Values{"StatStrength": 1.5, "StatAgility": 1.1} // the reference isn't 1: emit would refuse it
+	if _, err := readEP(writeEP(t, unwritable), "Druid FERAL_CAT", "v1.0.57"); err == nil {
+		t.Error("EP emit can't write read")
+	}
+	if e := epOrNone(writeEP(t, unwritable), "Druid FERAL_CAT", "v1.0.57"); e != nil {
+		t.Errorf("the run kept EP it can't write: %+v", e)
+	}
+	if e := epOrNone(writeEP(t, good), "Druid FERAL_CAT", "v1.0.57"); e == nil || e.Values["StatAgility"] != 1.1 {
+		t.Errorf("the run dropped good EP: %+v", e)
+	}
 	if _, err := readEP(filepath.Join(t.TempDir(), "none.json"), "Druid FERAL_CAT", "v1.0.57"); err == nil {
 		t.Error("a missing file read")
 	}

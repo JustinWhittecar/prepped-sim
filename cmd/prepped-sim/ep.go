@@ -36,5 +36,20 @@ func readEP(path, spec, upstream string) (*emit.EP, error) {
 		}
 		e.Drift[k] = emit.Drift{Ours: d.Ours, Upstream: d.Upstream, Pct: d.Pct}
 	}
+	if err := e.Check(); err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
 	return e, nil
+}
+
+// epOrNone: readEP for the run's end. EP it can't use is a warning (an annotation on CI), and the run goes on without
+// ep: hours of rankings don't fail for it.
+func epOrNone(path, spec, upstream string) *emit.EP {
+	e, err := readEP(path, spec, upstream)
+	if err != nil {
+		fmt.Printf("::warning::%s: no EP in this run: %v\n", spec, err)
+		return nil
+	}
+	fmt.Printf("ep: %s %s EP over %s on %s, %d stats\n", path, e.Metric, e.Reference, e.Gear, len(e.Values))
+	return e
 }

@@ -487,9 +487,7 @@ func main() {
 			run.Hit.Pool, run.Hit.Caps, run.Hit.Past, run.Hit.TwoHand, run.Hit.Base)
 	}
 	if *epPath != "" {
-		run.EP, err = readEP(*epPath, *spec, prov.UpstreamTag)
-		must(err)
-		fmt.Printf("ep: %s %s EP over %s on %s, %d stats\n", *epPath, run.EP.Metric, run.EP.Reference, run.EP.Gear, len(run.EP.Values))
+		run.EP = epOrNone(*epPath, *spec, prov.UpstreamTag)
 	}
 	if tankProfile != nil {
 		tmi, tps := racer.TankFigures(out.Best, out.Enchants)

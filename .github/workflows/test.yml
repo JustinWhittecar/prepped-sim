@@ -73,3 +73,7 @@ jobs:
             - name: simgear-follow.sh's merge step
               working-directory: prepped-sim
               run: bash .github/scripts/simgear-follow_test.sh
+
+            - name: ep-step.sh
+              working-directory: prepped-sim
+              run: bash .github/scripts/ep-step_test.sh
