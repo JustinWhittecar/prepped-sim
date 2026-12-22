@@ -332,6 +332,8 @@ type Options struct {
 	Until time.Time
 	// Workers: 0 for upstream's own choice (every core).
 	Workers int
+	// Score: a sim's score per fight, where that isn't the raid's DPS or a tank's TMI (a healer's, Healer).
+	Score func(*proto.RaidSimResult) []float64
 }
 
 // batch: how many cases run side by side. Few enough that a run out of time has most of its cases measured whole and the
@@ -441,6 +443,9 @@ type pairRule struct {
 }
 
 func (r *pairRule) Extract(_ int32, res *proto.RaidSimResult) lane {
+	if r.o.Score != nil {
+		return lane{score: r.o.Score(res)}
+	}
 	if !r.tank {
 		return lane{score: res.RaidMetrics.Dps.AllValues} // the raid's, pets in it, as the runs rank
 	}

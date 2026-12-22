@@ -31,6 +31,9 @@ import (
 	"github.com/JustinWhittecar/prepped-sim/profile"
 	"github.com/JustinWhittecar/prepped-sim/report"
 	"github.com/JustinWhittecar/prepped-sim/search"
+	"github.com/JustinWhittecar/prepped-sim/worth"
+	"github.com/wowsims/forever/sim/core"
+	"github.com/wowsims/forever/sim/core/proto"
 )
 
 // healerSims: every healer sim the run made, for the "total:" line.
@@ -68,6 +71,7 @@ type healerInputs struct {
 type healerResult struct {
 	Runs     []emit.Run
 	Verdicts []heal.Verdict // the best set's, per run
+	Racers   []*heal.Racer  // per run
 	Sims     int64
 }
 
@@ -123,15 +127,103 @@ func healerRuns(in healerInputs) (healerResult, error) {
 		_, v := r.Verdict(out.Best, nil)
 		res.Sims += r.Sims.Load()
 		res.Verdicts = append(res.Verdicts, v)
+		res.Racers = append(res.Racers, r)
 		res.Runs = append(res.Runs, emit.Run{
 			Spec: key, Tier: "preraid", Encounter: p,
 			Provenance: emit.Provenance{Upstream: in.UpstreamTag, Date: in.Date, Seed: in.Seed, TierName: "Pre-raid",
 				EncounterName: p + " healer", Role: "healer", Profile: p, Demand: demandText(d, df.Pooled.Kills, dungeon),
 				Class: strings.ToUpper(class), Faction: in.Faction, Pipeline: pipeline()},
 			Outcome: out, Reference: search.ReferenceCombinations(in.Cands, out.Best, caseOpts), Cases: cases,
+			EP: healerEP(in.Spec.Prepped+" "+p, out.Rows, in.UpstreamTag),
 		})
 	}
 	return res, nil
+}
+
+// healerEP: the stat weights the run's rows give (heal.FitWeights). Rows that don't support any are a warning, and the
+// run goes on without them, as epOrNone does.
+func healerEP(what string, rows map[string][]search.Row, upstream string) *emit.EP {
+	w, err := heal.FitWeights(rows, heal.PlainStats)
+	if err != nil {
+		fmt.Printf("::warning::%s: no stat weights in this run: %v\n", what, err)
+		return nil
+	}
+	e := &emit.EP{Values: w.Values, Stdev: w.SE, Gear: "the run's ranked items", Metric: "hps",
+		Reference: proto.Stat_StatHealingPower.String(), Upstream: upstream,
+		Fit: &emit.EPFit{Rows: w.Rows, R2: w.R2, RMSE: w.RMSE, PerEP: w.PerHeal}}
+	if err := e.Check(); err != nil {
+		fmt.Printf("::warning::%s: no stat weights in this run: %v\n", what, err)
+		return nil
+	}
+	fmt.Printf("%s: weights over healing power (%.3f HPS a point) from %d items, predicting %.0f%% of held-out differences, off by %.1f HPS:",
+		what, w.PerHeal, w.Rows, 100*w.R2, w.RMSE)
+	for _, k := range slices.Sorted(maps.Keys(w.Values)) {
+		fmt.Printf(" %s %.2f ± %.2f", strings.TrimPrefix(k, "Stat"), w.Values[k], w.SE[k])
+	}
+	fmt.Println()
+	return e
+}
+
+// healerWorthBudget: how long a run's set and effect worths may take, both profiles together.
+const healerWorthBudget = 4 * time.Minute
+
+// healerWorths measures what the set bonuses and item effects among cands are worth on each run's best set
+// (worth.HealerCases), for good taking the set bonuses out of this process: no sim after it. Whatever fails costs a run
+// its worths, with a warning, and nothing else.
+func healerWorths(res healerResult, cands []search.Candidate, budget time.Duration) {
+	all := worth.StripSetBonuses()
+	for i := range res.Runs {
+		run := &res.Runs[i]
+		begin := time.Now()
+		w, err := healerWorth(res.Racers[i], run, cands, all, begin.Add(budget/time.Duration(len(res.Runs))))
+		if err != nil {
+			fmt.Printf("::warning::%s %s: no set or effect worths in this run: %v\n", run.Spec, run.Encounter, err)
+			continue
+		}
+		run.Worth = w
+		fmt.Printf("%s %s worths: %d sets, %d item effects, %.4g HPS per EP, %s\n", run.Spec, run.Encounter, len(w.Sets), len(w.Effects),
+			w.PerEP, time.Since(begin).Round(time.Second))
+	}
+}
+
+func healerWorth(r *heal.Racer, run *emit.Run, cands []search.Candidate, all map[int]*core.ItemSet, until time.Time) (w *emit.Worth, err error) {
+	defer func() {
+		if p := recover(); p != nil {
+			w, err = nil, fmt.Errorf("%v", p)
+		}
+	}()
+	cases, skipped, score, err := worth.HealerCases(r, run.Outcome.Best, cands, all)
+	if err != nil {
+		return nil, err
+	}
+	values, _, failed, err := worth.Measure(cases, false, worth.Options{TargetPct: 0.05, Max: 1000, Until: until, Score: score})
+	if err != nil {
+		return nil, err
+	}
+	w = &emit.Worth{Metric: worth.HPS, Gear: "the run's best set", Upstream: run.Provenance.Upstream,
+		Sets: map[int]map[int]emit.WorthValue{}, Effects: map[int]emit.WorthValue{}}
+	if run.EP != nil {
+		w.PerEP = run.EP.Fit.PerEP
+	}
+	for i, c := range cases {
+		if why, ok := failed[i]; ok {
+			skipped[c.Name] = strings.SplitN(why, "\n", 2)[0]
+			continue
+		}
+		v := emit.WorthValue{V: values[i].V, SE: values[i].SE}
+		if c.Set == 0 {
+			w.Effects[c.Item] = v
+			continue
+		}
+		if w.Sets[c.Set] == nil {
+			w.Sets[c.Set] = map[int]emit.WorthValue{}
+		}
+		w.Sets[c.Set][c.Pieces] = v
+	}
+	for _, k := range worth.Names(skipped) {
+		fmt.Printf("worth not measured: %s: %s\n", k, skipped[k])
+	}
+	return w, w.Check()
 }
 
 // demandText: the demand as Prepped's provenance quotes it: "370 HPS over 53 s, median of 46 UBRS boss kills".
@@ -250,6 +342,8 @@ func runHealer(f healerFlags) {
 	for i := range res.Runs {
 		res.Runs[i].Estimated = f.Estimated
 	}
+	// Last of all the sims: it takes the set bonuses out of this process.
+	healerWorths(res, append(slices.Clone(f.Cands), f.RaidCands...), healerWorthBudget)
 	lua, err := emit.Lua(res.Runs)
 	must(err)
 	dataPath := filepath.Join(f.OutDir, filepath.FromSlash(emit.Path(key)))

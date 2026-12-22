@@ -975,6 +975,18 @@ The report also produces a **plain-language player changelog entry** for the rel
   left is listed in the log as out of time. **It never touches the rankings**: a separate program, read only when the run
   is emitted. A failure (stopped at 9 minutes) writes nothing, and the job summary says why. Healers and Smite have none,
   as with EP.
+- **Healers' weights and worths** (prepped#99, prepped#271; dormant: Prepped refuses `epMetric` and `worthMetric` "hps" until
+  taught): upstream's `StatWeights` weighs raw HPS, not the healing model, so a healer's `ep` is fitted to its own run
+  (`heal.FitWeights`): least squares over the plain-stat rows of every slot but weapons and trinkets, a level for each slot, over
+  healing power. `epFit = { rows, r2, rmse, perEP }` says how well weights fitted without an item predict it; under 25%
+  of the differences, or under 40 items, the run has no `ep`. No sims, one set for each demand profile. Measured 2026-12-21
+  on 300 fights a set against the raid demand, on items held out of the fit: 87-98% of the differences within a slot for Holy
+  Priest, Holy Paladin and Restoration Shaman, 56% for Discipline, whose best set runs out of mana, so a stat's worth
+  depends on how far past that point the set is. The placeholders, scaled to fit, reached 1-81%.
+  `setValues` and `effects` are measured as the other specs' are, after the search, on the run's best set (`healerWorths`;
+  at most 4 minutes a run), in healing less the demand's overhealing and not capped at the demand: capped, an effect's worth would
+  depend on how far past the demand the set already is. `worthPerEP` is `epFit.perEP`. An effect on a heal the rotation
+  doesn't cast reads 0 (Tidal Totem: Healing Wave; upstream's shaman casts Chain Heal), which says nothing about a healer who casts it.
 
 **Display**
 - Store the difference, but **show it as % of the best set's DPS**, which matches the existing "% of BiS" wording. The tooltip adds the raw figure.

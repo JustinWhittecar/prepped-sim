@@ -74,7 +74,7 @@ eq(table.concat(got, " "), "%s", "fields")
 func TestRefusesWorthsItCannotWrite(t *testing.T) {
 	nan := math.NaN()
 	for name, breakIt := range map[string]func(*emit.Worth){
-		"metric":              func(w *emit.Worth) { w.Metric = "hps" },
+		"metric":              func(w *emit.Worth) { w.Metric = "heal" },
 		"no gear":             func(w *emit.Worth) { w.Gear = "" },
 		"no tag":              func(w *emit.Worth) { w.Upstream = "" },
 		"none":                func(w *emit.Worth) { w.Sets, w.Effects = nil, nil },
@@ -85,8 +85,12 @@ func TestRefusesWorthsItCannotWrite(t *testing.T) {
 		"a 0-piece bonus":     func(w *emit.Worth) { w.Sets[142][0] = emit.WorthValue{} },
 		"a set with no bonus": func(w *emit.Worth) { w.Sets[142] = nil },
 		"threat for DPS":      func(w *emit.Worth) { w.Effects[11815] = emit.WorthValue{Threat: &emit.WorthValue{}} },
-		"no threat for TMI":   func(w *emit.Worth) { w.Metric = "tmi" },
-		"per EP":              func(w *emit.Worth) { w.PerEP = nan },
+		"threat for HPS": func(w *emit.Worth) {
+			w.Metric = "hps"
+			w.Effects[1] = emit.WorthValue{V: 1, Threat: &emit.WorthValue{}}
+		},
+		"no threat for TMI": func(w *emit.Worth) { w.Metric = "tmi" },
+		"per EP":            func(w *emit.Worth) { w.PerEP = nan },
 	} {
 		r := cat()
 		r.Worth = catWorth()
@@ -98,4 +102,14 @@ func TestRefusesWorthsItCannotWrite(t *testing.T) {
 			t.Errorf("%s: passes Check", name)
 		}
 	}
+}
+
+// A healer's: in HPS, on the run's best set.
+func TestAHealersWorths(t *testing.T) {
+	r := cat()
+	r.Worth = &emit.Worth{Metric: "hps", Gear: "the run's best set", Upstream: "v1.0.111", PerEP: 0.195,
+		Effects: map[int]emit.WorthValue{249398: {V: 17.18, SE: 0.39}}}
+	check(t, lua(t, r), "FERAL_CAT.preraid.single", `
+eq(R.worthMetric, "hps", "metric") eq(R.effects[249398].v, 17.18, "v") eq(R.effects[249398].se, 0.39, "se") eq(R.worthPerEP, 0.195, "HPS a point")
+`)
 }
