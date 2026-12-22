@@ -234,3 +234,31 @@ func TestCrusaderOnTheOffHandIsAGain(t *testing.T) {
 	}
 	t.Logf("Crusader on the off hand: %+.2f ± %.2f DPS", got[0].Delta, got[0].PairedErr)
 }
+
+// The best set holds a one-hander and a held item; a two-hander's own enchants are valued on the two-hander.
+func TestATwoHandersEnchantsAreValuedWhenTheBestSetHoldsAOneHander(t *testing.T) {
+	player, err := profile.SpecPlayer("Druid BALANCE", upstreamDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := &engine.Racer{Player: player, Seed: 7, Precision: 1}
+	// 2243 Hand of Edward the Odd, 19315 Therazane's Touch, 20069 Ironbark Staff, 22336 Draconian Aegis; 7662 2H Weapon -
+	// Spellblasting, 2504 Weapon - Spell Power, 7664 Shield - Critical Strike.
+	for _, c := range []struct {
+		item int
+		off  bool
+		want string
+	}{{2243, false, search.OneHand}, {20069, false, search.TwoHand}, {19315, true, search.Held}, {22336, true, search.Shield},
+		{18392, true, search.OffWeapon}, {99999999, false, ""}} {
+		if got := engine.WeaponKind(c.item, c.off); got != c.want {
+			t.Errorf("%d: %q, want %q", c.item, got, c.want)
+		}
+	}
+	allowed := []search.Enchant{{ID: 7662, Slot: "main hand"}, {ID: 2504, Slot: "main hand"}}
+	got := search.OtherWeaponEnchants(r, engine.WeaponKind, search.Set{"main hand": 2243, "off hand": 19315},
+		search.Enchants{"main hand": 2504}, allowed, nil, []search.Set{{"main hand": 20069}})
+	if len(got) != 1 || got[0].Kind != search.TwoHand || len(got[0].Values) != 2 || got[0].Values[0].ID != 7662 ||
+		got[0].Values[0].Tie || !(got[0].Values[0].Gain > got[0].Values[1].Gain) {
+		t.Fatalf("%+v: want Spellblasting ahead of Spell Power on the two-hander", got)
+	}
+}
