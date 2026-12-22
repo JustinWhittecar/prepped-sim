@@ -332,6 +332,55 @@ The healers (91 healer-kills) healed 326 effective HPS at p50, spent 109 mana/s,
 10%), and gave 47.5% of their effective healing to the tank. Lord Valthalak has 2 kills (8 attempts): too few to lean on.
 The tank profile's numbers depend on who tanked and in what gear.
 
+**Raid demand** (#43; `calibration/raid.go`, `cmd/wclheal`, committed `heal/demand_raid.json`). Measured 2026-12-21 from
+230 public Warcraft Logs kills since the 2026-12-16 hotfixes, 10 of each Hyjal Summit, Barrow Deeps and Onyxia boss, picked
+by a hash from reports spread over the days. Not from the speed rankings: those hold a boss's fastest 250 kills, most
+of them 20-40% shorter. Umbrinoth's kills come from its ranking list, which is short enough to be complete. Medians over kills:
+
+| Boss | Kills | Fight s | Healers | Tank DTPS | Group DTPS | One tank healer HPS (n) | One group healer HPS (n) | Mana at end |
+|---|---|---|---|---|---|---|---|---|
+| Bandalar, Summit Guardian | 10 | 187 | 4 | 856 | 1056 | 354 (15) | 455 (29) | 19% |
+| Old Gloomlurker | 10 | 194 | 4 | 738 | 1519 | 564 (8) | 466 (33) | 19% |
+| Time-Lost Battalion | 10 | 226 | 4 | 735 | 1218 | 410 (9) | 427 (35) | 20% |
+| Sylvestris Dusksong | 10 | 235 | 4 | 764 | 1141 | 422 (10) | 431 (31) | 23% |
+| Anara Chillwind | 10 | 166 | 4 | 624 | 1604 | 318 (6) | 434 (36) | 38% |
+| Elder Minderel | 10 | 336 | 4 | 734 | 839 | 252 (8) | 358 (36) | 11% |
+| Tracker Stillwind | 10 | 186 | 4 | 1014 | 1478 | 425 (13) | 527 (31) | 23% |
+| Ancient of Decay | 10 | 143 | 4 | 470 | 690 | 209 (16) | 287 (29) | 50% |
+| Gharalis the Abyssal | 10 | 204 | 4 | 684 | 1591 | 527 (2) | 509 (39) | 30% |
+| Kathris the Haunted | 10 | 192 | 4 | 394 | 1444 | 388 (1) | 357 (40) | 21% |
+| Council of Thorns | 10 | 279 | 5 | 2330 | 638 | 564 (40) | 677 (6) | 10% |
+| Nythus the Dreambound | 10 | 242 | 4 | 865 | 2217 | 359 (5) | 586 (42) | 11% |
+| The Wild King | 10 | 290 | 4 | 921 | 1128 | 300 (12) | 474 (32) | 10% |
+| Well of Sorrow | 10 | 227 | 2 | 714 | 1351 | 884 (3) | 858 (17) | 100% |
+| Amethrax | 10 | 206 | 2 | 602 | 592 | 520 (12) | 510 (8) | 15% |
+| Ravus and Darlissa | 10 | 201 | 2 | 778 | 724 | 517 (19) | 466 (1) | 25% |
+| Elder Tangleclaw | 10 | 202 | 2 | 480 | 458 | 455 (7) | 429 (13) | 19% |
+| Del'lynar Songwood | 10 | 214 | 2 | 353 | 618 | 206 (2) | 431 (19) | 43% |
+| Umbrinoth | 10 | 501 | 3 | 704 | 1731 | 545 (5) | 783 (25) | 7% |
+| Khalith the Dreadspinner | 10 | 205 | 2 | 522 | 661 | 413 (5) | 539 (15) | 15% |
+| Sonya Darkhallow | 10 | 314 | 2 | 690 | 555 | 494 (14) | 544 (7) | 20% |
+| Chillhowl | 10 | 144 | 2 | 490 | 614 | 418 (9) | 532 (11) | 18% |
+| Onyxia | 10 | 458 | 8 | 818 | 1267 | 237 (20) | 228 (56) | 26% |
+| All raids | 230 | 220 | 4 | 701 | 1067 | 424 (241) | 441 (591) | 21% |
+
+- **One healer's load** is its logged effective healing per second on everyone, absorbs included. That, not a profile's
+  intake, is the demand (`oneHealer`, read by `heal.DemandFor`). At p50: tank healer 424 HPS at 31% overhealing, group healer
+  441 at 36%, over 220 s; one healer covers about 22% of the raid's intake (44% in 10-player raids, 22% in 20, 11% in 40).
+- **Tank or group healer:** by where at least half of its healing went. There is no clean split in the logs: 241 of 832
+  healer-kills are tank healers by that rule, with a median 60% on the tanks, and a healer's share on the tanks is mostly the tanks' share
+  of the damage. So the two loads differ little; the profiles differ in targets (one, or the group's 16).
+- **Checks:** healing received is 98% of damage taken in the median kill (p10 90%, p90 104%). Resampling the kills moves the
+  medians to 206-233 s, 379-452 HPS (tank) and 419-454 (group), 95% interval.
+- Healers ended at 21% mana (p50) and spent 115 mana/s. Upstream's rotations spend 91-107 at this length (Discipline 70).
+
+**The switch** is `heal.Reference` (`heal/demand.go`): `UBRS` or `Raid`, for every healer run. `cmd/healcheck -demand raid`
+judges a set against either. On the UBRS fight 10 MP5 is worth 0 to 3 HPS and 50 healing power 7 to 30, as the
+rotations rarely run out of mana; on the raid fight 10 MP5 is worth 3 to 11 and 50 healing power 3 to 26. Raw HPS against the same specs' logged
+healers (gear not matched): Holy Priest 626-679 (logged 613-692), Holy Paladin 408-537 (412-462). Two are off, on either
+demand, because of upstream's rotation: Discipline 287-338 (505, 21 healer-kills) runs dry sooner than real ones, and
+Restoration Shaman 1,046 (512), whose Chain Heal always finds three hurt targets.
+
 **The model** (`heal/model.go`). Upstream sims the set casting its healing rotation for the boss's median fight
 length; the demand is applied after the sim:
 - the set's raw healing per mana is its raw healing over mana spent; the mana it has over the fight is its maximum mana
@@ -348,10 +397,10 @@ headroom; any other pair on capped effective HPS, so a set that covers beats one
 short. Either way the deciding measure's paired per-iteration difference and its SE go to the search, whose tie rule
 reads them as it reads DPS. A covering set against a non-covering one whose shortfall is within the noise ties.
 
-The demand is one healer covering the profile's whole intake at the chosen percentile of kills (p50 by default). The
-fight puts the healer with target dummies for the members it heals (tank: 1; group: the profile's members less the
-healer, so 8 in UBRS), the reference raid's buffs (§4), and a boss that hits nobody. The rotation is upstream's fixed
-one: it doesn't downrank to the demand, so its healing per mana is the rotation's, not a real healer's.
+The demand is one healer covering the profile's whole intake (UBRS) or one healer's logged load (raid) at the chosen
+percentile (p50 by default). The fight puts the healer with target dummies for the members it heals (tank:
+1; group: the profile's members less the healer, so 8 in UBRS, 16 in raids), the reference raid's buffs (§4), and a boss
+that hits nobody. The rotation is upstream's fixed one: it doesn't downrank to the demand, so its healing per mana is the rotation's, not a real healer's.
 
 **Search** (`heal.Racer`, a `search.Racer`). Each set is one upstream sim of a fixed number of iterations (500 by
 default) at the run's seed, scored per iteration; challengers are compared to the baseline by **paired per-iteration
@@ -1013,12 +1062,12 @@ dependency, for healers and the estimated fallback. Credit wowsims/forever (MIT)
 - Personal sims (Prepped export → local `prepped-sim` → import): later, not designed yet. Also the prerequisite for Prep % in DPS.
 - Healers (milestone 5, from 2026-12-07):
   - ~~Ranking when every set covers the demand~~: **closed**, cap, then headroom (user 2026-12-07; §6).
-  - **Demand per healer.** The model gives one healer a profile's whole intake; UBRS kills had 2 healers, each giving
+  - **Demand per healer.** Measured for raids (#43, §6 "Raid demand"); in use once `heal.Reference` is `Raid`. On UBRS the model gives one healer a profile's whole intake; UBRS kills had 2 healers, each giving
     about half its healing to the tank. Whether the tank healer's demand is the tank's whole intake or a share is open.
   - **Demand percentile** (p50 now; p90 is in the file) and the fight length (each boss's median).
   - **Reference race** per healer spec (the builds' Undead for now) and whether a 10-player dungeon keeps the 40-player
     reference raid's buffs (§4).
-  - **Raid re-calibration** after 2026-12-09: `cmd/healcalib` needs the raid's encounter IDs (only UBRS's are listed).
+  - ~~Raid re-calibration~~: **measured** (#43, `cmd/wclheal`); switching `heal.Reference` to it is the owner's call.
   - Paladin APL override (§4) with log evidence; Druid heals upstream (asked first).
   - **Restoration Shaman's tank profile** (#37): not run. Either leave it out, rank it as the other healers' (one target,
     Chain Heal healing it alone), or put the group's dummies in the tank fight and count only the tank's share.

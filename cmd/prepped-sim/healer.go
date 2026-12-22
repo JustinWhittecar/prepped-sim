@@ -2,7 +2,7 @@ package main
 
 // Healer specs (spec §6 "Healers", issue #4): a spec in heal/specmap.json runs here, not through the DPS search's
 // bulk racer. One run ranks the spec against both healing-demand profiles, tank healer then group healer, or the one its
-// map row names (Shaman RESTORATION: group). Each is every UBRS boss pooled, the demand at -demand-pct of the kills, with
+// map row names (Shaman RESTORATION: group). Each is every boss of heal.Reference's kills pooled, the demand at -demand-pct, with
 // its own heal.Racer, and its own encounter in the spec's one file (data/sim/<SPEC>.lua). One workflow run, one handoff
 // PR per spec.
 //
@@ -82,7 +82,7 @@ func healerRuns(in healerInputs) (healerResult, error) {
 	if err != nil {
 		return res, err
 	}
-	df, err := heal.DemandFile()
+	df, err := heal.DemandFile(heal.Reference)
 	if err != nil {
 		return res, err
 	}
@@ -98,7 +98,7 @@ func healerRuns(in healerInputs) (healerResult, error) {
 	key := in.Spec.Key()
 	exclude := map[string]bool{"pvp": true, "profession": true}
 	for _, p := range in.Spec.DemandProfiles() {
-		d, err := heal.DemandFor("all", p, in.Pct)
+		d, err := heal.DemandFor(heal.Reference, "all", p, in.Pct)
 		if err != nil {
 			return res, err
 		}
@@ -235,7 +235,7 @@ func runHealer(f healerFlags) {
 	}
 	specRow, err := json.Marshal(f.Spec)
 	must(err)
-	demand, err := heal.DemandFile()
+	demand, err := heal.DemandFile(heal.Reference)
 	must(err)
 	demandJSON, err := json.Marshal(demand)
 	must(err)

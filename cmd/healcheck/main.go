@@ -1,6 +1,6 @@
 // Command healcheck is milestone 5's local quick check (spec §6, §11): for each healer spec Prepped has, whether
 // upstream can sim it, and for those it can, a set judged against each measured healing-demand profile (heal/
-// demand_ubrs.json): raw HPS, effective HPS, whether it lasts the fight on mana, and the mana it has left.
+// demand_<-demand>.json): raw HPS, effective HPS, whether it lasts the fight on mana, and the mana it has left.
 //
 //	healcheck -upstream ../src/forever-1030                       # every spec, upstream's pre-raid priest gear
 //	healcheck -upstream ../src/forever-1030 -spec "Priest HOLY" -candidates holy.json -k 3 -profile tank -objective cap-then-headroom
@@ -24,6 +24,7 @@ import (
 )
 
 func main() {
+	ref := flag.String("demand", heal.Reference, "the measured demand: ubrs or raid")
 	upstream := flag.String("upstream", "../src/forever", "the upstream checkout at the pinned tag")
 	only := flag.String("spec", "", "one Prepped healer spec (\"Priest HOLY\"); none: every one")
 	gear := flag.String("gear", "ui/specs/priest/healer/gear_sets/preraid.gear.json", "upstream gear file to judge, under -upstream")
@@ -39,10 +40,10 @@ func main() {
 	log.SetOutput(io.Discard) // upstream logs every sim
 	begin := time.Now()
 
-	df, err := heal.DemandFile()
+	df, err := heal.DemandFile(*ref)
 	must(err)
-	fmt.Printf("demand: heal/demand_ubrs.json, %d kills from %d logs (%s to %s), percentile %v\n",
-		df.Pooled.Kills, df.Provenance.Logs, df.Provenance.FirstKill, df.Provenance.LastKill, *pct)
+	fmt.Printf("demand: heal/demand_%s.json, %d kills from %d logs (%s to %s), percentile %v\n",
+		*ref, df.Pooled.Kills, df.Provenance.Logs, df.Provenance.FirstKill, df.Provenance.LastKill, *pct)
 	bosses := []string{"all"}
 	for _, b := range df.Bosses {
 		bosses = append(bosses, b.Boss)
@@ -66,7 +67,7 @@ func main() {
 		fmt.Printf("  %-24s %-6s %5s %6s %7s %8s %9s %6s %5s %9s\n", "boss", "prof", "secs", "demand", "rawHPS", "effHPS", "lasts", "left", "HPM", "overheal")
 		for _, b := range bosses {
 			for _, p := range s.DemandProfiles() {
-				d, err := heal.DemandFor(b, p, *pct)
+				d, err := heal.DemandFor(*ref, b, p, *pct)
 				must(err)
 				r := &heal.Racer{Player: player, Demand: d, Seed: *seed, Iterations: *iters}
 				out, v := r.Verdict(set, nil)
@@ -82,7 +83,7 @@ func main() {
 		b, err := os.ReadFile(*candPath)
 		must(err)
 		must(json.Unmarshal(b, &cands))
-		d, err := heal.DemandFor(*boss, *prof, *pct)
+		d, err := heal.DemandFor(*ref, *boss, *prof, *pct)
 		must(err)
 		names := map[string]heal.Objective{"cap-then-headroom": heal.CapThenHeadroom, "capped": heal.Effective, "headroom": heal.Headroom}
 		obj, ok := names[*objective]
