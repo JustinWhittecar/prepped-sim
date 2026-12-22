@@ -43,7 +43,7 @@
     {"prepped": "Mage FROST", "confidence": "unsure",
      "source": "mage/dps: FrostIncinBuild; FrostMedBuild (2032250100003--053500001121331251) shares the APL; options and timings: presets.ts DefaultOptions + OtherDefaults; race: upstream's default for the class (its first race; no preset sets one), provisional (milestone 2, 2026-12-07: owner to confirm)",
      "apl": "ui/specs/mage/dps/apls/frost.apl.json",
-     "player": {"class": "ClassMage", "talentsString": "203205-5-053500011121331251", "mage": {"options": {"classOptions": {"defaultMageArmor": "MageArmorMageArmor"}}}, "race": "RaceHuman", "reactionTimeMs": 150, "reactionTimeMaxMs": 350, "channelClipDelayMs": 100, "channelClipDelayMaxMs": 250, "distanceFromTarget": 20}},
+     "player": {"class": "ClassMage", "talentsString": "203205-3-053500031121331251", "mage": {"options": {"classOptions": {"defaultMageArmor": "MageArmorMageArmor"}}}, "race": "RaceHuman", "reactionTimeMs": 150, "reactionTimeMaxMs": 350, "channelClipDelayMs": 100, "channelClipDelayMaxMs": 250, "distanceFromTarget": 20}},
     {"prepped": "Paladin RETRIBUTION", "confidence": "unsure",
      "source": "paladin/retribution: builds/unsealed_wrath.siml (default build), apls/default.apl.siml; upstream's default rotation is Simple, which adds actions to this APL; settings: builds/unsealed_wrath.siml; race: upstream preset's, provisional (milestone 2, 2026-12-07: owner to confirm)",
      "apl": "ui/specs/paladin/retribution/apls/default.apl.siml",
