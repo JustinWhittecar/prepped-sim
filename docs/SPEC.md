@@ -954,7 +954,7 @@ The report also produces a **plain-language player changelog entry** for the rel
   caps from `hit`). Specs with no comparable preset (Mage, Warlock, the tanks) are not drift-checked. A failed EP step (stopped at 12 minutes) leaves the run's rankings to ship
   without `ep`; the job summary says so and why.
   Healers (Holy and Discipline Priest, Holy Paladin: ranked on prepped-sim's own healing-demand model; Restoration Druid
-  and Shaman: no upstream rotation) and Smite get none (`ep.Skipped`).
+  and Shaman: no upstream rotation) and Smite get none here (`ep.Skipped`); a healer's run fits its own (below).
 
 - **Set bonus and item effect worths** (prepped#271 Phase 4, 2026-12-21; nothing uses them yet): what stats can't state,
   measured by `cmd/worth` in run.yml's prepare job after the EP step, on the EP step's own reference (the same request:
@@ -973,8 +973,8 @@ The report also produces a **plain-language player changelog entry** for the rel
   A case stops at a standard error of 0.05% of the metric (1,000 to 2,000 fights; 300 if the two sims never differ).
   Sets go first, then trinkets and relics, then the rest by Prepped's rank; measuring stops after 5 minutes and what is
   left is listed in the log as out of time. **It never touches the rankings**: a separate program, read only when the run
-  is emitted. A failure (stopped at 9 minutes) writes nothing, and the job summary says why. Healers and Smite have none,
-  as with EP.
+  is emitted. A failure (stopped at 9 minutes) writes nothing, and the job summary says why. Healers and Smite have none
+  here, as with EP; a healer's run measures its own (next).
 - **Healers' weights and worths** (prepped#99, prepped#271; dormant: Prepped refuses `epMetric` and `worthMetric` "hps" until
   taught): upstream's `StatWeights` weighs raw HPS, not the healing model, so a healer's `ep` is fitted to its own run
   (`heal.FitWeights`): least squares over the plain-stat rows of every slot but weapons and trinkets, a level for each slot, over
