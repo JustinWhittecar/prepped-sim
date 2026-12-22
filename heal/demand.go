@@ -21,7 +21,7 @@ const (
 
 // Reference: the demand every healer spec is ranked against (cmd/prepped-sim). Changing it changes every healer's
 // rankings at their next run.
-const Reference = UBRS
+const Reference = Raid
 
 var (
 	//go:embed demand_ubrs.json
