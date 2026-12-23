@@ -42,6 +42,11 @@ jobs:
             - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
               with:
                   persist-credentials: false
+            # Prepped's exports, for the specs a rerun can skip (skip-specs.py; prepped-sim#84). Off unless the repository
+            # variable SKIP_UNCHANGED_SPECS is true.
+            - name: Install luajit
+              if: vars.SKIP_UNCHANGED_SPECS == 'true'
+              run: sudo apt-get update -q && sudo apt-get install -y -q luajit
             - name: Merge landed sims, dispatch the next, report
               env:
                   REPO: JustinWhittecar/prepped
@@ -55,4 +60,6 @@ jobs:
                   SUMMARY: ${{ github.step_summary }}
                   PREFIXES: simgear/ weekly/
                   RECORD: true
+                  SKIP_UNCHANGED: ${{ vars.SKIP_UNCHANGED_SPECS || 'false' }}
+                  FORCE_SPECS: ${{ vars.FORCE_SPECS }}
               run: .github/scripts/simgear-follow.sh

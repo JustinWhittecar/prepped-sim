@@ -833,6 +833,40 @@ prepped-sim always follows the latest wowsims/forever release, and Tuesdays are 
   rerun then sees the new pin.
 - `workflow_dispatch` defaults to `dry_run`: it prints the inputs, the stored record and what it would do.
 
+### Specs a rerun can skip
+
+prepped-sim#84. Off unless this repository's variable `SKIP_UNCHANGED_SPECS` is `true`. On the first pass of a rerun
+PR, simgear-follow asks `.github/scripts/skip-specs.py` which specs can keep their rankings, lists them on the PR with
+every spec's reason, and counts them as done. No sims: a run is deterministic at its seed, so a spec is skipped only
+when **everything its last run was made from is unchanged**. Anything unknown or unreadable reruns.
+
+- **Its last run**: the `Sim-Run:` line handoff.sh writes in the commit of the spec's file (upstream tag, Prepped and
+  prepped-sim commits, run.yml inputs). A file edited since, or made before the line existed (2026-12-22), reruns. So
+  does one whose run has no stat weights or set worths, since a new run would try them again.
+- **prepped-sim**: no file changed but tests, docs, the pin and workflow scripts a run doesn't use. A change to the
+  search reruns every spec.
+- **Prepped's exports** for the spec, made at both commits and compared byte for byte.
+- **Upstream**, when the tag moved. Shared code (every package prepped-sim's commands import, followed, but the class
+  packages; `proto/`, `go.mod`) reruns every spec. The class's own package or `ui/specs` folder reruns the class. Another
+  class's package counts if it names one of the spec's item, enchant or set IDs or a set's name, or has an `init()`. In
+  the item databases: the spec's own items, preset gear included, and every other table but names and icons.
+
+**Why no probe.** Re-racing the old best set and its rows at the same seed, and skipping on equal numbers, was the
+first idea. It misses a change to an item, pair or set bonus the probe doesn't wear, which is exactly what could make a new
+best set, and shared code changes can hide one anywhere. Racing every combination the search tried is the full run.
+
+**What it saves**: of upstream's 35 releases from v1.0.90 to v1.0.125, 25 changed shared code. The other 10 would skip
+10 to 28 of the 28 specs, or none (v1.0.116, whose `item_idols.go` has an `init()`). A week's worth of releases always
+changed shared code, so the Tuesday rerun gains little; reruns in between and SimGear updates that touch few classes
+gain most.
+
+**Trusted, not checked**: the engine reads `db.bin` and the check `db.json`, which upstream generates together (one
+changing alone reruns everything); a class package changing shared state from a function `sim/register_all.go` calls; and the
+time limit on the set worths, which may stop at a different point on a slower runner.
+
+**To rerun a skipped spec**: dispatch run.yml for it with `prepped_ref` and `prepped_base` set to the rerun's branch, or
+name it in the repository variable `FORCE_SPECS` (comma separated, or `all`).
+
 ## 8. Getting Forever right
 
 - **Forever facts ledger** in `prepped-sim`. Each entry records the fact, its source (in-game measurement, Blizzard post, log,
