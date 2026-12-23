@@ -2,13 +2,14 @@ package search
 
 import (
 	"fmt"
+	"math"
 	"slices"
 	"sort"
 )
 
 // Tasks split across parallel jobs (spec §5 step 5b, §2). A task is a piece of a run that needs only what the stage
 // running it already knows (a filter case's near alternatives once its best set is final, a slot's rows, a hiding
-// case, the consumable or enchant values), but races a chain of its own. A stage with a shard round after it leaves
+// case, an allowing or raid case's whole search, the consumable or enchant values), but races a chain of its own. A stage with a shard round after it leaves
 // every task it can't replay to that round's shard jobs; a shard job runs the run up to its tasks, replaying
 // everything else, and races them in full; the next stage replays them. A task always races whole, as the same race
 // calls in the same order, so where it races never changes its answers: it moves work, never results.
@@ -77,7 +78,13 @@ func (t *Tasks) Do(r Racer, name string, cost float64, f func()) bool {
 	}
 	if t.Only != nil {
 		if !t.Only[name] {
-			return false
+			// Another round's task may be what mine follows from (a case's rows need its best set): replay it if the
+			// memo holds it all.
+			was := d.SetDeferring(true)
+			defer d.SetDeferring(was)
+			t.depth++
+			defer func() { t.depth-- }()
+			return replay(f)
 		}
 		was := d.SetDeferring(false)
 		defer d.SetDeferring(was)
@@ -98,14 +105,22 @@ func (t *Tasks) Do(r Racer, name string, cost float64, f func()) bool {
 }
 
 // try: f, or false if it hit a deferred race (then recorded pending).
-func (t *Tasks) try(name string, cost float64, f func()) (done bool) {
+func (t *Tasks) try(name string, cost float64, f func()) bool {
+	if replay(f) {
+		return true
+	}
+	if !slices.ContainsFunc(t.pending, func(p Task) bool { return p.Name == name }) {
+		t.pending = append(t.pending, Task{Name: name, Cost: cost})
+	}
+	return false
+}
+
+// replay: f, or false if it hit a deferred race.
+func replay(f func()) (done bool) {
 	defer func() {
 		if p := recover(); p != nil {
 			if _, ok := p.(Deferred); !ok {
 				panic(p)
-			}
-			if !slices.ContainsFunc(t.pending, func(p Task) bool { return p.Name == name }) {
-				t.pending = append(t.pending, Task{Name: name, Cost: cost})
 			}
 			done = false
 		}
@@ -114,22 +129,51 @@ func (t *Tasks) try(name string, cost float64, f func()) (done bool) {
 	return true
 }
 
-// Task costs, in chunk races (a chunk of 1024 combinations raced for its top 5), measured on cat 2026-12-07; only
-// the balance of the shards reads them.
+// Task costs, in chunk races (a chunk of 1024 combinations raced for its top 5), fitted to the shard jobs of the
+// 2026-12-20 full rerun (bear, both Protections, cat, Enhancement: their .timing files, #84). A lane is one challenger
+// raced in place: about 12 s on bear and 15 s on Paladin Protection at 2%, 8 s on cat, where a chunk took about 80 s.
+// Only the balance of the shards reads them.
 const (
-	CostNear     = 4   // a case's step 5b: the in-place race of every unworn set piece, then the alternatives
-	CostRows     = 0.3 // one slot's rows, at rowsAt items per slot (rowsCost scales it)
-	CostCase     = 5   // a hiding case: its reopen and its step 5b
-	CostValues   = 0.2 // the consumable values
-	CostEnchants = 1   // the enchant values
+	CostLane     = 0.1 // one rows lane at the search's precision
+	CostNear     = 6   // the reference's step 5b: the in-place race of every unworn set piece, then the alternatives
+	CostSearch   = 18  // a case's search, step 5b and enchants, without its step 3
+	CostValues   = 3   // the consumable values
+	CostEnchants = 5   // the enchant values
 	costChunk    = 1.0
 )
 
-// rowsAt: the rows per slot CostRows was measured at (emit.Rows).
-const rowsAt = 15
+// rowsCost: a rows race of lanes challengers, each work times a search lane (0: 1).
+func rowsCost(lanes int, work float64) float64 {
+	if work == 0 {
+		work = 1
+	}
+	return CostLane * float64(lanes) * work
+}
 
-// rowsCost: one slot's rows at n items per slot: CostRows, scaled with n.
-func rowsCost(n int) float64 { return CostRows * float64(max(n, 1)) / rowsAt }
+// caseCost: a hiding case: its reopen, wide check and step 5b, by how many items it lost.
+func caseCost(removed int) float64 { return 4 + 2*float64(removed) }
+
+// searchCost: a whole case: CostSearch, plus its step 3's chunks if it has one (each slot's top 2 combined).
+func searchCost(groups []group, opts Options) float64 {
+	cost := float64(CostSearch)
+	if !opts.Exhaustive {
+		return cost
+	}
+	slots := 0
+	for _, g := range groups {
+		if g.seed && len(g.moves) > 1 {
+			slots++
+		}
+	}
+	if opts.ExhaustiveSlots > 0 {
+		slots = min(slots, opts.ExhaustiveSlots)
+	}
+	chunk := opts.ExhaustiveChunk
+	if chunk <= 0 {
+		chunk = ChunkSize
+	}
+	return cost + costChunk*math.Ceil(math.Exp2(float64(slots))/float64(chunk))
+}
 
 // unit: one piece of a shard round's work, a chunk race or a task.
 type unit struct {

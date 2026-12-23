@@ -111,11 +111,28 @@ Built on upstream's `sim/core/bulk`:
 For each spec, tier and encounter:
 
 1. **Seed:** Prepped's top item per slot by SimGear's weights.
+   **Warm start** (prepped-sim#84; `search/warm.go`, `-warm-start`, run.yml's `warm_start`; **off by default**): the
+   reference starts from the best set Prepped last shipped for the spec instead (`cases[1]` of its `data/sim/<SPEC>.lua`
+   at the run's `prepped_ref`: always in the checkout, where a run artifact expires and is per branch). Items no longer
+   candidates, hidden by the reference's filters or not wearable together are dropped and refilled from the weights.
+   Healers ignore it. It saves step 2's passes before the last, which still races to confirm nothing changes: replaying
+   the 2026-12-20 runs' races, bear 36 to 18 and Paladin Protection 38 to 19, when the answer is last run's. It can end
+   on a different set, worse or better: a swap needs a win outside the tie group, so whatever a search starts with keeps
+   its ties, and set bonuses make more than one stopping point. In a made-up 14-slot model it was as good as a cold
+   start on average while little had changed (worse in 2-43% of trials, better in 4-55%) and worse on average after a
+   big change (worse in 46-68%). So leave it off after a boss, model or large upstream change, and don't leave it on
+   for months: last week's luck carries over.
 2. **Slot-by-slot improvement:** for each slot, race the top K candidates in place. Set bonuses, weapon setups (2H versus
    MH+OH) and ring and trinket pairs are tried as **groups**. Keep a swap only if it wins outside its tie group: by more than
    3 paired SE **and** by more than 0.05 DPS (owner, 2026-12-06). The floor matters when two items differ only in flat stats:
    every iteration then follows the same random path, the paired SE is about 0, and a 0.0007 DPS edge would otherwise count.
    Repeat until a full pass changes nothing.
+   **2b. Wide check** (owner 2026-12-22; `search/wide.go`): weights can't score an effect, so an item ranked past K was
+   never tried, and could beat the best set in its own row (Talisman of Arathor on bear, 23rd by weights; most specs had
+   one). The items the rows rank are raced in place around step 2's set once; the 24 furthest ahead are raced together
+   and a winner outside the tie group is adopted, until none wins. Every case runs it: a hiding case on the slots it
+   lost, a tank's allowing and raid cases only on the items they add (time). It races unenchanted, so an enchanted row
+   can still land just ahead of the best set.
 3. **Exhaustive check around the result:** race every combination of the **top 2 per slot**, single target only. That is
    2^14 ≈ 16k combinations, because rings, trinkets and weapons each count as one group, so it is not 2^17.
    **Split for parallel jobs** (owner decision 2026-12-06: adopted; `search/shard.go`, `run.yml`). One race of 16k lanes
@@ -131,23 +148,28 @@ For each spec, tier and encounter:
      result (owner, 2026-12-06): 1024, top 5 per chunk and the best 40 re-raced are part of the check's definition, and
      runs are only compared at the same three. The workflow's default is 8 shards, leaving job slots for Prepped's CI.
      Tested in `search/shard_test.go` with a fake racer whose results depend on the batch.
-   - The workflow: `prepare` exports and builds once, runs the search until step 3 needs combinations raced and writes them
-     as a plan; `shards-1` race it; `combine-1` reruns the search from the start, replaying every race an earlier stage
-     made from its memo file instead of racing it again (`engine.Memo`; the engine is deterministic at the seed, and the
-     memo's key holds the seed, precision and consumable plan), reads the shards' results, finishes the reference's steps
-     3 and 4 and stops at the allowing cases' checks (§5 step 6, each seeded from the reference's best set); `shards-2`
-     race those, and the **tasks** `combine-1` left them (below); and `combine-2` finishes, racing the allowing cases'
-     ends. A chunk missing from a shard's results fails the run.
+   - The workflow (`run.yml`): `prepare` exports and builds once and runs the search until a race belongs to a shard round,
+     and writes those races as a plan; the round's shard jobs (`shards-N`) race it; `combine-N` reruns the search from
+     the start, replaying every race an earlier job made from its memo file instead of racing it again (`engine.Memo`;
+     the engine is deterministic at the seed, and the memo's key holds the seed, precision and consumable plan), until
+     the next round. The rounds: the reference's wide check (step 2b, by slot); its step 3; the **tasks** (below); what
+     follows from the raid case's best set (its rows and hiding cases). `combine-4` finishes. Past the reference's own
+     search no one-job stage races more than its deciding races and enchant pass (2026-12-22, #84: the allowing and raid
+     cases had run one after another in `prepare` or `combine-1` and `combine-2`, 184 of Paladin Protection's 275
+     `prepare` minutes). A chunk missing from a shard's results fails the run.
    - **Tasks** (2026-12-07; `search/tasks.go`): the work that needs only the reference's final best set and enchants,
      each a chain of races: the reference's step 5b, each slot's rows (step 5), each hiding case (its reopen and step
-     5b), the consumable values (step 7) and the enchant values (step 4). Every stage but the last runs each task against
+     5b), each allowing case and the raid case (a whole search, its step 3's chunks raced inside it; step 6), the consumable values (step 7) and the enchant values (step 4). A task may follow from
+     another round's: the raid case's rows and hiding cases replay its search first. Every stage but the last runs each task against
      its memo with deferring on: a task it can't replay goes to the plan, unraced, beside the chunks. A shard job races
      its chunks, then reruns the search up to its tasks, replaying every earlier race from the memo files (a race it
      would have to make outside its tasks fails the job), races its tasks whole and hands on its memo. A task is the same
      race calls in the same order wherever it runs, so where it runs never changes a result. Step 5b's window
      (`NearShare` of the best set's figure, read from the near race's baseline) replays with it: the memo keeps each
-     race's baseline. A run with no checks (quick mode, tank runs included) leaves its tasks to `shards-1` and finishes
-     in `combine-1`; a healer run takes its own path and finishes in `prepare`.
+     race's baseline. A run with no checks (quick mode, tank runs included) is a round shorter and finishes in `combine-3`. A tank's rows and
+     wide check race in batches of 60 (`tankRowBatch`, 2026-12-22), a task each: its
+     lanes settle apart (§6), so the batches' results are the one race's. The costs that deal the work out are fitted to
+     the 2026-12-20 rerun's `.timing` files; they never change a result. A healer run takes its own path and finishes in `prepare`.
    - Test-only inputs keep a trial run short: `exhaustive_slots` (only the first n slots get a runner-up: 2^n − 1
      combinations) and `exhaustive_chunk`. A real run leaves them at 0 and 1024.
 4. **Enchant pass:** for each slot, race the enchants Prepped's rules make available (rep and pattern checks; Nexus
@@ -158,7 +180,7 @@ For each spec, tier and encounter:
    reputation), is raced in one race against **no enchant in that slot**, the other slots keeping step 4's enchants. Its
    gain is flagged **"≈"** by gear's rule: |gain| ≤ max(3 paired SE, 0.05 DPS), i.e. no gain the sim can tell from
    none. Rings are valued on the first ring. This runs after the consumable values, on the reference best set only; a
-   sharded run makes them in `shards-2`, as a task (step 3's tasks).
+   sharded run makes them as a task (step 3's tasks).
 5. **Per-slot rankings:** race each slot's alternatives with the best set as the **baseline**. Each row gets its delta and
    `paired_error_to_baseline`, and it is flagged **"≈"** when |delta| < 3 × that error. This is also the fallback order when a player filters an item out.
    **Which items get rows** (owner, #48, 2026-12-11), a per-spec input (`row_items` and `rows` on each line of
@@ -185,7 +207,9 @@ For each spec, tier and encounter:
      (Priest HOLY, DISCIPLINE), Rogue ASSASSINATION and Hunter SURVIVAL_MELEE until they have a setrace result
      (#48), and Warrior ARMS and Shaman ENHANCEMENT, whose narrowed rows skew Prepped's DPS-per-point fit (+24% and
      -40% against full rows, after #213's weapon-setup fix; owner 2026-12-12). Tanks and healers rank **more per slot**: tanks 20, healers 30 (the run-time estimate below the cost basis).
-   Narrowed or full, the reference **and the raid case** have rows (§7); the other filter cases have none.
+   Narrowed or full, the reference **and the raid case** have rows (§7); the other filter cases have none, but the raid
+   case's hiding cases (`search.RaidCases`, owner 2026-12-22: every raid ticked and reputation or darkmoon hidden)
+   carry the raid case's rows, so Prepped reads them there and not the reference's.
    **5b. Near alternatives** (decision: **near-ties within 0.5% of the best set's figure, shared by every role, owner
    2026-12-07**, was 2 DPS, user 2026-12-06; `search/near.go`). The rows only swap one
    slot, so a multi-slot alternative such as a set bonus never reaches Prepped. After each filter case's best set is final
@@ -211,8 +235,7 @@ For each spec, tier and encounter:
    it, and the miss is a warning in `report.md`; it never goes to Prepped. A positive alternative inside the tie group
    stays near, listed at diff 0.
    Cost: one in-place race of the set pieces and one race of the alternatives per case (and again per adoption). Each
-   case's step 5b is a task (step 3's tasks): a sharded run races the reference's and the hiding cases' in `shards-2`,
-   and the allowing cases' in `combine-2`, since they follow those cases' checks (no new stage). The in-place race
+   case's step 5b is a task, or part of its case's (step 3's tasks). The in-place race
    lists its challengers by set ID and slot name, so the request, and its memo key, are the same in every job
    (2026-12-07: they followed Go's map order, so each stage raced it again).
    Seen first on cat (2026-12-06; K 5 quick run, local): the best set wears the Feralheart Cap only. Step 5b races
@@ -231,9 +254,8 @@ For each spec, tier and encounter:
    reference's exclusions: steps 1, 2, 3 (in an exhaustive run), 4, 5b and **rows** (#48, 2026-12-11: step 5's rows,
    narrowed or full as the spec's are, raced against the raid case's own best set, so raid trinkets and the like get a
    sim value; before, it had none and the addon ranked raid items by weights). Like the allowing cases it adopts a
-   missed alternative at step 5b; its rows are then raced inside that task, against the set it ends on (a task never
-   depends on another, so they can't be tasks of their own). In an exhaustive run that is in `combine-2`, the last
-   stage; in quick mode in `shards-1`. Emit writes them as the raid case's own `slots` (§10); a tank row under the
+   missed alternative at step 5b; its rows are then raced against the set it ends on, each slot a task of the round
+   after the case's own. Emit writes them as the raid case's own `slots` (§10); a tank row under the
    threat floor is left out there. Its keys are the filter states its best set serves (as the reference's, `ReferenceCombinations`) with all
    three raids added, e.g. `barrow+hyjal+onyxia+profession+pvp`; any other raid state (one or two raids, or raids with
    a hiding filter that hides one of its items) falls back to weights. An item a raid filter tags is never a
@@ -266,6 +288,10 @@ and +5 min on the shard that races the reference's trinket rows; tanks 20 rows a
 gives 11.9 h at 5 (12.8 h with a 3 min gap per job), 10.1 h at 6 (10.8 h) and 8.5 h at 8 (9.0 h). simgear-follow's `max` is **8** (owner 2026-12-12): a weekly run started Tuesday 9pm Pacific ends by about 6am. Every run still shares the account's 20 job slots with Prepped's CI and the owner's other repos, which wait while a rerun fills them. Tanks: rows go 15 to 20 per slot (main hand rows are setups, a main hand
 times the top off hands, so lanes grow about 1.55x: 457 to 707 on Paladin Protection); 30 would be 3x. Healers' whole
 run is one 3-5 min job, so 30 rows (about 3x the lanes, twice with the raid case) costs minutes.
+
+**One-job stages** (#84, 2026-12-22): on the 2026-12-20 rerun they were 275 of Paladin Protection's 439 minutes and 142 of
+Enhancement's 203. The filter cases, the wide check and the raid case's rows are shard work since (§5 step 3), at two
+more rounds of about 5 minutes' overhead each.
 
 **Desktop figures are only indicative.** A standard runner's 4 vCPUs are 2 cores with SMT. Throughput is measured on a GitHub
 runner in milestone 1, before any release cadence is promised.
@@ -590,7 +616,8 @@ and the memo (its key holds the tank profile).
 - The search reads a set's score as −TMI, so Delta = baseline TMI − challenger TMI (positive: less damage taken).
 - **Ties and noise:** the same rule as DPS. A swap wins only past 3 paired standard errors and `MinWin`. Lanes run from 1000
   iterations until each challenger's paired difference is settled (3 paired SE apart) or measured to the tie margin (its 95% ±
-  within the precision's share of the baseline's TMI), capped at 40000.
+  within the precision's share of the baseline's TMI), capped at 40000. A settled challenger leaves the race (owner
+  2026-12-22), about 28% less work at 2% and 60% less at 1%, estimated from the 2026-12-20 bear and Paladin rows.
 - **The floor decides first:** a set under it loses to one at or above it by `search.BelowFloor`. Two sets both under it are
   compared by paired TPS (threat first) until one clears it.
 - Tank rankings never come from upstream's bulk ranking.
@@ -661,6 +688,9 @@ What the logs say about the 12-07 warrior gap (+18.3% pooled), without new sims:
   (UBRS model). Owner 2026-12-20: 2% (about a quarter of the iterations), because on Umbrinoth (22 targets, 493 s) the
   bear's 1% run spent 2 h 32 min on the search and 1 h 17 min on the allowing cases and hit GitHub's 6 h job limit in
   prepare (runs 50611540774, -542822, -544963, all cancelled). More near ties are the cost.
+- **Rows at 1%** (`tankRowPrecision`, owner 2026-12-22): at 2% items had to differ by about 2.5-3% of TMI to be told
+  apart, and most of a bear's rings and trinkets read "≈ BiS". The rows and the wide check's deciding races (§5 step 2b)
+  run at 1%; the search stays at 2% (`search.Refiner`).
 - **Near-tie window: the shared 0.5%** (owner 2026-12-07), about 7 TMI on the first run's 1405. It sits near the TMI
   noise (the near alternatives' paired SE was 5.8-7.0 TMI at 1% precision), so bear near ties will be rare; accepted. It
   replaced a provisional 20 TMI (`NearTMI`, the tie rule's 3 paired SE).
@@ -802,6 +832,40 @@ prepped-sim always follows the latest wowsims/forever release, and Tuesdays are 
   change stops the merge until the copy is updated. Copied options other than talents are not checked. The next weekly
   rerun then sees the new pin.
 - `workflow_dispatch` defaults to `dry_run`: it prints the inputs, the stored record and what it would do.
+
+### Specs a rerun can skip
+
+prepped-sim#84. Off unless this repository's variable `SKIP_UNCHANGED_SPECS` is `true`. On the first pass of a rerun
+PR, simgear-follow asks `.github/scripts/skip-specs.py` which specs can keep their rankings, lists them on the PR with
+every spec's reason, and counts them as done. No sims: a run is deterministic at its seed, so a spec is skipped only
+when **everything its last run was made from is unchanged**. Anything unknown or unreadable reruns.
+
+- **Its last run**: the `Sim-Run:` line handoff.sh writes in the commit of the spec's file (upstream tag, Prepped and
+  prepped-sim commits, run.yml inputs). A file edited since, or made before the line existed (2026-12-22), reruns. So
+  does one whose run has no stat weights or set worths, since a new run would try them again.
+- **prepped-sim**: no file changed but tests, docs, the pin and workflow scripts a run doesn't use. A change to the
+  search reruns every spec.
+- **Prepped's exports** for the spec, made at both commits and compared byte for byte.
+- **Upstream**, when the tag moved. Shared code (every package prepped-sim's commands import, followed, but the class
+  packages; `proto/`, `go.mod`) reruns every spec. The class's own package or `ui/specs` folder reruns the class. Another
+  class's package counts if it names one of the spec's item, enchant or set IDs or a set's name, or has an `init()`. In
+  the item databases: the spec's own items, preset gear included, and every other table but names and icons.
+
+**Why no probe.** Re-racing the old best set and its rows at the same seed, and skipping on equal numbers, was the
+first idea. It misses a change to an item, pair or set bonus the probe doesn't wear, which is exactly what could make a new
+best set, and shared code changes can hide one anywhere. Racing every combination the search tried is the full run.
+
+**What it saves**: of upstream's 35 releases from v1.0.90 to v1.0.125, 25 changed shared code. The other 10 would skip
+10 to 28 of the 28 specs, or none (v1.0.116, whose `item_idols.go` has an `init()`). A week's worth of releases always
+changed shared code, so the Tuesday rerun gains little; reruns in between and SimGear updates that touch few classes
+gain most.
+
+**Trusted, not checked**: the engine reads `db.bin` and the check `db.json`, which upstream generates together (one
+changing alone reruns everything); a class package changing shared state from a function `sim/register_all.go` calls; and the
+time limit on the set worths, which may stop at a different point on a slower runner.
+
+**To rerun a skipped spec**: dispatch run.yml for it with `prepped_ref` and `prepped_base` set to the rerun's branch, or
+name it in the repository variable `FORCE_SPECS` (comma separated, or `all`).
 
 ## 8. Getting Forever right
 
