@@ -247,6 +247,9 @@ func main() {
 	if *memoIn != "" {
 		files, err := filepath.Glob(filepath.Join(*memoIn, "*.memo"))
 		must(err)
+		if shardJob {
+			files = withoutSiblings(files, *memoOut)
+		}
 		must(memo.Load(files...))
 		fmt.Printf("memo: %d answers from %d files in %s\n", memo.Len(), len(files), *memoIn)
 	}
@@ -597,6 +600,21 @@ func runShard(r *engine.Racer, planPath string, shard, shards int, outPath strin
 	must(os.WriteFile(outPath, b, 0o644))
 	fmt.Printf("shard %d of %d: %d chunks raced, wrote %s\n", shard, shards, len(parts), outPath)
 	return plan, mine
+}
+
+// withoutSiblings: a shard job's memo files, without its own round's (shard-<round>-<n>.memo, as out is named). A
+// shard whose runner started after its siblings finished downloads theirs too: with every other task answered, its
+// replay would run on past its own, into races the stage that made the plan never made (search.Deferred). Left out,
+// it runs as it would beside them.
+func withoutSiblings(files []string, out string) []string {
+	name := filepath.Base(out)
+	i := strings.LastIndex(name, "-")
+	if !strings.HasPrefix(name, "shard-") || i < len("shard-") {
+		return files
+	}
+	return slices.DeleteFunc(slices.Clone(files), func(f string) bool {
+		return strings.HasPrefix(filepath.Base(f), name[:i+1])
+	})
 }
 
 // readShards: every shard file in dir (none for ""), their partials together. Prints each file's cost.
