@@ -80,7 +80,7 @@ func (t *tankRule) Decide(_ int32, live []int32, blocks []tankBlock) rounds.Deci
 
 // tankLanes: every lane's per-iteration score and TPS, lane 0 the baseline; reqs[i] builds lane i's request.
 func (r *Racer) tankLanes(reqs func(lane int32) *proto.RaidSimRequest, lanes int) ([][]float64, [][]float64) {
-	rule := &tankRule{score: make([][]float64, lanes), tps: make([][]float64, lanes), targetPct: r.Precision}
+	rule := &tankRule{score: make([][]float64, lanes), tps: make([][]float64, lanes), targetPct: r.precision()}
 	first := reqs(0)
 	if e := core.RunLanes(core.RunLanesOptions[tankBlock]{
 		LaneCount: int32(lanes), LaneRequest: reqs, MaxIterations: maxIterations,

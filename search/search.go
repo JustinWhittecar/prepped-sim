@@ -86,7 +86,14 @@ type Options struct {
 	// (Sim.perPoint) sees plain stats. They get their slot's rows only, never a main hand's weapon setups. Ignored
 	// with full rows.
 	Calibration int
-	K           int // candidates tried per slot: the top K of those given (already filtered), best by weights first
+	// Wide: step 2b (wide.go): items per slot raced in place around step 2's set, whatever their rank by weights, a
+	// winner adopted; emit's rows per slot, so no row can beat the best set by an item never tried. 0: no check.
+	// WideNew: a case built on the reference (allowing, raid) checks only the items it adds to it (a tank's: time).
+	Wide    int
+	WideNew bool
+	wideNew func(Candidate) bool // set by Allowing and Raid
+
+	K int // candidates tried per slot: the top K of those given (already filtered), best by weights first
 
 	Start Set // step 1's seed when given (an allowing case starts from the reference best set); nil: weights' picks
 
@@ -161,6 +168,11 @@ func Run(r Racer, cands []Candidate, opts Options) Outcome {
 		best = apply(Set{}, move(opts.Start))
 	}
 	best = improve(r, best, groups)
+	if opts.WideNew && opts.wideNew != nil {
+		best = wide(r, best, cands, opts, opts.wideNew)
+	} else {
+		best = wide(r, best, cands, opts, nil)
+	}
 	var check *Result
 	var finals []Set // step 3's final race, for step 5b
 	if opts.Exhaustive {
@@ -218,7 +230,7 @@ func Run(r Racer, cands []Candidate, opts Options) Outcome {
 		rows = map[string][]Row{}
 		bySlot, calib := rowCands(cands, opts.RowItems, opts.Calibration, best)
 		for _, slot := range slotRows(race, best, bySlot, calib, opts.Rows, opts.RowItems != nil, uniqueOf(cands)) {
-			if !opts.Tasks.Do(r, "rows "+name+" "+slot.slot, rowsCost(max(opts.Rows, slot.items)), func() { rows[slot.slot] = slot.rank() }) {
+			if !opts.Tasks.Do(r, "rows "+name+" "+slot.slot, rowsCost(max(opts.Rows, slot.items)), func() { fine(r, func() { rows[slot.slot] = slot.rank() }) }) {
 				rowsDeferred = true
 			}
 		}

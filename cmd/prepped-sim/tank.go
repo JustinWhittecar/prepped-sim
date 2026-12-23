@@ -18,6 +18,11 @@ import (
 // 2026-12-20 (owner): at 1% a Umbrinoth run (22 targets, 493 s) outran GitHub's 6 h job limit in prepare.
 const tankPrecision = 2.0
 
+// tankRowPrecision: the precision of a tank's rows and of the wide check's deciding races (search.Refiner), owner
+// 2026-12-22: at 2% two items had to differ by about 2.5-3% of TMI to be told apart, and most of a bear's rings and
+// trinkets read "≈ BiS". 1% halves that for about four times the iterations, in the shard jobs' rows.
+const tankRowPrecision = 1.0
+
 // tankMode: tank mode's player (the tank spec map's) and profile (spec §6): upstream's default tank encounter, the
 // Barrow Deeps/Umbrinoth preset with its healing model (tank.Umbrinoth), and the threat floor from the calibration at
 // calPath (floor > 0 overrides it).

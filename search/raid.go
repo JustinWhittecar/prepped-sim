@@ -66,6 +66,7 @@ type RaidCase struct {
 func Raid(r Racer, pool []Candidate, added []int, ref Set, opts Options) RaidCase {
 	o := opts
 	o.Start, o.Case = ref, "raid"
+	o.wideNew = func(c Candidate) bool { return slices.Contains(added, c.ID) }
 	out := Run(r, pool, o)
 	c := RaidCase{Added: added, Outcome: out}
 	if !out.Pending && !out.Deferred {
@@ -85,4 +86,20 @@ func RaidCombinations(pool []Candidate, best Set, opts Options) [][]string {
 		combos[i] = c
 	}
 	return combos
+}
+
+// RaidCases: the raid case's own hiding cases (Cases around its best set best): a player with every raid ticked who also
+// hides reputation or darkmoon items gets a raced set, not weights in the slots those filters empty. Task names are
+// apart from the reference's by the items removed and opts.Case.
+func RaidCases(r Racer, pool []Candidate, best Set, opts Options) []Case {
+	opts.Case = "raid"
+	out := Cases(r, pool, best, opts)
+	for i := range out {
+		for j, c := range out[i].Combinations {
+			c = append(slices.Clone(c), RaidFilters...)
+			slices.Sort(c)
+			out[i].Combinations[j] = c
+		}
+	}
+	return out
 }

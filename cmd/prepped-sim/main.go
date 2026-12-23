@@ -218,6 +218,9 @@ func main() {
 		}
 	}
 	racer = &engine.Racer{Player: player, Consumables: cons, Seed: *seed, Precision: *precision, Tank: tankProfile}
+	if tankProfile != nil {
+		racer.FinePrecision = min(*precision, tankRowPrecision)
+	}
 	// Step 5b's near-tie window is search.NearShare of the best set's figure (DPS, tank mode -TMI): the baseline of
 	// near's race against it, which every race leaves in BaselineDPS (memo replays included).
 	search.NearBase = func(search.Set) float64 { return racer.BaselineDPS }
@@ -292,7 +295,7 @@ func main() {
 	start := time.Now()
 	exclude := referenceFilters()
 	opts := search.Options{K: *k, Rows: *rows, RowItems: rowOnly, Calibration: *calibration, Exclude: exclude, Exhaustive: *exhaustive, Enchants: known,
-		Near: true, Checks: store, ExhaustiveChunk: *chunk, ExhaustiveSlots: *slotsCap, Tasks: tasks}
+		Wide: *rows, WideNew: tankProfile != nil, Near: true, Checks: store, ExhaustiveChunk: *chunk, ExhaustiveSlots: *slotsCap, Tasks: tasks}
 	out := search.Run(memo, cands, opts)
 	// Step 3 still pending: the best set isn't final, so nothing else can run yet.
 	if out.Pending && stop() {
@@ -332,7 +335,7 @@ func main() {
 	// 2026-12-10). The allowing ones run first: their step 3 may need shards.
 	start = time.Now()
 	allowing := search.Allowing(memo, cands, out.Best, opts)
-	caseOpts := search.Options{K: *k, Exclude: exclude, Near: true, Tasks: tasks}
+	caseOpts := search.Options{K: *k, Wide: *rows, RowItems: rowOnly, Exclude: exclude, Near: true, Tasks: tasks}
 	refCombos := search.ReferenceCombinations(cands, out.Best, caseOpts)
 	var cases []emit.Case
 	caseMisses := [][]search.Near{out.Misses} // by case, the reference first, as emit orders them
@@ -361,6 +364,18 @@ func main() {
 			printRows("raid ", rc.Outcome.Rows, name)
 			cases = append(cases, emit.Case{Filters: rc.Filters, Best: rc.Outcome.Best, Near: rc.Outcome.Near, Rows: rc.Outcome.Rows})
 			caseMisses = append(caseMisses, rc.Outcome.Misses)
+			// Its hiding cases, so a player who hides reputation or darkmoon items too isn't left to weights. Their rows
+			// are the raid case's, as the reference's hiding cases read the reference's.
+			for _, c := range search.RaidCases(memo, raidCands, rc.Outcome.Best, caseOpts) {
+				fmt.Printf("raid filter case %v (hides %v): %d positions differ\n", c.Filters, c.Removed, differ(rc.Outcome.Best, c.Best))
+				for _, p := range slices.Sorted(maps.Keys(c.Best)) {
+					if id := c.Best[p]; rc.Outcome.Best[p] != id {
+						fmt.Printf("  %-10s %6d %s (raid case %d %s)\n", p, id, name[id], rc.Outcome.Best[p], name[rc.Outcome.Best[p]])
+					}
+				}
+				cases = append(cases, emit.Case{Filters: c.Combinations, Best: c.Best, Near: c.Near, Rows: rc.Outcome.Rows})
+				caseMisses = append(caseMisses, c.Misses)
+			}
 			raid = &report.Raid{Filters: caseLabel(rc.Filters), Best: rc.Outcome.Best, BestDPS: rc.Outcome.BestDPS, Added: len(raidAdded)}
 		}
 	}

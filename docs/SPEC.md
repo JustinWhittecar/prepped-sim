@@ -116,6 +116,12 @@ For each spec, tier and encounter:
    3 paired SE **and** by more than 0.05 DPS (owner, 2026-12-06). The floor matters when two items differ only in flat stats:
    every iteration then follows the same random path, the paired SE is about 0, and a 0.0007 DPS edge would otherwise count.
    Repeat until a full pass changes nothing.
+   **2b. Wide check** (owner 2026-12-22; `search/wide.go`): weights can't score an effect, so an item ranked past K was
+   never tried, and could beat the best set in its own row (Talisman of Arathor on bear, 23rd by weights; most specs had
+   one). The items the rows rank are raced in place around step 2's set once; the 24 furthest ahead are raced together
+   and a winner outside the tie group is adopted, until none wins. Every case runs it: a hiding case on the slots it
+   lost, a tank's allowing and raid cases only on the items they add (time). It races unenchanted, so an enchanted row
+   can still land just ahead of the best set.
 3. **Exhaustive check around the result:** race every combination of the **top 2 per slot**, single target only. That is
    2^14 ≈ 16k combinations, because rings, trinkets and weapons each count as one group, so it is not 2^17.
    **Split for parallel jobs** (owner decision 2026-12-06: adopted; `search/shard.go`, `run.yml`). One race of 16k lanes
@@ -185,7 +191,9 @@ For each spec, tier and encounter:
      (Priest HOLY, DISCIPLINE), Rogue ASSASSINATION and Hunter SURVIVAL_MELEE until they have a setrace result
      (#48), and Warrior ARMS and Shaman ENHANCEMENT, whose narrowed rows skew Prepped's DPS-per-point fit (+24% and
      -40% against full rows, after #213's weapon-setup fix; owner 2026-12-12). Tanks and healers rank **more per slot**: tanks 20, healers 30 (the run-time estimate below the cost basis).
-   Narrowed or full, the reference **and the raid case** have rows (§7); the other filter cases have none.
+   Narrowed or full, the reference **and the raid case** have rows (§7); the other filter cases have none, but the raid
+   case's hiding cases (`search.RaidCases`, owner 2026-12-22: every raid ticked and reputation or darkmoon hidden)
+   carry the raid case's rows, so Prepped reads them there and not the reference's.
    **5b. Near alternatives** (decision: **near-ties within 0.5% of the best set's figure, shared by every role, owner
    2026-12-07**, was 2 DPS, user 2026-12-06; `search/near.go`). The rows only swap one
    slot, so a multi-slot alternative such as a set bonus never reaches Prepped. After each filter case's best set is final
@@ -661,6 +669,9 @@ What the logs say about the 12-07 warrior gap (+18.3% pooled), without new sims:
   (UBRS model). Owner 2026-12-20: 2% (about a quarter of the iterations), because on Umbrinoth (22 targets, 493 s) the
   bear's 1% run spent 2 h 32 min on the search and 1 h 17 min on the allowing cases and hit GitHub's 6 h job limit in
   prepare (runs 50611540774, -542822, -544963, all cancelled). More near ties are the cost.
+- **Rows at 1%** (`tankRowPrecision`, owner 2026-12-22): at 2% items had to differ by about 2.5-3% of TMI to be told
+  apart, and most of a bear's rings and trinkets read "≈ BiS". The rows and the wide check's deciding races (§5 step 2b)
+  run at 1%; the search stays at 2% (`search.Refiner`).
 - **Near-tie window: the shared 0.5%** (owner 2026-12-07), about 7 TMI on the first run's 1405. It sits near the TMI
   noise (the near alternatives' paired SE was 5.8-7.0 TMI at 1% precision), so bear near ties will be rare; accepted. It
   replaced a provisional 20 TMI (`NearTMI`, the tie rule's 3 paired SE).

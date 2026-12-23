@@ -81,7 +81,7 @@ func (r *Racer) lanes(set search.Set, enchants search.Enchants, drops [][]int) [
 		req.Raid.Parties[0].Players[0].Consumables, _ = profile.Consumes(plan, int32(set["main hand"]), int32(set["off hand"]))
 		return req
 	}
-	rule := &precisionRule{values: make([][]float64, len(drops)+1), targetPct: r.Precision, tank: r.Tank != nil}
+	rule := &precisionRule{values: make([][]float64, len(drops)+1), targetPct: r.precision(), tank: r.Tank != nil}
 	if e := core.RunLanes(core.RunLanesOptions[[]float64]{
 		LaneCount: int32(len(drops) + 1), LaneRequest: lane, MaxIterations: maxIterations,
 		Workers: core.SimWorkers(base.SimOptions), Rule: rule, Signals: simsignals.CreateSignals(),

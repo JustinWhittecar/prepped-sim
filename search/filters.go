@@ -63,8 +63,15 @@ func Cases(r Racer, cands []Candidate, best Set, opts Options) []Case {
 		}
 		c := Case{Filters: filters, Removed: removed, Combinations: served(hides, names, removed, opts.Exclude)}
 		// One task: its reopen, then step 5b (a hiding case has no rows: a missed alternative becomes its best set).
-		if !opts.Tasks.Do(r, fmt.Sprint("case ", removed), CostCase, func() {
+		if !opts.Tasks.Do(r, caseTask(opts.Case, removed), CostCase, func() {
 			c.Best = reopen(r, pool, best, removed, setOf, opts.K)
+			lost := map[string]bool{}
+			for p, id := range best {
+				if slices.Contains(removed, id) {
+					lost[pairName(p)] = true
+				}
+			}
+			c.Best = wide(r, c.Best, pool, opts, func(c Candidate) bool { return lost[c.Slot] })
 			if opts.Near {
 				c.Best, c.Near, c.Misses = nearOrAdopt(func(Set) func(Set, []Set) []Result { return r.Race }, pool, c.Best, nil, true)
 			}
@@ -74,6 +81,14 @@ func Cases(r Racer, cands []Candidate, best Set, opts Options) []Case {
 		out = append(out, c)
 	}
 	return out
+}
+
+// caseTask: a hiding case's task name; of names the case it hides from ("" the reference).
+func caseTask(of string, removed []int) string {
+	if of != "" {
+		of += " "
+	}
+	return fmt.Sprint(of+"case ", removed)
 }
 
 // ReferenceCombinations: every filter state the reference best set serves: each choice of the filters the
@@ -240,6 +255,10 @@ func Allowing(r Racer, cands []Candidate, ref Set, opts Options) []AllowCase {
 	for _, allowed := range choices {
 		o := opts
 		o.Start, o.Exclude, o.Rows, o.Case = ref, map[string]bool{}, 0, "allow "+strings.Join(allowed, "+")
+		lifted := allowed
+		o.wideNew = func(c Candidate) bool {
+			return slices.ContainsFunc(c.Filters, func(f string) bool { return slices.Contains(lifted, f) })
+		}
 		var ticked []string
 		for _, f := range excluded {
 			if !slices.Contains(allowed, f) {
