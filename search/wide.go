@@ -28,10 +28,12 @@ const WideFinal = 24
 // score an effect, so an item ranked past K could beat the best set in its own row and still never be worn. Here the
 // items the rows rank (opts.Wide per slot, opts.RowItems) are raced in place once; those ahead of best are shortlisted
 // and raced together, finely, and the winner is adopted, until none wins outside the tie group. A shortlisted item is
-// tried again on each new best set, so two can be adopted in turn. keep (nil: all): the candidates it may adopt.
-func wide(r Racer, best Set, cands []Candidate, opts Options, keep func(Candidate) bool) Set {
+// tried again on each new best set, so two can be adopted in turn. keep (nil: all): the candidates it may adopt. The
+// first races are tasks, one a slot (or RowBatch of its challengers): pending, best unchanged, while shards have any
+// left to race. Inside a case's own task they race there.
+func wide(r Racer, best Set, cands []Candidate, opts Options, keep func(Candidate) bool) (_ Set, pending bool) {
 	if opts.Wide <= 0 {
-		return best
+		return best, false
 	}
 	var pool []Candidate
 	twoHand := map[int]bool{}
@@ -56,18 +58,22 @@ func wide(r Racer, best Set, cands []Candidate, opts Options, keep func(Candidat
 	}
 
 	var ahead []Result
-	race := func(base Set, challengers []Set) []Result {
-		results := r.Race(base, challengers)
-		for _, res := range results {
-			if res.Delta > MinWin && valid(res.Set) {
-				ahead = append(ahead, res)
-			}
-		}
-		return results
-	}
 	bySlot, _ := rowCands(pool, opts.RowItems, 0, best)
-	for _, slot := range slotRows(race, best, bySlot, nil, opts.Wide, opts.RowItems != nil, unique) {
-		slot.rank()
+	for _, slot := range slotRows(best, bySlot, nil, opts.Wide, opts.RowItems != nil, unique) {
+		batches := slot.batches(opts.RowBatch)
+		for i, batch := range batches {
+			ok := opts.Tasks.Do(r, batchTask("wide "+slot.slot, i, len(batches)), rowsCost(len(batch), 0), func() {
+				for _, res := range r.Race(best, batch) {
+					if res.Delta > MinWin && valid(res.Set) {
+						ahead = append(ahead, res)
+					}
+				}
+			})
+			pending = pending || !ok
+		}
+	}
+	if pending {
+		return best, true
 	}
 	sort.SliceStable(ahead, func(i, j int) bool { return ahead[i].Delta > ahead[j].Delta })
 	var moves []move
@@ -98,5 +104,5 @@ func wide(r Racer, best Set, cands []Candidate, opts Options, keep func(Candidat
 		}
 		best = win
 	}
-	return best
+	return best, false
 }

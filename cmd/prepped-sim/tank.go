@@ -23,6 +23,14 @@ const tankPrecision = 2.0
 // trinkets read "≈ BiS". 1% halves that for about four times the iterations, in the shard jobs' rows.
 const tankRowPrecision = 1.0
 
+// tankRowBatch: a tank slot's rows race at most this many lanes per task (search.Options.RowBatch): Paladin's main hand
+// is about 400 setups, hours on one runner. tankRowWork: a rows lane at tankRowPrecision against a search lane at
+// tankPrecision, for the task costs: four times the iterations, less what settled lanes save (#84's estimate).
+const (
+	tankRowBatch = 60
+	tankRowWork  = 1.7
+)
+
 // tankMode: tank mode's player (the tank spec map's) and profile (spec §6): upstream's default tank encounter, the
 // Barrow Deeps/Umbrinoth preset with its healing model (tank.Umbrinoth), and the threat floor from the calibration at
 // calPath (floor > 0 overrides it).

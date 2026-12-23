@@ -63,7 +63,7 @@ func Cases(r Racer, cands []Candidate, best Set, opts Options) []Case {
 		}
 		c := Case{Filters: filters, Removed: removed, Combinations: served(hides, names, removed, opts.Exclude)}
 		// One task: its reopen, then step 5b (a hiding case has no rows: a missed alternative becomes its best set).
-		if !opts.Tasks.Do(r, caseTask(opts.Case, removed), CostCase, func() {
+		if !opts.Tasks.Do(r, caseTask(opts.Case, removed), caseCost(len(removed)), func() {
 			c.Best = reopen(r, pool, best, removed, setOf, opts.K)
 			lost := map[string]bool{}
 			for p, id := range best {
@@ -71,7 +71,7 @@ func Cases(r Racer, cands []Candidate, best Set, opts Options) []Case {
 					lost[pairName(p)] = true
 				}
 			}
-			c.Best = wide(r, c.Best, pool, opts, func(c Candidate) bool { return lost[c.Slot] })
+			c.Best, _ = wide(r, c.Best, pool, opts, func(c Candidate) bool { return lost[c.Slot] })
 			if opts.Near {
 				c.Best, c.Near, c.Misses = nearOrAdopt(func(Set) func(Set, []Set) []Result { return r.Race }, pool, c.Best, nil, true)
 			}

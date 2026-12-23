@@ -58,18 +58,17 @@ type RaidCase struct {
 	Outcome Outcome
 }
 
-// Raid: the raid case, as an allowing case's search (steps 1, 2, 3 if asked, 4 and 5b) over pool, seeded from the
-// reference best set ref, with the reference's exclusions (opts.Exclude) and its own task names ("raid"), plus rows
-// as the reference ranks them (opts.Rows, opts.RowItems; #48: raid trinkets and the like get a sim value). It adopts
-// a missed alternative at step 5b, as the allowing cases do, and ranks its rows in that task, against the set it ends
-// on.
+// Raid: the raid case, as an allowing case's search over pool, seeded from the reference best set ref, with the
+// reference's exclusions (opts.Exclude) and its own task names ("raid"), plus rows as the reference ranks them
+// (opts.Rows, opts.RowItems; #48: raid trinkets and the like get a sim value), each slot its own tasks once the case's
+// best set is known.
 func Raid(r Racer, pool []Candidate, added []int, ref Set, opts Options) RaidCase {
 	o := opts
 	o.Start, o.Case = ref, "raid"
 	o.wideNew = func(c Candidate) bool { return slices.Contains(added, c.ID) }
 	out := Run(r, pool, o)
 	c := RaidCase{Added: added, Outcome: out}
-	if !out.Pending && !out.Deferred {
+	if out.Best != nil { // known even while its rows are deferred: its hiding cases race beside them
 		c.Filters = RaidCombinations(pool, out.Best, opts)
 	}
 	return c

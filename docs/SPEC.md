@@ -137,23 +137,28 @@ For each spec, tier and encounter:
      result (owner, 2026-12-06): 1024, top 5 per chunk and the best 40 re-raced are part of the check's definition, and
      runs are only compared at the same three. The workflow's default is 8 shards, leaving job slots for Prepped's CI.
      Tested in `search/shard_test.go` with a fake racer whose results depend on the batch.
-   - The workflow: `prepare` exports and builds once, runs the search until step 3 needs combinations raced and writes them
-     as a plan; `shards-1` race it; `combine-1` reruns the search from the start, replaying every race an earlier stage
-     made from its memo file instead of racing it again (`engine.Memo`; the engine is deterministic at the seed, and the
-     memo's key holds the seed, precision and consumable plan), reads the shards' results, finishes the reference's steps
-     3 and 4 and stops at the allowing cases' checks (§5 step 6, each seeded from the reference's best set); `shards-2`
-     race those, and the **tasks** `combine-1` left them (below); and `combine-2` finishes, racing the allowing cases'
-     ends. A chunk missing from a shard's results fails the run.
+   - The workflow (`run.yml`): `prepare` exports and builds once and runs the search until a race belongs to a shard round,
+     and writes those races as a plan; the round's shard jobs (`shards-N`) race it; `combine-N` reruns the search from
+     the start, replaying every race an earlier job made from its memo file instead of racing it again (`engine.Memo`;
+     the engine is deterministic at the seed, and the memo's key holds the seed, precision and consumable plan), until
+     the next round. The rounds: the reference's wide check (step 2b, by slot); its step 3; the **tasks** (below); what
+     follows from the raid case's best set (its rows and hiding cases). `combine-4` finishes. Past the reference's own
+     search no one-job stage races more than its deciding races and enchant pass (2026-12-22, #84: the allowing and raid
+     cases had run one after another in `prepare` or `combine-1` and `combine-2`, 184 of Paladin Protection's 275
+     `prepare` minutes). A chunk missing from a shard's results fails the run.
    - **Tasks** (2026-12-07; `search/tasks.go`): the work that needs only the reference's final best set and enchants,
      each a chain of races: the reference's step 5b, each slot's rows (step 5), each hiding case (its reopen and step
-     5b), the consumable values (step 7) and the enchant values (step 4). Every stage but the last runs each task against
+     5b), each allowing case and the raid case (a whole search, its step 3's chunks raced inside it; step 6), the consumable values (step 7) and the enchant values (step 4). A task may follow from
+     another round's: the raid case's rows and hiding cases replay its search first. Every stage but the last runs each task against
      its memo with deferring on: a task it can't replay goes to the plan, unraced, beside the chunks. A shard job races
      its chunks, then reruns the search up to its tasks, replaying every earlier race from the memo files (a race it
      would have to make outside its tasks fails the job), races its tasks whole and hands on its memo. A task is the same
      race calls in the same order wherever it runs, so where it runs never changes a result. Step 5b's window
      (`NearShare` of the best set's figure, read from the near race's baseline) replays with it: the memo keeps each
-     race's baseline. A run with no checks (quick mode, tank runs included) leaves its tasks to `shards-1` and finishes
-     in `combine-1`; a healer run takes its own path and finishes in `prepare`.
+     race's baseline. A run with no checks (quick mode, tank runs included) is a round shorter and finishes in `combine-3`. A tank's rows and
+     wide check race in batches of 60 (`tankRowBatch`, 2026-12-22), a task each: its
+     lanes settle apart (§6), so the batches' results are the one race's. The costs that deal the work out are fitted to
+     the 2026-12-20 rerun's `.timing` files; they never change a result. A healer run takes its own path and finishes in `prepare`.
    - Test-only inputs keep a trial run short: `exhaustive_slots` (only the first n slots get a runner-up: 2^n − 1
      combinations) and `exhaustive_chunk`. A real run leaves them at 0 and 1024.
 4. **Enchant pass:** for each slot, race the enchants Prepped's rules make available (rep and pattern checks; Nexus
@@ -164,7 +169,7 @@ For each spec, tier and encounter:
    reputation), is raced in one race against **no enchant in that slot**, the other slots keeping step 4's enchants. Its
    gain is flagged **"≈"** by gear's rule: |gain| ≤ max(3 paired SE, 0.05 DPS), i.e. no gain the sim can tell from
    none. Rings are valued on the first ring. This runs after the consumable values, on the reference best set only; a
-   sharded run makes them in `shards-2`, as a task (step 3's tasks).
+   sharded run makes them as a task (step 3's tasks).
 5. **Per-slot rankings:** race each slot's alternatives with the best set as the **baseline**. Each row gets its delta and
    `paired_error_to_baseline`, and it is flagged **"≈"** when |delta| < 3 × that error. This is also the fallback order when a player filters an item out.
    **Which items get rows** (owner, #48, 2026-12-11), a per-spec input (`row_items` and `rows` on each line of
@@ -219,8 +224,7 @@ For each spec, tier and encounter:
    it, and the miss is a warning in `report.md`; it never goes to Prepped. A positive alternative inside the tie group
    stays near, listed at diff 0.
    Cost: one in-place race of the set pieces and one race of the alternatives per case (and again per adoption). Each
-   case's step 5b is a task (step 3's tasks): a sharded run races the reference's and the hiding cases' in `shards-2`,
-   and the allowing cases' in `combine-2`, since they follow those cases' checks (no new stage). The in-place race
+   case's step 5b is a task, or part of its case's (step 3's tasks). The in-place race
    lists its challengers by set ID and slot name, so the request, and its memo key, are the same in every job
    (2026-12-07: they followed Go's map order, so each stage raced it again).
    Seen first on cat (2026-12-06; K 5 quick run, local): the best set wears the Feralheart Cap only. Step 5b races
@@ -239,9 +243,8 @@ For each spec, tier and encounter:
    reference's exclusions: steps 1, 2, 3 (in an exhaustive run), 4, 5b and **rows** (#48, 2026-12-11: step 5's rows,
    narrowed or full as the spec's are, raced against the raid case's own best set, so raid trinkets and the like get a
    sim value; before, it had none and the addon ranked raid items by weights). Like the allowing cases it adopts a
-   missed alternative at step 5b; its rows are then raced inside that task, against the set it ends on (a task never
-   depends on another, so they can't be tasks of their own). In an exhaustive run that is in `combine-2`, the last
-   stage; in quick mode in `shards-1`. Emit writes them as the raid case's own `slots` (§10); a tank row under the
+   missed alternative at step 5b; its rows are then raced against the set it ends on, each slot a task of the round
+   after the case's own. Emit writes them as the raid case's own `slots` (§10); a tank row under the
    threat floor is left out there. Its keys are the filter states its best set serves (as the reference's, `ReferenceCombinations`) with all
    three raids added, e.g. `barrow+hyjal+onyxia+profession+pvp`; any other raid state (one or two raids, or raids with
    a hiding filter that hides one of its items) falls back to weights. An item a raid filter tags is never a
@@ -274,6 +277,10 @@ and +5 min on the shard that races the reference's trinket rows; tanks 20 rows a
 gives 11.9 h at 5 (12.8 h with a 3 min gap per job), 10.1 h at 6 (10.8 h) and 8.5 h at 8 (9.0 h). simgear-follow's `max` is **8** (owner 2026-12-12): a weekly run started Tuesday 9pm Pacific ends by about 6am. Every run still shares the account's 20 job slots with Prepped's CI and the owner's other repos, which wait while a rerun fills them. Tanks: rows go 15 to 20 per slot (main hand rows are setups, a main hand
 times the top off hands, so lanes grow about 1.55x: 457 to 707 on Paladin Protection); 30 would be 3x. Healers' whole
 run is one 3-5 min job, so 30 rows (about 3x the lanes, twice with the raid case) costs minutes.
+
+**One-job stages** (#84, 2026-12-22): on the 2026-12-20 rerun they were 275 of Paladin Protection's 439 minutes and 142 of
+Enhancement's 203. The filter cases, the wide check and the raid case's rows are shard work since (§5 step 3), at two
+more rounds of about 5 minutes' overhead each.
 
 **Desktop figures are only indicative.** A standard runner's 4 vCPUs are 2 cores with SMT. Throughput is measured on a GitHub
 runner in milestone 1, before any release cadence is promised.

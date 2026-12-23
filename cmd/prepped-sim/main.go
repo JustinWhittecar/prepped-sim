@@ -296,6 +296,10 @@ func main() {
 	exclude := referenceFilters()
 	opts := search.Options{K: *k, Rows: *rows, RowItems: rowOnly, Calibration: *calibration, Exclude: exclude, Exhaustive: *exhaustive, Enchants: known,
 		Wide: *rows, WideNew: tankProfile != nil, Near: true, Checks: store, ExhaustiveChunk: *chunk, ExhaustiveSlots: *slotsCap, Tasks: tasks}
+	if tankProfile != nil {
+		// A tank's lanes settle apart (engine tankRule), so its rows can race in batches with the same results.
+		opts.RowBatch, opts.RowWork = tankRowBatch, tankRowWork
+	}
 	out := search.Run(memo, cands, opts)
 	// Step 3 still pending: the best set isn't final, so nothing else can run yet.
 	if out.Pending && stop() {
@@ -332,7 +336,8 @@ func main() {
 	printRows("", out.Rows, name)
 
 	// Step 6: the hiding filters' cases, then the allowing ones (owner 2026-12-06), then the raid case (owner
-	// 2026-12-10). The allowing ones run first: their step 3 may need shards.
+	// 2026-12-10). Each is a task: one a shard still has to race is Deferred here (or missing), and the stage stops
+	// below.
 	start = time.Now()
 	allowing := search.Allowing(memo, cands, out.Best, opts)
 	caseOpts := search.Options{K: *k, Wide: *rows, RowItems: rowOnly, Exclude: exclude, Near: true, Tasks: tasks}
@@ -346,12 +351,15 @@ func main() {
 		caseMisses = append(caseMisses, c.Misses)
 	}
 	for _, c := range allowing {
+		if c.Outcome.Deferred {
+			continue
+		}
 		fmt.Printf("allowing case %v (ticked %v): %.4f DPS, %d positions differ\n", c.Allowed, c.Filters, c.Outcome.BestDPS, differ(out.Best, c.Outcome.Best))
 		cases = append(cases, emit.Case{Filters: [][]string{c.Filters}, Best: c.Outcome.Best, Near: c.Outcome.Near})
 		caseMisses = append(caseMisses, c.Outcome.Misses)
 	}
-	// The raid case: seeded from the reference best set like the allowing cases, so in a sharded run its step 3 races
-	// in the same round as theirs.
+	// The raid case: seeded from the reference best set like the allowing cases. Its rows and its hiding cases follow
+	// from its best set, so in a sharded run they race in the round after.
 	if len(raidAdded) > 0 {
 		rc := search.Raid(memo, raidCands, raidAdded, out.Best, opts)
 		if rc.Filters != nil {
