@@ -43,6 +43,10 @@ type tankBlock struct{ score, tps []float64 }
 type tankRule struct {
 	score, tps [][]float64
 	targetPct  float64
+	// base: the baseline's score sums; diffs: each challenger's paired difference sums. Folded block by block, in the
+	// order the values are kept, so they are the sums over all of them to the bit.
+	base  rounds.Sums
+	diffs []rounds.Sums
 }
 
 func (t *tankRule) Extract(_ int32, result *proto.RaidSimResult) tankBlock {
@@ -56,7 +60,17 @@ func (t *tankRule) Extract(_ int32, result *proto.RaidSimResult) tankBlock {
 
 func (t *tankRule) Decide(_ int32, live []int32, blocks []tankBlock) rounds.Decision {
 	var leave []int32
-	for i, lane := range live {
+	if t.diffs == nil {
+		t.diffs = make([]rounds.Sums, len(t.score))
+	}
+	for i, lane := range live { // blocks[0] is the baseline's: it never leaves
+		if lane == 0 {
+			for _, v := range blocks[i].score {
+				t.base.Add(v)
+			}
+		} else {
+			t.diffs[lane].AddDifferences(blocks[i].score, blocks[0].score)
+		}
 		t.score[lane] = append(t.score[lane], blocks[i].score...)
 		t.tps[lane] = append(t.tps[lane], blocks[i].tps...)
 	}
@@ -64,19 +78,14 @@ func (t *tankRule) Decide(_ int32, live []int32, blocks []tankBlock) rounds.Deci
 	if n < rounds.FloorIterations {
 		return rounds.Decision{}
 	}
-	var base rounds.Sums
-	for _, v := range t.score[0] {
-		base.Add(v)
-	}
-	margin := max(t.targetPct/100*math.Abs(base.Mean()), search.MinWin)
+	margin := max(t.targetPct/100*math.Abs(t.base.Mean()), search.MinWin)
 	challengers := 0
 	for _, lane := range live { // ascending, as Leave must be
 		if lane == 0 {
 			continue
 		}
 		challengers++
-		var d rounds.Sums
-		d.AddDifferences(t.score[lane], t.score[0])
+		d := t.diffs[lane]
 		se := d.Stdev() / math.Sqrt(float64(d.N))
 		if math.Abs(d.Mean()) > search.TieSE*se || rounds.Z95*se <= margin {
 			leave = append(leave, lane)

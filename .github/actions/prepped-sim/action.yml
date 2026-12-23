@@ -81,6 +81,10 @@ runs:
               FINAL: ${{ inputs.final }}
               ROW_ITEMS: ${{ inputs.row-items }}
               ROWS: ${{ inputs.rows }}
+              # Collect garbage less often (#84): the live heap is small next to a runner's 16 GB. The soft limit makes
+              # it collect more again if a run ever nears it. Neither changes a result.
+              GOGC: '400'
+              GOMEMLIMIT: 10GiB
           run: |
               set -o pipefail
               RUN="$RUNNER_TEMP/run"
