@@ -72,10 +72,18 @@ jobs:
               working-directory: prepped-sim
               run: bash .github/scripts/upstream-bump_test.sh
 
-            - name: rerun-follow.sh's merge step
+            - name: skip-specs.py
+              working-directory: prepped-sim
+              run: python3 .github/scripts/skip-specs_test.py
+
+            - name: rerun-follow.sh's merge step and skipped specs
               working-directory: prepped-sim
               run: bash .github/scripts/rerun-follow_test.sh
 
             - name: ep-step.sh
               working-directory: prepped-sim
               run: bash .github/scripts/ep-step_test.sh
+
+            - name: worth-step.sh
+              working-directory: prepped-sim
+              run: bash .github/scripts/worth-step_test.sh

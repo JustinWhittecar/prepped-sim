@@ -68,6 +68,7 @@ func main() {
 	exhaustive := flag.Bool("exhaustive", false, "run §5 step 3, the exhaustive check around step 2's set")
 	outDir := flag.String("out", "", "write data/sim/<SPEC>.lua, report.md, changelog.txt and run.json here")
 	previous := flag.String("previous", "", "the previous run's run.json, for the change report; none: first run")
+	warmStart := flag.String("warm-start", "", "start the reference search from the best set of this data/sim/<SPEC>.lua (the one Prepped last shipped) instead of the weights' picks (search.WarmStart); every job of a run must agree; none: the weights' picks")
 	planOut := flag.String("plan-out", "", "sharded: write step 3's pending combinations here and stop (an empty plan: the run finished)")
 	partials := flag.String("partials", "", "sharded: a directory of shard files (*.json) earlier shard jobs wrote")
 	planIn := flag.String("plan", "", "shard job: the plan to race a shard of (with -shard, -shards, -partial-out)")
@@ -82,6 +83,7 @@ func main() {
 	tankCal := flag.String("tank", "", "tank mode (spec §6): rank by TMI among sets at or above the threat floor, against upstream's default tank encounter (Barrow Deeps/Umbrinoth); the floor from this calibration (calibration/umbrinoth.json); -spec is a tank spec map key (tank/specs.json)")
 	tankFloor := flag.Float64("tank-floor", 0, "tank mode: the threat floor in TPS; 0: the calibration's")
 	epPath := flag.String("ep", "", "the spec's stat weights (cmd/ep's -out, prepped#271), emitted with the run; none: the run has no ep")
+	worthPath := flag.String("worth", "", "the spec's set bonuses' and item effects' worths (cmd/worth's -out, prepped#271), emitted with the run; none, or a healer: the run has none")
 	faction := flag.String("faction", "Alliance", "the faction Prepped's export left the other side's items out for (spec §4: Alliance, the owner's); written as each run's faction")
 	flag.Parse()
 
@@ -217,6 +219,9 @@ func main() {
 		}
 	}
 	racer = &engine.Racer{Player: player, Consumables: cons, Seed: *seed, Precision: *precision, Tank: tankProfile}
+	if tankProfile != nil {
+		racer.FinePrecision = min(*precision, tankRowPrecision)
+	}
 	// Step 5b's near-tie window is search.NearShare of the best set's figure (DPS, tank mode -TMI): the baseline of
 	// near's race against it, which every race leaves in BaselineDPS (memo replays included).
 	search.NearBase = func(search.Set) float64 { return racer.BaselineDPS }
@@ -242,6 +247,9 @@ func main() {
 	if *memoIn != "" {
 		files, err := filepath.Glob(filepath.Join(*memoIn, "*.memo"))
 		must(err)
+		if shardJob {
+			files = withoutSiblings(files, *memoOut)
+		}
 		must(memo.Load(files...))
 		fmt.Printf("memo: %d answers from %d files in %s\n", memo.Len(), len(files), *memoIn)
 	}
@@ -291,7 +299,12 @@ func main() {
 	start := time.Now()
 	exclude := referenceFilters()
 	opts := search.Options{K: *k, Rows: *rows, RowItems: rowOnly, Calibration: *calibration, Exclude: exclude, Exhaustive: *exhaustive, Enchants: known,
-		Near: true, Checks: store, ExhaustiveChunk: *chunk, ExhaustiveSlots: *slotsCap, Tasks: tasks}
+		Wide: *rows, WideNew: tankProfile != nil, Near: true, Checks: store, ExhaustiveChunk: *chunk, ExhaustiveSlots: *slotsCap, Tasks: tasks}
+	if tankProfile != nil {
+		// A tank's lanes settle apart (engine tankRule), so its rows can race in batches with the same results.
+		opts.RowBatch, opts.RowWork = tankRowBatch, tankRowWork
+	}
+	opts.Start = warmSet(*warmStart, cands, exclude)
 	out := search.Run(memo, cands, opts)
 	// Step 3 still pending: the best set isn't final, so nothing else can run yet.
 	if out.Pending && stop() {
@@ -328,10 +341,11 @@ func main() {
 	printRows("", out.Rows, name)
 
 	// Step 6: the hiding filters' cases, then the allowing ones (owner 2026-12-06), then the raid case (owner
-	// 2026-12-10). The allowing ones run first: their step 3 may need shards.
+	// 2026-12-10). Each is a task: one a shard still has to race is Deferred here (or missing), and the stage stops
+	// below.
 	start = time.Now()
 	allowing := search.Allowing(memo, cands, out.Best, opts)
-	caseOpts := search.Options{K: *k, Exclude: exclude, Near: true, Tasks: tasks}
+	caseOpts := search.Options{K: *k, Wide: *rows, RowItems: rowOnly, Exclude: exclude, Near: true, Tasks: tasks}
 	refCombos := search.ReferenceCombinations(cands, out.Best, caseOpts)
 	var cases []emit.Case
 	caseMisses := [][]search.Near{out.Misses} // by case, the reference first, as emit orders them
@@ -342,12 +356,15 @@ func main() {
 		caseMisses = append(caseMisses, c.Misses)
 	}
 	for _, c := range allowing {
+		if c.Outcome.Deferred {
+			continue
+		}
 		fmt.Printf("allowing case %v (ticked %v): %.4f DPS, %d positions differ\n", c.Allowed, c.Filters, c.Outcome.BestDPS, differ(out.Best, c.Outcome.Best))
 		cases = append(cases, emit.Case{Filters: [][]string{c.Filters}, Best: c.Outcome.Best, Near: c.Outcome.Near})
 		caseMisses = append(caseMisses, c.Outcome.Misses)
 	}
-	// The raid case: seeded from the reference best set like the allowing cases, so in a sharded run its step 3 races
-	// in the same round as theirs.
+	// The raid case: seeded from the reference best set like the allowing cases. Its rows and its hiding cases follow
+	// from its best set, so in a sharded run they race in the round after.
 	if len(raidAdded) > 0 {
 		rc := search.Raid(memo, raidCands, raidAdded, out.Best, opts)
 		if rc.Filters != nil {
@@ -360,6 +377,18 @@ func main() {
 			printRows("raid ", rc.Outcome.Rows, name)
 			cases = append(cases, emit.Case{Filters: rc.Filters, Best: rc.Outcome.Best, Near: rc.Outcome.Near, Rows: rc.Outcome.Rows})
 			caseMisses = append(caseMisses, rc.Outcome.Misses)
+			// Its hiding cases, so a player who hides reputation or darkmoon items too isn't left to weights. Their rows
+			// are the raid case's, as the reference's hiding cases read the reference's.
+			for _, c := range search.RaidCases(memo, raidCands, rc.Outcome.Best, caseOpts) {
+				fmt.Printf("raid filter case %v (hides %v): %d positions differ\n", c.Filters, c.Removed, differ(rc.Outcome.Best, c.Best))
+				for _, p := range slices.Sorted(maps.Keys(c.Best)) {
+					if id := c.Best[p]; rc.Outcome.Best[p] != id {
+						fmt.Printf("  %-10s %6d %s (raid case %d %s)\n", p, id, name[id], rc.Outcome.Best[p], name[rc.Outcome.Best[p]])
+					}
+				}
+				cases = append(cases, emit.Case{Filters: c.Combinations, Best: c.Best, Near: c.Near, Rows: rc.Outcome.Rows})
+				caseMisses = append(caseMisses, c.Misses)
+			}
 			raid = &report.Raid{Filters: caseLabel(rc.Filters), Best: rc.Outcome.Best, BestDPS: rc.Outcome.BestDPS, Added: len(raidAdded)}
 		}
 	}
@@ -489,6 +518,9 @@ func main() {
 	if *epPath != "" {
 		run.EP = epOrNone(*epPath, *spec, prov.UpstreamTag)
 	}
+	if *worthPath != "" {
+		run.Worth = worthOrNone(*worthPath, *epPath, *spec, prov.UpstreamTag)
+	}
 	if tankProfile != nil {
 		tmi, tps := racer.TankFigures(out.Best, out.Enchants)
 		fmt.Printf("tank: best set %.1f TMI, %.1f TPS (floor %.1f)\n", tmi, tps, tankProfile.Floor)
@@ -568,6 +600,21 @@ func runShard(r *engine.Racer, planPath string, shard, shards int, outPath strin
 	must(os.WriteFile(outPath, b, 0o644))
 	fmt.Printf("shard %d of %d: %d chunks raced, wrote %s\n", shard, shards, len(parts), outPath)
 	return plan, mine
+}
+
+// withoutSiblings: a shard job's memo files, without its own round's (shard-<round>-<n>.memo, as out is named). A
+// shard whose runner started after its siblings finished downloads theirs too: with every other task answered, its
+// replay would run on past its own, into races the stage that made the plan never made (search.Deferred). Left out,
+// it runs as it would beside them.
+func withoutSiblings(files []string, out string) []string {
+	name := filepath.Base(out)
+	i := strings.LastIndex(name, "-")
+	if !strings.HasPrefix(name, "shard-") || i < len("shard-") {
+		return files
+	}
+	return slices.DeleteFunc(slices.Clone(files), func(f string) bool {
+		return strings.HasPrefix(filepath.Base(f), name[:i+1])
+	})
 }
 
 // readShards: every shard file in dir (none for ""), their partials together. Prints each file's cost.

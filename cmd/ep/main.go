@@ -21,7 +21,7 @@ import (
 	"strings"
 	"time"
 
-	_ "github.com/JustinWhittecar/prepped-sim/engine" // registers upstream's classes (sim.RegisterAll)
+	"github.com/JustinWhittecar/prepped-sim/engine" // registers upstream's classes too (sim.RegisterAll)
 	"github.com/JustinWhittecar/prepped-sim/ep"
 	"github.com/JustinWhittecar/prepped-sim/profile"
 	"github.com/wowsims/forever/sim/core"
@@ -71,7 +71,7 @@ func main() {
 		if v, sd, err := ep.FromResult(res, w, ep.TPS); err != nil {
 			fmt.Printf("::warning::%s: no threat EP: %v\n", *spec, err)
 		} else {
-			threat = &ep.Threat{Reference: ep.Reference(w, ep.TPS).String(), EP: v, Stdev: sd}
+			threat = &ep.Threat{Reference: ep.Reference(w, ep.TPS).String(), EP: v, Stdev: sd, Weight: ep.PointWorth(res, w, ep.TPS)}
 		}
 	}
 	names := make([]string, 0, len(values))
@@ -124,9 +124,13 @@ func main() {
 	if *out == "" {
 		return
 	}
+	weight := ep.PointWorth(res, w, metric)
+	if metric == ep.TMI {
+		weight *= engine.TMIScale // as the runs' TMI figures read
+	}
 	f := ep.File{Spec: *spec, Upstream: strings.TrimSpace(string(tag)), Gear: s.Gear, Metric: metric,
 		Reference: ep.Reference(w, metric).String(), Iterations: int32(*iterations), Seed: *seed, EP: values, Stdev: stdev,
-		Threat: threat, Preset: check, Drift: drift}
+		Weight: weight, Threat: threat, Preset: check, Drift: drift}
 	b, err := json.MarshalIndent(f, "", " ")
 	must(err)
 	must(os.WriteFile(*out, b, 0o644))

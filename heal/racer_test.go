@@ -46,7 +46,7 @@ func specRacer(t *testing.T, key, profile string, obj heal.Objective) *heal.Race
 	if err != nil {
 		t.Fatal(err)
 	}
-	d, err := heal.DemandFor("General Drakkisath", profile, 50)
+	d, err := heal.DemandFor(heal.UBRS, "General Drakkisath", profile, 50)
 	if err != nil {
 		t.Fatal(err)
 	}
