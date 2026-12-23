@@ -598,7 +598,8 @@ and the memo (its key holds the tank profile).
 - The search reads a set's score as −TMI, so Delta = baseline TMI − challenger TMI (positive: less damage taken).
 - **Ties and noise:** the same rule as DPS. A swap wins only past 3 paired standard errors and `MinWin`. Lanes run from 1000
   iterations until each challenger's paired difference is settled (3 paired SE apart) or measured to the tie margin (its 95% ±
-  within the precision's share of the baseline's TMI), capped at 40000.
+  within the precision's share of the baseline's TMI), capped at 40000. A settled challenger leaves the race (owner
+  2026-12-22), about 28% less work at 2% and 60% less at 1%, estimated from the 2026-12-20 bear and Paladin rows.
 - **The floor decides first:** a set under it loses to one at or above it by `search.BelowFloor`. Two sets both under it are
   compared by paired TPS (threat first) until one clears it.
 - Tank rankings never come from upstream's bulk ranking.
