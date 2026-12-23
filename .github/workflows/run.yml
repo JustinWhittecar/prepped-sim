@@ -58,6 +58,10 @@ on:
                 description: Items ranked per slot (of the row items); .github/sim-specs.txt sets more for tanks and healers
                 type: number
                 default: 15
+            warm_start:
+                description: Start the search from the best set Prepped last shipped for the spec (at prepped_ref) instead of the weights' picks (§5 step 1); healers ignore it
+                type: boolean
+                default: false
             ep_preset:
                 description: TEST ONLY (empty for a real run) - check the EP against this upstream preset (<file under ui/specs>:<export name>) instead of the spec's own, to watch the drift check record a warning
                 type: string
@@ -150,6 +154,7 @@ jobs:
               env:
                   CLASS: ${{ steps.names.outputs.class }}
                   SPECNAME: ${{ steps.names.outputs.specname }}
+                  WARM_START: ${{ inputs.warm_start }}
                   IN: ${{ steps.names.outputs.run }}/inputs
                   # Prepped's own snapshot of SimGear's data (PreppedBackup_<Class>), as Prepped's CI reads it:
                   # the runner has no WoW AddOns folder, and SimGear is on CurseForge only.
@@ -175,6 +180,13 @@ jobs:
                       luajit tools/sim_export.lua "$CLASS" "$SPECNAME" raids > "$IN/raid_candidates.json"
                   else
                       echo "::notice::Prepped's sim_export.lua at this ref has no raids mode: no raid case"
+                  fi
+                  if [ "$WARM_START" = true ]; then
+                      if [ -f "Prepped/data/sim/$SPECNAME.lua" ]; then
+                          cp "Prepped/data/sim/$SPECNAME.lua" "$IN/warm-start.lua"
+                      else
+                          echo "::warning::Prepped has no data/sim/$SPECNAME.lua at this ref: cold start"
+                      fi
                   fi
                   git rev-parse HEAD > "$IN/prepped-commit.txt"
 

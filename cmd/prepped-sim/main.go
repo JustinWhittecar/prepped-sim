@@ -68,6 +68,7 @@ func main() {
 	exhaustive := flag.Bool("exhaustive", false, "run §5 step 3, the exhaustive check around step 2's set")
 	outDir := flag.String("out", "", "write data/sim/<SPEC>.lua, report.md, changelog.txt and run.json here")
 	previous := flag.String("previous", "", "the previous run's run.json, for the change report; none: first run")
+	warmStart := flag.String("warm-start", "", "start the reference search from the best set of this data/sim/<SPEC>.lua (the one Prepped last shipped) instead of the weights' picks (search.WarmStart); every job of a run must agree; none: the weights' picks")
 	planOut := flag.String("plan-out", "", "sharded: write step 3's pending combinations here and stop (an empty plan: the run finished)")
 	partials := flag.String("partials", "", "sharded: a directory of shard files (*.json) earlier shard jobs wrote")
 	planIn := flag.String("plan", "", "shard job: the plan to race a shard of (with -shard, -shards, -partial-out)")
@@ -300,6 +301,7 @@ func main() {
 		// A tank's lanes settle apart (engine tankRule), so its rows can race in batches with the same results.
 		opts.RowBatch, opts.RowWork = tankRowBatch, tankRowWork
 	}
+	opts.Start = warmSet(*warmStart, cands, exclude)
 	out := search.Run(memo, cands, opts)
 	// Step 3 still pending: the best set isn't final, so nothing else can run yet.
 	if out.Pending && stop() {
