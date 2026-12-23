@@ -112,6 +112,7 @@ func without(plan []profile.Consumable, drop []int) []profile.Consumable {
 // targetPct percent of its mean, and at least rounds.FloorIterations.
 type precisionRule struct {
 	values    [][]float64
+	sums      []rounds.Sums // each lane's, folded block by block in the order kept
 	targetPct float64
 	tank      bool // read the tank's score, -TMI on TMIScale (tank.go), instead of DPS
 }
@@ -129,11 +130,14 @@ func (p *precisionRule) Extract(_ int32, result *proto.RaidSimResult) []float64 
 }
 
 func (p *precisionRule) Decide(_ int32, live []int32, blocks [][]float64) rounds.Decision {
+	if p.sums == nil {
+		p.sums = make([]rounds.Sums, len(p.values))
+	}
 	done := true
 	for i, lane := range live {
 		p.values[lane] = append(p.values[lane], blocks[i]...)
-		var s rounds.Sums
-		for _, v := range p.values[lane] {
+		s := &p.sums[lane]
+		for _, v := range blocks[i] {
 			s.Add(v)
 		}
 		if s.N < rounds.FloorIterations || s.HalfWidth(rounds.Z95) > p.targetPct/100*math.Abs(s.Mean()) {
