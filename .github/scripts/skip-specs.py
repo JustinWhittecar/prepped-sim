@@ -26,7 +26,8 @@ import tempfile
 MODULE = "github.com/wowsims/forever"
 CMDS = ["cmd/prepped-sim", "cmd/ep", "cmd/worth"]  # what a run builds
 DEFAULTS = {"k": "5", "exhaustive": "false", "rows": "15", "row_items": "full", "exhaustive_slots": "0",
-            "exhaustive_chunk": "1024", "ep_preset": ""}  # run.yml's inputs
+            "exhaustive_chunk": "1024", "ep_preset": "",
+            "warm_start": "false"}  # run.yml's inputs
 # prepped-sim's workflow files a run's results depend on; the rest of .github (this script included) is not read.
 SIM_CI = re.compile(r"^\.github/(workflows/run\.yml|actions/|scripts/(ep-step|worth-step)\.sh)")
 NOT_CODE = re.compile(r"(_test\.go|\.test\.tsx?|\.results|\.md)$|(^|/)testdata/")
