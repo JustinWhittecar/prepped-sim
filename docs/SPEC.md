@@ -153,7 +153,7 @@ For each spec, tier and encounter:
      the start, replaying every race an earlier job made from its memo file instead of racing it again (`engine.Memo`;
      the engine is deterministic at the seed, and the memo's key holds the seed, precision and consumable plan), until
      the next round. The rounds: the reference's wide check (step 2b, by slot); its step 3; the **tasks** (below); what
-     follows from the raid case's best set (its rows and hiding cases). `combine-4` finishes. Past the reference's own
+     follows from the raid case's best set (its rows and hiding cases). `combine-4` finishes (a tank's by `combine-8`). Past the reference's own
      search no one-job stage races more than its deciding races and enchant pass (2026-12-22, #84: the allowing and raid
      cases had run one after another in `prepare` or `combine-1` and `combine-2`, 184 of Paladin Protection's 275
      `prepare` minutes). A chunk missing from a shard's results fails the run.
@@ -166,7 +166,8 @@ For each spec, tier and encounter:
      would have to make outside its tasks fails the job), races its tasks whole and hands on its memo. A task is the same
      race calls in the same order wherever it runs, so where it runs never changes a result. Step 5b's window
      (`NearShare` of the best set's figure, read from the near race's baseline) replays with it: the memo keeps each
-     race's baseline. A run with no checks (quick mode, tank runs included) is a round shorter and finishes in `combine-3`. A tank's rows and
+     race's baseline. A run with no checks (quick mode) is a round shorter and finishes in `combine-3`; a tank's
+     (step 5c) takes 4 to 8 rounds. A tank's rows and
      wide check race in batches of 60 (`tankRowBatch`, 2026-12-22), a task each: its
      lanes settle apart (§6), so the batches' results are the one race's. The costs that deal the work out are fitted to
      the 2026-12-20 rerun's `.timing` files; they never change a result. A healer run takes its own path and finishes in `prepare`.
@@ -244,6 +245,13 @@ For each spec, tier and encounter:
    is raced too but loses 3.8 ± 0.6 in that race (4.3 to 4.7 raced alone against the best set, enchanted or not), so it
    is not near; a hand race had put it at −1.8 ± 0.3 (setup not recorded). The reputation hiding case adopts a missed
    Feralheart 4-piece (+4.0 ± 0.6 over its reopened set).
+   **5c. Settling a tank's rows** (owner 2026-12-23; `search.Options.Settle`, `tankSettle`): a tank's searches race
+   at 2% and without enchants, its rows at 1% and with them, so some 1-3% wins show only in the rows: after the
+   2026-12-22 rerun 28 tank rows still beat their best set, by up to 3.4%. Now every row, and every step 5b alternative
+   the reference would only report, that wins outside the tie group is raced again together at the rows' precision; the
+   winner is adopted, the rest tried again beside it, until none wins. Then the enchant pass, step 5b and the rows run
+   again around the new best set, at most twice. The reference settles before any other case starts, since each starts
+   from its best set; the raid case settles the same way. DPS specs and healers don't: their rows only report.
 6. **Filter cases:** group the filter combinations by **which best-set items they remove**. Expect 2–5 distinct cases per spec,
    not 16. For each case, open up the slots that lost an item and the slots tied to them (other set pieces, or slots that carried
    hit-cap gear), keep everything else fixed, and race them. That takes minutes per case. A row that fits no case is tagged "estimated".

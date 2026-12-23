@@ -303,10 +303,11 @@ func main() {
 	if tankProfile != nil {
 		// A tank's lanes settle apart (engine tankRule), so its rows can race in batches with the same results.
 		opts.RowBatch, opts.RowWork = tankRowBatch, tankRowWork
+		opts.Settle = tankSettle
 	}
 	opts.Start = warmSet(*warmStart, cands, exclude)
 	out := search.Run(memo, cands, opts)
-	// Step 3 still pending: the best set isn't final, so nothing else can run yet.
+	// Step 3, or a tank's rows, still pending: the best set isn't final, so nothing else can run yet.
 	if out.Pending && stop() {
 		return
 	}

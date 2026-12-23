@@ -65,8 +65,9 @@ type Outcome struct {
 	// reference); a case without rows adopts them instead. Best first.
 	Misses []Near
 
-	// Pending: step 3 waits for shard jobs (Options.Checks has no partials for its check, now in its Pending).
-	// Best is step 2's set and steps 3 to 5 did not run.
+	// Pending: Best isn't final and nothing may follow from it yet. Step 3 waits for shard jobs (Options.Checks has no
+	// partials for its check, now in its Pending; Best is step 2's set and steps 3 to 5 did not run), or, with
+	// Options.Settle, the reference's rows do.
 	Pending bool
 	// Deferred: a task (step 5b, a slot's rows) was left to a shard job (Options.Tasks, now in its Pending): what it
 	// makes is missing. Best, Enchants and BestDPS are still final with rows (the reference keeps its best set);
@@ -92,6 +93,12 @@ type Options struct {
 	Wide    int
 	WideNew bool
 	wideNew func(Candidate) bool // set by Allowing and Raid
+
+	// Settle (tanks, owner 2026-12-23): step 5c. With rows, how many times what still beats the best set in the final
+	// rows (or in step 5b, for the reference and a later pass) is adopted, enchants redone and the rows ranked again
+	// around the new best set. The searches before race coarsely and without enchants, so some 1-3% wins show only
+	// there. The reference stays Pending until its rows settle: every case starts from its best set. 0: rows only report.
+	Settle int
 
 	// RowBatch: a slot's rows race at most this many challengers together, each batch a task; 0: all in one race. Only
 	// for a racer whose lanes settle apart (tanks), where the batches' results are the one race's. RowWork: a rows
@@ -254,8 +261,8 @@ func Run(r Racer, cands []Candidate, opts Options) Outcome {
 			finish()
 		}
 	}
-	var rows map[string][]Row
-	if opts.Rows > 0 {
+	// rank: step 5's rows against best, task names ending in again; ahead: the challengers that win.
+	rank := func(again string) (rows map[string][]Row, ahead []Result) {
 		rows = map[string][]Row{}
 		bySlot, calib := rowCands(cands, opts.RowItems, opts.Calibration, best)
 		for _, slot := range slotRows(best, bySlot, calib, opts.Rows, opts.RowItems != nil, uniqueOf(cands)) {
@@ -264,20 +271,76 @@ func Run(r Racer, cands []Candidate, opts Options) Outcome {
 			var results []Result
 			done := true
 			for i, batch := range batches {
-				task := batchTask("rows "+name+" "+slot.slot, i, len(batches))
+				task := batchTask("rows "+name+again+" "+slot.slot, i, len(batches))
 				done = opts.Tasks.Do(r, task, rowsCost(len(batch), opts.RowWork), func() {
 					fine(r, func() { results = append(results, race(best, batch)...) })
 				}) && done
 			}
-			if done {
-				rows[slot.slot] = slot.rows(results)
-			} else {
+			if !done {
+				deferred = true
+				continue
+			}
+			rows[slot.slot] = slot.rows(results)
+			for _, res := range results {
+				if wins(res.Delta, res.PairedErr) {
+					ahead = append(ahead, res)
+				}
+			}
+		}
+		return rows, ahead
+	}
+	var rows map[string][]Row
+	if opts.Rows > 0 {
+		var ahead []Result
+		rows, ahead = rank("")
+		for pass := 1; pass <= opts.Settle && !deferred; pass++ {
+			for _, m := range misses {
+				ahead = append(ahead, Result{Set: m.Set, Delta: m.Delta, PairedErr: m.PairedErr})
+			}
+			if len(ahead) == 0 {
+				break
+			}
+			was := best
+			if !opts.Tasks.replayed(func() {
+				next := adoptAhead(r, refitted(r, race, enchants, opts), best, ahead, cands)
+				if !same(next, best) {
+					best = next
+					finish()
+				}
+			}) {
+				best, deferred = was, true
+				break
+			}
+			if same(best, was) {
+				break
+			}
+			again := fmt.Sprintf(" again %d", pass)
+			finals, adopt = nil, false // a miss is the next pass's to adopt, beside the rows' wins
+			if opts.Near && !opts.Tasks.Do(r, "near "+name+again, CostNear, near) {
 				deferred = true
 			}
+			rows, ahead = rank(again)
 		}
 	}
 	return Outcome{Best: best, Enchants: enchants, BestDPS: bestDPS, Check: check, Near: nears, Misses: misses,
-		Rows: rows, Deferred: deferred}
+		Rows: rows, Pending: deferred && opts.Settle > 0 && opts.Case == "", Deferred: deferred}
+}
+
+// refitted: race, for a base set that isn't the one enchants were picked on: the base wears them refitted, as its
+// challengers do.
+func refitted(r Racer, race func(Set, []Set) []Result, enchants Enchants, opts Options) func(Set, []Set) []Result {
+	er, ok := r.(EnchantRacer)
+	if !ok || len(opts.Enchants) == 0 {
+		return race
+	}
+	bySlot := allowedBySlot(opts.Enchants, opts.Exclude)
+	return func(base Set, challengers []Set) []Result {
+		worn := make([]Enchants, len(challengers))
+		for i, c := range challengers {
+			worn[i] = refit(er, enchants, c, bySlot)
+		}
+		return er.RaceEnchanted(base, refit(er, enchants, base, bySlot), challengers, worn)
+	}
 }
 
 // rowCands: each slot's candidates step 5 ranks, best by weights first: all of them (only nil, full rows), or only
