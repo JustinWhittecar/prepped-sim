@@ -133,3 +133,15 @@ func TestPinnedUpstreamsNarrowedRows(t *testing.T) {
 		}
 	}
 }
+
+// A shard that starts after its siblings finished has their memos too (Hunter SURVIVAL_MELEE, run 51267359410).
+func TestAShardLeavesItsSiblingsMemosOut(t *testing.T) {
+	files := []string{"m/combine-1.memo", "m/prepare.memo", "m/shard-1-0.memo", "m/shard-2-0.memo", "m/shard-2-7.memo"}
+	got := withoutSiblings(files, "/tmp/handoff/shard-2-6.memo")
+	if want := []string{"m/combine-1.memo", "m/prepare.memo", "m/shard-1-0.memo"}; !slices.Equal(got, want) {
+		t.Errorf("round 2 loads %v, want %v", got, want)
+	}
+	if got := withoutSiblings(files, "out.memo"); !slices.Equal(got, files) {
+		t.Errorf("a memo not named by round loads %v, want all", got)
+	}
+}
