@@ -111,6 +111,17 @@ Built on upstream's `sim/core/bulk`:
 For each spec, tier and encounter:
 
 1. **Seed:** Prepped's top item per slot by SimGear's weights.
+   **Warm start** (prepped-sim#84; `search/warm.go`, `-warm-start`, run.yml's `warm_start`; **off by default**): the
+   reference starts from the best set Prepped last shipped for the spec instead (`cases[1]` of its `data/sim/<SPEC>.lua`
+   at the run's `prepped_ref`: always in the checkout, where a run artifact expires and is per branch). Items no longer
+   candidates, hidden by the reference's filters or not wearable together are dropped and refilled from the weights.
+   Healers ignore it. It saves step 2's passes before the last, which still races to confirm nothing changes: replaying
+   the 2026-12-20 runs' races, bear 36 to 18 and Paladin Protection 38 to 19, when the answer is last run's. It can end
+   on a different set, worse or better: a swap needs a win outside the tie group, so whatever a search starts with keeps
+   its ties, and set bonuses make more than one stopping point. In a made-up 14-slot model it was as good as a cold
+   start on average while little had changed (worse in 2-43% of trials, better in 4-55%) and worse on average after a
+   big change (worse in 46-68%). So leave it off after a boss, model or large upstream change, and don't leave it on
+   for months: last week's luck carries over.
 2. **Slot-by-slot improvement:** for each slot, race the top K candidates in place. Set bonuses, weapon setups (2H versus
    MH+OH) and ring and trinket pairs are tried as **groups**. Keep a swap only if it wins outside its tie group: by more than
    3 paired SE **and** by more than 0.05 DPS (owner, 2026-12-06). The floor matters when two items differ only in flat stats:
