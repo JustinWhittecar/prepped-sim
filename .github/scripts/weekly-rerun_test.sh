@@ -16,6 +16,12 @@ mkdir -p "$tmp/bin"
 cat > "$tmp/bin/gh" << 'GH'
 #!/usr/bin/env bash
 echo "gh $*" >> "$GH_LOG"
+# A blob: git's own hash of its content, as GitHub answers.
+if [[ "$*" == *"/git/blobs "* ]]; then
+    sha=$(jq -rj .content | git hash-object --stdin)
+    [ -z "${FX_BADBLOB:-}" ] || sha=bad
+    echo "blob $sha" >> "$GH_LOG"; echo "$sha"; exit 0
+fi
 # A body sent on stdin (--input -) goes to the log too.
 if [[ " $* " == *" --input - "* ]]; then cat >> "$GH_LOG"; fi
 jqf=
@@ -26,6 +32,7 @@ case "$*" in
     "pr list -R o/psim"*) out "${FX_BUMP:-[]}" ;;
     "api repos/o/psim/contents/go.mod"*) out "{\"content\":\"$(printf '%s\n' "${FX_GOMOD:-$DEF_GOMOD}" | base64 -w0)\"}" ;;
     "api repos/o/psim/git/matching-refs/heads/upstream/latest"*) out "${FX_BUMPREFS:-[]}" ;;
+    "api repos/"*"/git/trees/beef?recursive=1"*) out "$(itemtree i-branch)" ;;
     "api repos/"*"/git/trees/"*"?recursive=1"*) out "${FX_TREE:-$(itemtree "$FX_ITEMS")}" ;;
     "api repos/"*"/git/trees"*) out '{"sha":"tr1"}' ;;
     "issue list"*) out "${FX_ISSUES:-[]}" ;;
@@ -34,7 +41,9 @@ case "$*" in
     "pr view"*) out "${FX_VIEW:-{\"body\":\"\",\"comments\":[]\}}" ;;
     "api repos/"*"/contents/tools?ref="*) out "${FX_TOOLS:-$DEF_TOOLS}" ;;
     "api repos/"*"/contents/Prepped/data?ref="*) out "${FX_DATA:-$DEF_DATA}" ;;
-    "api repos/"*"/contents/Prepped/data/RaidLoot.lua"*) out "{\"sha\":\"$FX_RAIDLOOT\"}" ;;
+    "api repos/"*"/contents/Prepped/data/RaidLoot.lua"*) [ -z "${FX_LOOTFAIL:-}" ] || { echo '{"message":"Server Error"}'; exit 1; }; out "{\"sha\":\"$FX_RAIDLOOT\"}" ;;
+    "api repos/o/prepped/commits/weekly/"*) out '{"sha":"beef"}' ;;
+    "api repos/o/prepped/commits/c1"*) [ -z "${FX_READFAIL:-}" ] || exit 1; out '{"sha":"beef"}' ;;
     "api repos/"*"/commits/"*) out '{"sha":"0123456789abcdef"}' ;;
     "api repos/"*"/git/matching-refs/heads/"*) out "${FX_REFS:-[]}" ;;
     "api repos/"*"/git/ref/heads/main"*) out '{"object":{"sha":"m1"}}' ;;
@@ -77,6 +86,27 @@ echo "# spec" > "$sim/docs/SPEC.md"
 commit() { git -C "$sim" add -A && git -C "$sim" -c user.name=t -c user.email=t@t commit --quiet --allow-empty -m "$1"; }
 git init --quiet -b main "$sim"
 commit seed
+
+# A fixture Prepped checkout: its generator writes nine classes at the tag, refuses v9.9.9 as one that lost items.
+prep="$tmp/prepped"
+mkdir -p "$prep/tools"
+cat > "$prep/tools/build_items.py" << 'PY'
+import os, sys
+a = sys.argv
+db, tag, out = a[a.index("--write") + 1], a[a.index("--tag") + 1], a[a.index("--out") + 1]
+assert open(db).read()
+if tag == "v9.9.9": sys.exit("build_items.py: Druid has 9 items: more than 5% fewer")
+for c in "Druid Hunter Mage Paladin Priest Rogue Shaman Warlock Warrior".split()[: 8 if tag == "v8.8.8" else 9]:
+    os.makedirs("%s/PreppedData_%s" % (out, c), exist_ok=True)
+    open("%s/PreppedData_%s/Data.lua" % (out, c), "w").write('PreppedItemData.%s.upstream = "%s"\n' % (c.upper(), tag))
+print("wrote PreppedData_<Class> from db.json %s: Druid 1" % tag)
+PY
+echo '{}' > "$tmp/db.json"
+git init --quiet -b main "$prep"
+(cd "$prep" && python3 -I tools/build_items.py --write "$tmp/db.json" --tag v1.0.37 --out "$prep" > /dev/null && git add -A &&
+    git -c user.name=t -c user.email=t@t commit --quiet -m seed)
+prep_main=$(git -C "$prep" rev-parse HEAD)
+export PREPPED_DIR="$prep" DB_JSON="$tmp/db.json"
 
 # shellcheck source-path=SCRIPTDIR source=sim-inputs.sh
 . "$here/sim-inputs.sh"
@@ -145,6 +175,7 @@ rec=$(printf 'notes\n```sim-inputs\nupstream v1\n```\nmore\n```sim-inputs\r\nups
 # weekly-rerun.sh with the fixtures; DRY_RUN unset (a real pass) unless given.
 weekly() {
     : > "$tmp/gh.log"
+    git -C "$prep" reset --quiet --hard; git -C "$prep" clean -qfd
     env PATH="$tmp/bin:$PATH" GH_LOG="$tmp/gh.log" GH_TOKEN=fake PREPPED_TOKEN=pat PREPPED_REPO=o/prepped SIM_REPO=o/psim \
         SIM_DIR="$sim" FX_ITEMS=i3 FX_RAIDLOOT=r1 "$@" bash "$here/weekly-rerun.sh" > "$tmp/out" 2>&1 ||
         { echo "(exit $?)" >> "$tmp/out"; }
@@ -176,10 +207,19 @@ logged "pr view 178" && ok "compares with the newest merged rerun PR (#178)" || 
 weekly FX_MERGED="$merged" FX_VIEW="$(stored "$i_now" r0)" NOW="2026-12-16 05:01 UTC"
 if grep -q "raidloot (r0 -> r1)" "$tmp/out" && logged "ref=refs/heads/weekly/2026-12-15" && logged "--draft" &&
     logged "pr create -R o/prepped --base main --head weekly/2026-12-15" && logged "workflow run rerun-follow.yml -R o/psim --ref main" &&
-    logged "parents[]=m1"; then ok "raid loot change: weekly/2026-12-15 draft PR + rerun-follow"
+    logged "parents[]=$prep_main"; then ok "raid loot change: weekly/2026-12-15 draft PR + rerun-follow"
 else fail "raid loot change: $(cat "$tmp/out"; cat "$tmp/gh.log")"; fi
 grep -A5 '```sim-inputs' "$tmp/gh.log" | grep -q "raidloot r1" && ok "the PR body holds the new record" || fail "no record in the PR body"
 if logged "pr merge" || logged "pr ready"; then fail "touched a PR's merge state"; fi
+
+# The new commit can't be read back: stopped before there is a branch, so the next try starts clean.
+weekly FX_MERGED="$merged" FX_VIEW="$(stored "$i_now" r0)" NOW="2026-12-16 05:01 UTC" FX_READFAIL=1 || true
+if logged "git/commits " && ! logged "git/refs " && ! logged "pr create" && ! logged "workflow run"; then ok "record unreadable: no branch left behind"
+else fail "record unreadable: $(cat "$tmp/out"; cat "$tmp/gh.log")"; fi
+
+# gh prints a failed read's error body: not a raid loot value. Called in $( ), as weekly-rerun.sh does: set -e is off there.
+if rec=$(env PATH="$tmp/bin:$PATH" GH_LOG=/dev/null PREPPED_REPO=o/prepped SIM_DIR="$sim" FX_ITEMS=i3 FX_RAIDLOOT=r1 FX_LOOTFAIL=1 \
+    bash -c ". '$here/sim-inputs.sh'; r=\$(sim_inputs) && echo \"\$r\"" 2>/dev/null); then fail "raid loot read failed, record made: $rec"; else ok "a failed raid loot read makes no record"; fi
 
 # New item data, and the branch name taken: weekly/<date>-2.
 weekly FX_MERGED="$merged" FX_VIEW="$(stored i2 r1)" NOW="2026-12-16 05:01 UTC" FX_REFS='[{"ref":"refs/heads/weekly/2026-12-15"}]'
@@ -230,6 +270,34 @@ echo v1.0.44 > "$sim/UPSTREAM_TAG"; sed -i 's/forever v1.0.37/forever v1.0.44/' 
 weekly FX_MERGED="$merged" FX_VIEW="$stored_44"
 grep -q "Nothing changed" "$tmp/out" && ok "bump PR merged after its rerun: no rerun" || fail "bump merged: $(cat "$tmp/out")"
 echo v1.0.37 > "$sim/UPSTREAM_TAG"; sed -i 's/forever v1.0.44/forever v1.0.37/' "$sim/go.mod"; commit "pin back again"
+
+# The weekly branch holds Prepped's item data at the week's tag, and the record is that branch's.
+weekly FX_MERGED="$merged" FX_VIEW="$(UP=v1.0.37 stored "$i_now" r1)" SIM_UPSTREAM=v1.0.44
+if [ "$(grep -c '^blob ' "$tmp/gh.log")" = 9 ] && logged '"path": "PreppedData_Druid/Data.lua"' && logged "tree=tr1" &&
+    logged "blob $(printf 'PreppedItemData.DRUID.upstream = "v1.0.44"\n' | git hash-object --stdin)" &&
+    logged "$(git -C "$prep" rev-parse 'HEAD^{tree}')"; then ok "new tag: nine classes' data at v1.0.44 committed on main's tree"
+else fail "item data commit: $(cat "$tmp/out" "$tmp/gh.log")"; fi
+grep -A5 '```sim-inputs' "$tmp/gh.log" | grep -q "items $(ih FX_ITEMS=i-branch)" && ok "the record's items are the branch's" || fail "record items: $(cat "$tmp/gh.log")"
+grep -q "^wrote PreppedData_<Class> from db.json v1.0.44" "$tmp/gh.log" && ok "the PR body says what the item data is" || fail "PR body item data"
+weekly FX_MERGED="$merged" FX_VIEW="$(UP=v1.0.37 stored "$i_now" r0)"
+if logged "git/blobs" || logged "o/prepped/git/trees --input"; then fail "same tag: committed files: $(cat "$tmp/gh.log")"
+else logged "tree=$(git -C "$prep" rev-parse 'HEAD^{tree}')" && ok "item data already at the tag: an empty commit" || fail "same tag: $(cat "$tmp/gh.log")"; fi
+for t in v9.9.9 v8.8.8; do
+    weekly FX_MERGED="$merged" FX_VIEW="$(UP=v1.0.37 stored "$i_now" r1)" SIM_UPSTREAM=$t
+    if grep -q "no rerun started" "$tmp/out" && grep -q "(exit 1)" "$tmp/out" && ! logged "o/prepped/git/refs" && ! logged "pr create -R o/prepped" &&
+        ! logged "workflow run"; then ok "item data refused ($t): nothing started"
+    else fail "refused $t: $(cat "$tmp/out")"; fi
+done
+weekly FX_MERGED="$merged" FX_VIEW="$(UP=v1.0.37 stored "$i_now" r1)" SIM_UPSTREAM=v1.0.44 FX_BADBLOB=1
+grep -q "not the file made here" "$tmp/out" && ! logged "o/prepped/git/refs" && ok "a file GitHub stored wrong: nothing started" || fail "bad blob: $(cat "$tmp/out")"
+weekly FX_MERGED="$merged" FX_VIEW="$(UP=v1.0.37 stored "$i_now" r1)" SIM_UPSTREAM=v1.0.44 DRY_RUN=true
+[ -z "$(git -C "$prep" status --porcelain)" ] && grep -q "item data at v1.0.44" "$tmp/out" && ok "dry run: the checkout left as it was" || fail "dry run item data: $(cat "$tmp/out")"
+
+# item-tag.sh: a weekly run's item data and engine share a tag.
+tagcheck() { (cd "$prep" && bash "$here/item-tag.sh" Druid "$1" "$2"); }
+tagcheck v1.0.37 weekly/2026-12-15 > /dev/null && ok "item tag: the same" || fail "item tag: same refused"
+tagcheck v1.0.44 weekly/2026-12-15 > /dev/null && fail "item tag: weekly mismatch let by" || ok "item tag: a weekly mismatch stops the run"
+tagcheck v1.0.44 main | grep -q "::warning::" && ok "item tag: another ref warns" || fail "item tag: main"
 
 # The gate's failures: one issue, updated, closed once clean; the old release issue closed.
 gate='[{"number":8,"body":"<!-- weekly-rerun: upstream gate -->"}]'
@@ -297,7 +365,7 @@ follow FX_OPEN="$both"
 grep -q "### Sim rerun o/prepped#5 (weekly/2026-12-15)" "$tmp/out" && ok "the newest weekly PR (#5)" || fail "which PR: $(cat "$tmp/out")"
 logged "prepped_ref=weekly/2026-12-15" && ok "dispatches on the weekly branch" || fail "dispatch: $(cat "$tmp/gh.log")"
 follow FX_OPEN="$weekly_only" PREPPED_TOKEN=pat RECORD=true
-if grep -q "### Sim rerun o/prepped#5 (weekly/2026-12-15)" "$tmp/out" && logged "pr comment 5" && grep -q "items $i_now" "$tmp/gh.log" &&
+if grep -q "### Sim rerun o/prepped#5 (weekly/2026-12-15)" "$tmp/out" && logged "pr comment 5" && grep -q "items $(ih FX_ITEMS=i-branch)" "$tmp/gh.log" &&
     logged "/commits/weekly/2026-12-15"; then ok "weekly PR followed, record added from its branch"
 else fail "weekly follow: $(cat "$tmp/out"; cat "$tmp/gh.log")"; fi
 follow FX_OPEN="$weekly_only" PREPPED_TOKEN=pat RECORD=true FX_VIEW="$(stored "$i_now" r1)"
