@@ -968,6 +968,13 @@ The report also produces a **plain-language player changelog entry** for the rel
   (`GITHUB_SHA` on Actions; a local build's VCS stamp, `-dirty` for a changed tree), next to `upstream`, `run` and
   `seed`, so a file from an older pipeline can be found and run again. Prepped reads runs by field name, so it ignores
   the field until it checks it.
+- **Other weapons' enchants** (prepped#271; `search.OtherWeaponEnchants`): `enchants` holds only the best set's own kinds of
+  weapon, so a caster whose best set is a one-hander and a held item gets no value for a two-hander's enchants, which a
+  player who picks a staff needs. `otherEnchants[kind] = { main, off, values }` has them for each kind the best set doesn't
+  hold (Prepped's row names: `weapon`, `twohand`, `shield`, `offhand`, `offweapon`), raced as `enchants` is, on the best set
+  with other weapons: the best-ranked setup of that kind in the rows, else another filter case's, else the first by
+  weights within the row count. A kind none of these has is left out. The stage that finishes the run races them (one bulk race a
+  kind, about 30 s each at most); a failure there leaves the field out and warns. Prepped ignores the field until it reads it.
 - **Not simmed enchants** (owner 2026-12-06): an enchant upstream has in its database but can't model would race as
   no enchant, a confident "≈ 0" for an effect never applied. The rule is mechanical, no hand list: upstream has the
   effect ID (`core.GetEnchantByEffectID` non-nil) but no effect code for it (`core.HasEnchantEffect` false) and it

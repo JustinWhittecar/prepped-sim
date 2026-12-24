@@ -85,6 +85,25 @@ func (r *Racer) Fits(enchant, item int) bool {
 	return it != nil && core.EnchantAppliesToItem(int32(enchant), *it)
 }
 
+// WeaponKind: which kind of weapon item is in the main hand or the off hand (search.OtherWeaponEnchants); "" for an item
+// upstream doesn't have.
+func WeaponKind(item int, offHand bool) string {
+	it := core.GetItemByID(int32(item))
+	switch {
+	case it == nil:
+		return ""
+	case it.HandType == proto.HandType_HandTypeTwoHand:
+		return search.TwoHand
+	case !offHand:
+		return search.OneHand
+	case it.WeaponType == proto.WeaponType_WeaponTypeShield:
+		return search.Shield
+	case it.WeaponType == proto.WeaponType_WeaponTypeOffHand:
+		return search.Held
+	}
+	return search.OffWeapon
+}
+
 // race: challenger i is challengers[i] wearing enchants[i], against baseline wearing baseEnchants. top 0: every
 // challenger's row, in challenger order; top n: the best n rows only, best first.
 func (r *Racer) race(baseline search.Set, baseEnchants search.Enchants, challengers []search.Set, enchants []search.Enchants, top int) []search.Result {
