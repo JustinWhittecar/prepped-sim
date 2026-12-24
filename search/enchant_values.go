@@ -32,49 +32,52 @@ func EnchantValues(r EnchantRacer, best Set, worn Enchants, allowed []Enchant) m
 	out := map[string][]EnchantValue{}
 	for _, slot := range slots {
 		p := positions(slot)[0]
-		item, ok := best[p]
-		if !ok {
+		if _, ok := best[p]; !ok {
 			continue
 		}
-		var ids []int
-		var notSimmed []EnchantValue
-		seen := map[int]bool{}
-		for _, id := range bySlot[slot] {
-			if seen[id] || !r.Fits(id, item) {
-				continue
-			}
-			seen[id] = true
-			if r.Simmed(id) {
-				ids = append(ids, id)
-			} else {
-				notSimmed = append(notSimmed, EnchantValue{ID: id, NotSimmed: true})
-			}
+		values, notSimmed := slotValues(r, best, worn, p, bySlot[slot])
+		if len(values)+len(notSimmed) > 0 {
+			out[slot] = append(values, notSimmed...)
 		}
-		if len(ids) == 0 {
-			if len(notSimmed) > 0 {
-				out[slot] = notSimmed
-			}
-			continue
-		}
-		bare := copyEnchants(worn)
-		delete(bare, p)
-		challengers := make([]Enchants, len(ids))
-		for i, id := range ids {
-			challengers[i] = copyEnchants(bare)
-			challengers[i][p] = id
-		}
-		var values []EnchantValue
-		for i, res := range r.RaceEnchants(best, bare, challengers) {
-			values = append(values, EnchantValue{ID: ids[i], Gain: res.Delta, PairedErr: res.PairedErr,
-				Tie: !wins(math.Abs(res.Delta), res.PairedErr)})
-		}
-		sort.SliceStable(values, func(i, j int) bool {
-			if values[i].Gain != values[j].Gain {
-				return values[i].Gain > values[j].Gain
-			}
-			return values[i].ID < values[j].ID
-		})
-		out[slot] = append(values, notSimmed...)
 	}
 	return out
+}
+
+// slotValues: of ids, each enchant that fits set's item at position p, raced against no enchant there in one race, the
+// other positions keeping worn's; best gain first. notSimmed: the ones that fit but upstream can't model, unraced.
+func slotValues(r EnchantRacer, set Set, worn Enchants, p string, all []int) (values, notSimmed []EnchantValue) {
+	var ids []int
+	seen := map[int]bool{}
+	for _, id := range all {
+		if seen[id] || !r.Fits(id, set[p]) {
+			continue
+		}
+		seen[id] = true
+		if r.Simmed(id) {
+			ids = append(ids, id)
+		} else {
+			notSimmed = append(notSimmed, EnchantValue{ID: id, NotSimmed: true})
+		}
+	}
+	if len(ids) == 0 {
+		return nil, notSimmed
+	}
+	bare := copyEnchants(worn)
+	delete(bare, p)
+	challengers := make([]Enchants, len(ids))
+	for i, id := range ids {
+		challengers[i] = copyEnchants(bare)
+		challengers[i][p] = id
+	}
+	for i, res := range r.RaceEnchants(set, bare, challengers) {
+		values = append(values, EnchantValue{ID: ids[i], Gain: res.Delta, PairedErr: res.PairedErr,
+			Tie: !wins(math.Abs(res.Delta), res.PairedErr)})
+	}
+	sort.SliceStable(values, func(i, j int) bool {
+		if values[i].Gain != values[j].Gain {
+			return values[i].Gain > values[j].Gain
+		}
+		return values[i].ID < values[j].ID
+	})
+	return values, notSimmed
 }

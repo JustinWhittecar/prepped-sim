@@ -472,6 +472,15 @@ func main() {
 		list("near", c.Near, &nears)
 		list("MISS: beats the best set", caseMisses[i], &misses)
 	}
+	// Here, where every row is known and nothing waits for shards: raced in this stage, whichever finishes the run.
+	others := otherEnchants(memo, out, cases, cands, known, exclude, *rows)
+	for _, o := range others {
+		fmt.Printf("enchant values on a %s the best set doesn't hold (%d %s, %d %s):\n", o.Kind, o.Main, name[o.Main], o.Off, name[o.Off])
+		slot := map[bool]string{true: "main hand", false: "off hand"}[o.Kind == search.OneHand || o.Kind == search.TwoHand]
+		for _, v := range o.Values {
+			fmt.Printf("  %6d %-36s %+9.4f ± %.4f\n", v.ID, enchName[fmt.Sprint(slot, v.ID)], v.Gain, v.PairedErr)
+		}
+	}
 	if *planOut != "" {
 		writePlan(*planOut, search.Plan{}) // nothing pending: the run is done
 	}
@@ -505,7 +514,7 @@ func main() {
 		Spec: specKey, Tier: "preraid", Encounter: "single",
 		Provenance: emit.Provenance{Upstream: prov.UpstreamTag, Date: now, Seed: *seed, TierName: "Pre-raid", EncounterName: "single target", Faction: *faction,
 			Pipeline: pipeline()},
-		Outcome: out, Reference: refCombos, Cases: cases, Estimated: estimated, EnchantValues: enchValues,
+		Outcome: out, Reference: refCombos, Cases: cases, Estimated: estimated, EnchantValues: enchValues, OtherEnchants: others,
 	}
 	for _, v := range values {
 		run.Consumables = append(run.Consumables, emit.Consumable{ID: v.ID, DPS: v.Value})

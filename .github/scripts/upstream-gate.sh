@@ -5,7 +5,8 @@
 #
 # It lists wowsims/forever's vX.Y.Z tags newer than the pin (UPSTREAM_TAG), newest first, and for each (at most
 # MAX_TRIES) checks prepped-sim out against it as CI does (test.yml): upstream at the tag in ../src/forever, its Go
-# protos generated, go.mod and UPSTREAM_TAG moved to the tag, then gofmt, go vet and go test. The first tag that passes
+# protos generated, go.mod and UPSTREAM_TAG moved to the tag, then gofmt, go vet and go test, then Prepped's item data
+# from the tag's db.json (item-data.sh: a tag that lost items fails), written nowhere that stays. The first tag that passes
 # is the week's tag; with none passing (or none newer) the week stays on the pin. The checkout's go.mod and
 # UPSTREAM_TAG are put back either way.
 #
@@ -15,6 +16,7 @@
 #   failures  one line per tag that failed, newest first ("v1.0.60: go test"), multi-line; empty when none did
 #
 #   SIM_DIR       the prepped-sim checkout (default: this script's repo); upstream goes to $SIM_DIR/../src/forever
+#   PREPPED_DIR   Prepped's main, whose generator and current item data the item check uses
 #   MAX_TRIES     most tags to check (default 3: a check is ~15 min on a runner)
 #   LOG_DIR       where each tag's check log goes (default a temp dir); the workflow uploads it
 #   FX_TAGS       TEST ONLY: the upstream tag list, one per line, in place of git ls-remote
@@ -24,6 +26,7 @@ here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 SIM_DIR=${SIM_DIR:-$(git -C "$here" rev-parse --show-toplevel)}
 MAX_TRIES=${MAX_TRIES:-3}
 LOG_DIR=${LOG_DIR:-$(mktemp -d)}
+[ -n "${GATE_CHECK:-}" ] || : "${PREPPED_DIR:?}"
 mkdir -p "$LOG_DIR"
 upstream_dir="$SIM_DIR/../src/forever"
 
@@ -53,6 +56,8 @@ check() {
             [ -n "$step" ] || [ -z "$(gofmt -l .)" ] || step="gofmt"
             [ -n "$step" ] || go vet --tags=with_db ./... || step="go vet"
             [ -n "$step" ] || go test -count=1 --tags=with_db ./... || step="go test"
+            [ -n "$step" ] || DB_JSON="$upstream_dir/assets/database/db.json" "$here/item-data.sh" "$tag" "$(mktemp -d)" ||
+                step="Prepped's item data"
         fi
     } > "$log" 2>&1 || step=${step:-"check"}
     cp "$LOG_DIR/go.mod.keep" "$SIM_DIR/go.mod"

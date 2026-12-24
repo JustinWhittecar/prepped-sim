@@ -97,9 +97,9 @@ sim_inputs() {
     local upstream code items raidloot exphash prepped_commit
     upstream=${SIM_UPSTREAM:-$(tr -d '[:space:]' < "$dir/UPSTREAM_TAG")}
     code=$(sim_code_hash)
-    prepped_commit=$(gh api "repos/$repo/commits/$ref" --jq .sha)
+    prepped_commit=$(gh api "repos/$repo/commits/$ref" --jq .sha) || { echo "sim-inputs: can't read $repo at $ref" >&2; return 1; }
     items=$(prepped_items_hash "$repo" "$prepped_commit")
-    raidloot=$(gh api "repos/$repo/contents/Prepped/data/RaidLoot.lua?ref=$ref" --jq .sha)
+    raidloot=$(gh api "repos/$repo/contents/Prepped/data/RaidLoot.lua?ref=$ref" --jq .sha) || raidloot= # gh prints a failed read's error body
     exphash=$(prepped_export_hash "$repo" "$ref")
     for v in "$upstream" "$code" "$items" "$raidloot" "$exphash"; do
         [ -n "$v" ] || { echo "sim-inputs: a part came back empty" >&2; return 1; }
