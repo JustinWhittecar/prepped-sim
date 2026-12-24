@@ -47,13 +47,16 @@ run() { # spec key, exhaustive
     : > "$tmp/gh.log"
     PATH="$tmp/bin:$PATH" GH_LOG="$tmp/gh.log" GH_TOKEN=fake REPO=owner/prepped BASE=main SPEC="X $1" SPEC_KEY="$1" \
         OUT="$out" RUN_URL=https://example.invalid/runs/7 GIT_URL="$tmp/prepped.git" WORK="$tmp/work-$1" \
-        EXHAUSTIVE="$2" EXHAUSTIVE_SLOTS=0 ROW_ITEMS=narrow ROWS=15 bash "$here/handoff.sh" > "$tmp/stdout-$1" 2>&1
+        EXHAUSTIVE="$2" EXHAUSTIVE_SLOTS=0 ROW_ITEMS=narrow ROWS=15 K=5 EXHAUSTIVE_CHUNK=1024 PREPPED_COMMIT=aaa SIM_COMMIT=bbb bash "$here/handoff.sh" > "$tmp/stdout-$1" 2>&1
 }
 
 # A full run: the PR goes into main, its branch changes only that spec's file, and it isn't a draft.
 if run FIRE true; then
     files="$(git -C "$tmp/prepped.git" diff --name-only main sim/FIRE)"
     [ "$files" = "Prepped/data/sim/FIRE.lua" ] || fail "sim/FIRE changes '$files', want only Prepped/data/sim/FIRE.lua"
+    record="$(git -C "$tmp/prepped.git" show -s --format=%B sim/FIRE | sed -n 's/^Sim-Run: //p')"
+    [ "$(jq -r '[.spec, .upstream, .prepped, .sim, .args.k, .args.exhaustive, .args.exhaustive_slots, .args.exhaustive_chunk, .args.rows, .args.row_items, .args.ep_preset] | join(" ")' <<< "$record")" = "X FIRE v1.0.30 aaa bbb 5 true 0 1024 15 narrow " ] ||
+        fail "the commit doesn't record the run: '$record'"
     grep -q -- "--base main" "$tmp/gh.log" || fail "PR not opened into main: $(cat "$tmp/gh.log")"
     if grep -q -- "--draft" "$tmp/gh.log"; then fail "a full run opened a draft"; fi
     grep -qF "| Rows | 15 per slot, narrow |" "$tmp/gh.log.body" || fail "the PR body doesn't record the rows: $(cat "$tmp/gh.log.body")"

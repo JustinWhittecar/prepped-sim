@@ -85,7 +85,7 @@ func ask[T any](m *Memo, kind string, args any, run func() T) T {
 		Consumables any
 		Args        any
 		Tank        *tank.Profile `json:",omitempty"`
-	}{kind, m.Seed, m.Precision, m.Consumables, args, m.Tank})
+	}{kind, m.Seed, m.precision(), m.Consumables, args, m.Tank})
 	if err != nil {
 		panic(err)
 	}

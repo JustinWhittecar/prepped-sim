@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The sim inputs of a full rerun (docs/SPEC.md §7, "Weekly rerun"): what a rerun of every spec in .github/sim-specs.txt
 # was made from, so weekly-rerun.sh can tell whether anything changed since. Sourced by weekly-rerun.sh and
-# simgear-follow.sh; run directly it prints the record for Prepped's main (PREPPED_REF overrides).
+# rerun-follow.sh; run directly it prints the record for Prepped's main (PREPPED_REF overrides).
 #
 # A record is five "key value" lines (lines starting with # are notes, not compared):
 #   upstream    the wowsims/forever tag the rerun runs on: SIM_UPSTREAM (the weekly gate's tag, upstream-gate.sh)
@@ -13,7 +13,8 @@
 #               non-comment, non-blank lines, so comment edits there don't count either. The pin (UPSTREAM_TAG and
 #               go.mod's wowsims/forever line) is left out: upstream says which tag ran, so merging a bump PR to a
 #               tag the weekly run already simmed starts no second rerun.
-#   simgear     Prepped's SimGear pin (tools/simgear-pin.txt) at PREPPED_REF
+#   items       a hash of the blob IDs of Prepped's item data and stat weights (PreppedData_<Class>/Data.lua and
+#               Weights.lua, all nine classes) at PREPPED_REF: new item data changes every run's candidates
 #   raidloot    the blob ID of Prepped's raid loot (Prepped/data/RaidLoot.lua) at PREPPED_REF: a new raid changes it
 #   export      a hash of the blob IDs of Prepped's export side at PREPPED_REF, which decides every run's candidates:
 #               tools/sim_export.lua, tools/simexport_lib.lua and the data files the export loads (Prepped/data/*.lua:
@@ -28,7 +29,7 @@
 set -euo pipefail
 
 # shellcheck disable=SC2034 # read by the scripts that source this
-SIM_INPUT_KEYS="upstream prepped-sim simgear raidloot export"
+SIM_INPUT_KEYS="upstream prepped-sim items raidloot export"
 
 # The prepped-sim paths whose content changes results, one per line.
 sim_input_paths() {
@@ -78,22 +79,32 @@ prepped_export_hash() {
     printf '%s\n%s\n' "$tools" "$data" | LC_ALL=C sort | sha256sum | cut -c1-16
 }
 
+# The items part: "path blob" for each class's Data.lua and Weights.lua at Prepped's commit, hashed; empty (and said why)
+# unless all nine classes have both.
+prepped_items_hash() {
+    local repo=$1 commit=$2 files n
+    files=$(gh api "repos/$repo/git/trees/$commit?recursive=1" \
+        --jq 'if .truncated then empty else .tree[] | select(.path | test("^PreppedData_[A-Za-z]+/(Data|Weights)[.]lua$")) | "\(.path) \(.sha)" end') || return 0
+    n=$(grep -c . <<< "$files" || true)
+    [ "$n" = 18 ] || { echo "sim-inputs: $n PreppedData_<Class> files in $repo at $commit, want 18 (nine classes)" >&2; return 0; }
+    LC_ALL=C sort <<< "$files" | sha256sum | cut -c1-16
+}
+
 # The record for Prepped at PREPPED_REF (default main), notes included.
 sim_inputs() {
     local repo=${PREPPED_REPO:-JustinWhittecar/prepped} ref=${PREPPED_REF:-main}
     local dir=${SIM_DIR:-$(git -C "$(dirname "${BASH_SOURCE[0]}")" rev-parse --show-toplevel)}
-    local upstream code simgear raidloot exphash prepped_commit
+    local upstream code items raidloot exphash prepped_commit
     upstream=${SIM_UPSTREAM:-$(tr -d '[:space:]' < "$dir/UPSTREAM_TAG")}
     code=$(sim_code_hash)
-    simgear=$(gh api "repos/$repo/contents/tools/simgear-pin.txt?ref=$ref" --jq .content | base64 -d |
-        grep -v '^[[:space:]]*#' | grep -m1 . | tr -d '[:space:]')
+    prepped_commit=$(gh api "repos/$repo/commits/$ref" --jq .sha)
+    items=$(prepped_items_hash "$repo" "$prepped_commit")
     raidloot=$(gh api "repos/$repo/contents/Prepped/data/RaidLoot.lua?ref=$ref" --jq .sha)
     exphash=$(prepped_export_hash "$repo" "$ref")
-    prepped_commit=$(gh api "repos/$repo/commits/$ref" --jq .sha)
-    for v in "$upstream" "$code" "$simgear" "$raidloot" "$exphash"; do
+    for v in "$upstream" "$code" "$items" "$raidloot" "$exphash"; do
         [ -n "$v" ] || { echo "sim-inputs: a part came back empty" >&2; return 1; }
     done
-    printf 'upstream %s\nprepped-sim %s\nsimgear %s\nraidloot %s\nexport %s\n' "$upstream" "$code" "$simgear" "$raidloot" "$exphash"
+    printf 'upstream %s\nprepped-sim %s\nitems %s\nraidloot %s\nexport %s\n' "$upstream" "$code" "$items" "$raidloot" "$exphash"
     printf '# prepped-sim %s, %s %s at %s\n' "$(git -C "$dir" rev-parse --short HEAD)" "$repo" "$ref" "${prepped_commit:0:12}"
 }
 

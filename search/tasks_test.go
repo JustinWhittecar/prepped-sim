@@ -11,17 +11,23 @@ import (
 	"github.com/JustinWhittecar/prepped-sim/search"
 )
 
+// bothRacer: a gear and enchant racer, as engine.Racer is.
+type bothRacer interface {
+	search.Racer
+	search.EnchantRacer
+}
+
 // memoRacer: engine.Memo's part in a sharded run, on a fake: answers remembered by request, carried from job to job,
 // and with deferring on a request it doesn't hold panics with search.Deferred instead of racing.
 type memoRacer struct {
-	r         batchEnchantRacer
+	r         bothRacer
 	answers   map[string][]search.Result
 	dps       map[string]float64
 	deferring bool
 	raced     int // requests raced, not replayed
 }
 
-func newMemo(r batchEnchantRacer, answers map[string][]search.Result, dps map[string]float64) *memoRacer {
+func newMemo(r bothRacer, answers map[string][]search.Result, dps map[string]float64) *memoRacer {
 	m := &memoRacer{r: r, answers: map[string][]search.Result{}, dps: map[string]float64{}}
 	maps.Copy(m.answers, answers)
 	maps.Copy(m.dps, dps)
@@ -119,11 +125,12 @@ func taskRowItems(cands []search.Candidate) map[int]bool {
 
 // flowOut: what the command makes of one spec: the reference, the allowing and hiding cases, the enchant values.
 type flowOut struct {
-	Ref    search.Outcome
-	Allow  []search.AllowCase
-	Cases  []search.Case
-	Raid   search.RaidCase
-	Values map[string][]search.EnchantValue
+	Ref       search.Outcome
+	Allow     []search.AllowCase
+	Cases     []search.Case
+	Raid      search.RaidCase
+	RaidCases []search.Case
+	Values    map[string][]search.EnchantValue
 }
 
 // flow: the command's order (cmd/prepped-sim): the reference, then everything that needs only its best set. The
@@ -138,7 +145,11 @@ func flow(r search.Racer, all []search.Candidate, o search.Options) flowOut {
 	if len(added) > 0 {
 		out.Raid = search.Raid(r, pool, added, out.Ref.Best, o)
 	}
-	out.Cases = search.Cases(r, cands, out.Ref.Best, search.Options{K: o.K, Exclude: o.Exclude, Near: true, Tasks: o.Tasks})
+	caseOpts := search.Options{K: o.K, Wide: o.Wide, RowItems: o.RowItems, Exclude: o.Exclude, Near: true, Tasks: o.Tasks}
+	out.Cases = search.Cases(r, cands, out.Ref.Best, caseOpts)
+	if out.Raid.Filters != nil {
+		out.RaidCases = search.RaidCases(r, pool, out.Raid.Outcome.Best, caseOpts)
+	}
 	o.Tasks.Do(r, "enchant values", search.CostEnchants, func() {
 		out.Values = search.EnchantValues(r.(search.EnchantRacer), out.Ref.Best, out.Ref.Enchants, shardEnchants())
 	})
@@ -153,11 +164,21 @@ func taskOpts() search.Options {
 	return o
 }
 
-// pipeline: the Run workflow on shards shards: prepare, shards-1, combine-1, shards-2, combine-2 (the last, which
-// races what is left in place). Each job starts from the memo files and shard files of the jobs before it. It
+// pipeline: the Run workflow on shards shards: prepare, shards-1, combine-1, shards-2, ..., combine-4
+// (the last, which races what is left in place). Each job starts from the memo files and shard files of the jobs before it. It
 // returns the last stage's output and the requests each job raced.
-func pipeline(t *testing.T, cands []search.Candidate, r batchEnchantRacer, opts search.Options, shards int) (flowOut, map[string]int) {
+func pipeline(t *testing.T, cands []search.Candidate, r bothRacer, opts search.Options, shards int) (flowOut, map[string]int) {
 	t.Helper()
+	last := 2 // quick mode without the wide check: its tasks, then what follows from the raid case
+	if opts.Exhaustive {
+		last++ // the reference's check first
+	}
+	if opts.Wide > 0 {
+		last++ // the reference's wide check before that
+	}
+	if opts.Settle > 0 {
+		last += 1 + 2*opts.Settle // the reference's rows before the cases, then each pass of its and the raid case's
+	}
 	answers, dps := map[string][]search.Result{}, map[string]float64{}
 	keep := func(m *memoRacer) {
 		answers, dps = viaJSON(t, m.answers), viaJSON(t, m.dps)
@@ -168,7 +189,7 @@ func pipeline(t *testing.T, cands []search.Candidate, r batchEnchantRacer, opts 
 		m := newMemo(r, answers, dps)
 		o := opts
 		o.Checks = search.NewStore(parts)
-		o.Tasks = &search.Tasks{Defer: stage < 2}
+		o.Tasks = &search.Tasks{Defer: stage < last}
 		out := flow(m, cands, o)
 		raced[fmt.Sprint("stage ", stage)] = m.raced
 		keep(m)
@@ -176,7 +197,7 @@ func pipeline(t *testing.T, cands []search.Candidate, r batchEnchantRacer, opts 
 		if len(plan.Checks) == 0 && len(plan.Tasks) == 0 {
 			return out, raced
 		}
-		if stage == 2 {
+		if stage == last {
 			t.Fatalf("the last stage left %+v", plan)
 		}
 		var round []search.Partial
@@ -204,8 +225,12 @@ func TestShardedTasksGiveTheUnshardedRun(t *testing.T) {
 	cands, r := taskWorld()
 	quick := taskOpts()
 	quick.Exhaustive = false
-	for _, o := range []search.Options{taskOpts(), quick} {
-		t.Run(fmt.Sprint("exhaustive ", o.Exhaustive), func(t *testing.T) { shardedTasks(t, cands, r, o) })
+	wide, wideQuick, wideNew := taskOpts(), quick, quick
+	wide.Wide, wideQuick.Wide = 5, 5
+	wideNew.Wide, wideNew.WideNew, wideNew.RowBatch, wideNew.RowWork = 5, true, 2, 1.7 // a tank's
+	for name, o := range map[string]search.Options{"exhaustive": taskOpts(), "quick": quick, "exhaustive wide": wide,
+		"quick wide": wideQuick, "quick wide new batched": wideNew} {
+		t.Run(name, func(t *testing.T) { shardedTasks(t, cands, r, o) })
 	}
 }
 
@@ -243,6 +268,12 @@ func shardedTasks(t *testing.T, cands []search.Candidate, r batchEnchantRacer, o
 			if byShards == 0 {
 				t.Fatalf("no shard raced a task: %v", raced)
 			}
+			// Past the reference's own search nothing races in a one-job stage.
+			for stage := 3; stage <= 4; stage++ {
+				if n := raced[fmt.Sprint("stage ", stage)]; n != 0 {
+					t.Errorf("stage %d raced %d requests itself: %v", stage, n, raced)
+				}
+			}
 		})
 	}
 }
@@ -257,6 +288,9 @@ func emittedAll(t *testing.T, f flowOut) string {
 	}
 	for _, c := range f.Allow {
 		run.Cases = append(run.Cases, emit.Case{Filters: [][]string{c.Filters}, Best: c.Outcome.Best, Near: c.Outcome.Near})
+	}
+	for _, c := range f.RaidCases {
+		run.Cases = append(run.Cases, emit.Case{Filters: c.Combinations, Best: c.Best, Near: c.Near, Rows: f.Raid.Outcome.Rows})
 	}
 	if c := f.Raid; c.Filters != nil {
 		run.Cases = append(run.Cases, emit.Case{Filters: c.Filters, Best: c.Outcome.Best, Near: c.Outcome.Near, Rows: c.Outcome.Rows})
@@ -296,14 +330,21 @@ func TestAShardJobRunsOnlyItsTasks(t *testing.T) {
 	m := newMemo(r, nil, nil)
 	m.deferring = true // the shard's run outside its tasks replays only
 	tasks := &search.Tasks{Only: map[string]bool{"mine": true}}
-	if tasks.Do(m, "theirs", 1, func() { t.Fatal("ran another shard's task") }) {
-		t.Fatal("another shard's task reported done")
+	if tasks.Do(m, "theirs", 1, func() { m.Race(search.Set{"head": 101}, []search.Set{{"head": 109}}) }) || m.raced != 0 {
+		t.Fatal("raced another shard's task")
 	}
 	if !tasks.Do(m, "mine", 1, func() { m.Race(search.Set{"head": 101}, []search.Set{{"head": 102}}) }) || m.raced != 1 {
 		t.Fatalf("its own task didn't race (raced %d)", m.raced)
 	}
 	if !m.deferring {
 		t.Fatal("deferring wasn't restored after the task")
+	}
+	// Another round's task that the memo answers is replayed: what follows from it can go on.
+	if !tasks.Do(m, "earlier", 1, func() { m.Race(search.Set{"head": 101}, []search.Set{{"head": 102}}) }) {
+		t.Fatal("a task the memo answers wasn't replayed")
+	}
+	if len(tasks.Pending()) != 0 {
+		t.Fatalf("a shard job left %v pending", tasks.Pending())
 	}
 }
 
@@ -319,5 +360,31 @@ func TestTheShardsShareThePlansWorkByCost(t *testing.T) {
 	}
 	if plan.Units() != 5 {
 		t.Fatalf("units = %d, want 5", plan.Units())
+	}
+}
+
+// A racer whose results don't depend on the batch (a tank's) ranks the same rows in batches as in one race, and each
+// batch is a task of its own.
+func TestRowBatchesGiveTheSameRows(t *testing.T) {
+	cands, r := taskWorld()
+	plain := r.enchantRacer
+	o := taskOpts()
+	want := search.Run(plain, cands, o)
+	o.RowBatch = 1
+	if got := search.Run(plain, cands, o); !reflect.DeepEqual(got, want) {
+		t.Fatalf("in batches:\n got %+v\nwant %+v", got, want)
+	}
+	m := newMemo(r, nil, nil)
+	o.Exhaustive, o.Tasks = false, &search.Tasks{Defer: true}
+	// The reference's own search races in place in the stage; Tasks defers the rest.
+	search.Run(m, cands, o)
+	n := 0
+	for _, task := range o.Tasks.Pending() {
+		if strings.HasPrefix(task.Name, "rows reference head ") {
+			n++
+		}
+	}
+	if n < 2 {
+		t.Fatalf("head rows are %d tasks, want one a batch: %+v", n, o.Tasks.Pending())
 	}
 }

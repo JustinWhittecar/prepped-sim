@@ -25,6 +25,10 @@ type Racer struct {
 	Consumables []profile.Consumable // Prepped's plan; the baseline's are fitted to its main hand, each challenger's by upstream
 	Seed        int64
 	Precision   float64
+	// FinePrecision: the precision between SetFine(true) and SetFine(false) (search.Refiner); 0: Precision always.
+	FinePrecision float64
+	fine          bool
+
 	Sims        atomic.Int64 // bulk runs made, for the cost report
 	BaselineDPS float64      // the last race's baseline mean DPS, so a run can show the level it measured at
 
@@ -32,6 +36,21 @@ type Racer struct {
 	// BaselineDPS then holds the baseline's score, -TMI, and BaselineTPS its threat per second.
 	Tank        *tank.Profile
 	BaselineTPS float64
+}
+
+// SetFine (search.Refiner).
+func (r *Racer) SetFine(on bool) bool {
+	was := r.fine
+	r.fine = on
+	return was
+}
+
+// precision: the target error races run at now.
+func (r *Racer) precision() float64 {
+	if r.fine && r.FinePrecision > 0 {
+		return r.FinePrecision
+	}
+	return r.Precision
 }
 
 var requests atomic.Int64
@@ -98,7 +117,7 @@ func (r *Racer) race(baseline search.Set, baseEnchants search.Enchants, challeng
 	if err != nil {
 		panic(err)
 	}
-	base.SimOptions.Precision = &proto.SimPrecision{TargetErrorPct: r.Precision}
+	base.SimOptions.Precision = &proto.SimPrecision{TargetErrorPct: r.precision()}
 	// Each challenger's lane fits the Dense stones to its own weapons (upstream's adjustCandidateImbues).
 	base.Raid.Parties[0].Players[0].Consumables, _ = profile.Consumes(r.Consumables, int32(baseline["main hand"]), int32(baseline["off hand"]))
 	req := &proto.BulkSimRequest{BaseRequest: base, AllResults: top == 0, TopResults: int32(top)}

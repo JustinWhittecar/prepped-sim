@@ -106,9 +106,9 @@ func healerRuns(in healerInputs) (healerResult, error) {
 			Seed: in.Seed, Iterations: in.Iterations, Memo: memo}
 		// Step 5b's near-tie window: search.NearShare of the best set's effective HPS (the run's hps).
 		search.NearBase = func(best search.Set) float64 { return r.DPS(best, nil) }
-		opts := search.Options{K: in.K, Rows: in.Rows, RowItems: in.RowItems, Exclude: exclude, Near: true}
+		opts := search.Options{K: in.K, Wide: in.Rows, Rows: in.Rows, RowItems: in.RowItems, Exclude: exclude, Near: true}
 		out := search.Run(r, in.Cands, opts)
-		caseOpts := search.Options{K: in.K, Exclude: exclude, Near: true}
+		caseOpts := search.Options{K: in.K, Wide: in.Rows, RowItems: in.RowItems, Exclude: exclude, Near: true}
 		var cases []emit.Case
 		for _, c := range search.Cases(r, in.Cands, out.Best, caseOpts) {
 			cases = append(cases, emit.Case{Filters: c.Combinations, Best: c.Best, Near: c.Near})
@@ -119,6 +119,9 @@ func healerRuns(in healerInputs) (healerResult, error) {
 		if len(in.RaidAdded) > 0 {
 			c := search.Raid(r, in.RaidCands, in.RaidAdded, out.Best, opts)
 			cases = append(cases, emit.Case{Filters: c.Filters, Best: c.Outcome.Best, Near: c.Outcome.Near, Rows: c.Outcome.Rows})
+			for _, h := range search.RaidCases(r, in.RaidCands, c.Outcome.Best, caseOpts) {
+				cases = append(cases, emit.Case{Filters: h.Combinations, Best: h.Best, Near: h.Near, Rows: c.Outcome.Rows})
+			}
 		}
 		_, v := r.Verdict(out.Best, nil)
 		res.Sims += r.Sims.Load()

@@ -21,7 +21,7 @@ Non-goals for now:
 | Engine | Upstream [wowsims/forever](https://github.com/wowsims/forever) (MIT, Go), used at a **pinned tag** as a dependency and not forked. `prepped-sim` is a **Go program that imports `sim/core` and `sim/core/bulk`**, because `wowsimcli` has no bulk or stat command (v1.0.25 only offers `sim`, `siml` and `decodelink`). CI checks out the tag and generates the protos first (`sim/core/proto/*.pb.go` is gitignored; see the `makefile` proto step). Fixes go upstream as PRs. Fork only if upstream refuses or stalls a fix that changes Prepped's numbers. |
 | Pipeline repo | New **public** repo `prepped-sim`. Holds the pinned engine tag, the reference profile, the spec map (§4), the Forever facts ledger, the search code, the overrides and the GitHub Actions workflows. Public so the Actions minutes are free. |
 | Compute | GitHub Actions standard runners: 4 vCPU each, at most 6 h per job. The limit of 20 jobs at once is **per account**, so Prepped's own CI shares it. Each bulk race runs inside one process. The exhaustive check (§5 step 3) is split across a matrix of shard jobs (2026-12-06, `run.yml`): it races in chunks of a fixed size, each shard job races whole chunks and returns each chunk's top rows, and the next job re-races the best 40 of them together; see §5 step 3. All jobs share seeds and the build, so their results compare. |
-| Trigger | Tuesdays at 9pm US Pacific (`.github/workflows/weekly-rerun.yml`, §7 "Weekly rerun"): the weekly run moves to the newest wowsims/forever tag prepped-sim builds and tests green on and reruns every spec when a sim input (that tag included) changed. Nothing else moves to a new tag: no per-tag or daily trigger (owner 2026-12-13). SimGear reruns (`simgear-follow.yml`) and manual `workflow_dispatch` runs use the tag their rerun recorded, or the pin. GitHub disables scheduled workflows in a public repo after 60 days with no activity. |
+| Trigger | Tuesdays at 9pm US Pacific (`.github/workflows/weekly-rerun.yml`, §7 "Weekly rerun"): the weekly run moves to the newest wowsims/forever tag prepped-sim builds and tests green on and reruns every spec when a sim input (that tag included) changed. Nothing else moves to a new tag: no per-tag or daily trigger (owner 2026-12-13). A rerun's runs (`rerun-follow.yml`) use the tag it recorded; manual `workflow_dispatch` runs use the pin unless given a tag. GitHub disables scheduled workflows in a public repo after 60 days with no activity. |
 | Handoff | A passing run opens a **PR against Prepped** with the regenerated data files and a change report, using a fine-grained PAT or a GitHub App token scoped to Prepped's contents and pull requests (`GITHUB_TOKEN` can't open a PR in another repo). The token also lets Prepped's own CI run on that PR. **The maintainer** reviews, merges, and releases through Prepped's normal tag → `release.yml` flow. Built 2026-12-06 (`run.yml` job `handoff`, `.github/scripts/handoff.sh`, tested by `handoff_test.sh`): after whichever stage finished the run, it takes the spec's `data/sim/<SPEC>.lua` and `report.md` from the run's artifact, and commits **only that spec's file** (owner, 2026-12-07: one file per spec, §10). The token is the secret `PREPPED_TOKEN` (fine-grained PAT, Prepped only, Contents + Pull requests read/write), given to that one step; a missing or expired token fails the step with "PREPPED_TOKEN missing/expired". Each spec has one rolling branch, `sim/<SPEC>`, rebuilt from the base plus the new file and force-pushed every run, so a re-run updates its open PR instead of opening another. The base is the input `prepped_base`, defaulting to `prepped_ref`, which defaults to **`main`** (owner, 2026-12-07). A base whose `Prepped.toc` doesn't list the spec's file fails the handoff, since the addon would never load it. A file byte-identical to the base's opens nothing. The PR body is the run's facts (run, upstream tag, seed, spec, K, exhaustive), the maintainer's checklist and report.md, cut at a line under GitHub's 65,536-character limit with a link to the artifact. A run that is not a full search (exhaustive off, or `exhaustive_slots` set) opens or turns the PR into a draft. The input `open_pr` (default on) skips the handoff for data-only runs. prepped-sim never merges or approves. |
 | Delivery | Results ship inside Prepped's data files. No website. If a run fails, **the last good data stays in place** with its provenance stamp (§10). |
 | Reproducibility | Every run uses a **fixed RNG seed** (`fixed_rng_seed`; the CLI picks a random seed unless one is set). The same seed, tag and inputs give identical results at any thread count (checked 2026-12-04: 502.12259431559335 DPS at GOMAXPROCS 1, 4 and 20). The change report records the seed, upstream tag, Go version and runner image. |
@@ -29,7 +29,7 @@ Non-goals for now:
 ## 3. Item data
 
 The two databases have separate jobs:
-- **Prepped is authoritative on which items exist and how players get them.** That covers SimGear Forever data, the `/prep harvest`
+- **Prepped is authoritative on which items exist and how players get them.** That covers its item data (`PreppedData_*`, from wowsims/forever's db.json), the `/prep harvest`
   server-only items, `data/Excluded.lua`, `data/Overrides.lua`, sources, rep, attunement, and pattern/spec rules.
   Prepped exports these as the candidate list.
 - **Upstream is authoritative on stats and proc effects** for simulation.
@@ -111,11 +111,28 @@ Built on upstream's `sim/core/bulk`:
 For each spec, tier and encounter:
 
 1. **Seed:** Prepped's top item per slot by SimGear's weights.
+   **Warm start** (prepped-sim#84; `search/warm.go`, `-warm-start`, run.yml's `warm_start`; **off by default**): the
+   reference starts from the best set Prepped last shipped for the spec instead (`cases[1]` of its `data/sim/<SPEC>.lua`
+   at the run's `prepped_ref`: always in the checkout, where a run artifact expires and is per branch). Items no longer
+   candidates, hidden by the reference's filters or not wearable together are dropped and refilled from the weights.
+   Healers ignore it. It saves step 2's passes before the last, which still races to confirm nothing changes: replaying
+   the 2026-12-20 runs' races, bear 36 to 18 and Paladin Protection 38 to 19, when the answer is last run's. It can end
+   on a different set, worse or better: a swap needs a win outside the tie group, so whatever a search starts with keeps
+   its ties, and set bonuses make more than one stopping point. In a made-up 14-slot model it was as good as a cold
+   start on average while little had changed (worse in 2-43% of trials, better in 4-55%) and worse on average after a
+   big change (worse in 46-68%). So leave it off after a boss, model or large upstream change, and don't leave it on
+   for months: last week's luck carries over.
 2. **Slot-by-slot improvement:** for each slot, race the top K candidates in place. Set bonuses, weapon setups (2H versus
    MH+OH) and ring and trinket pairs are tried as **groups**. Keep a swap only if it wins outside its tie group: by more than
    3 paired SE **and** by more than 0.05 DPS (owner, 2026-12-06). The floor matters when two items differ only in flat stats:
    every iteration then follows the same random path, the paired SE is about 0, and a 0.0007 DPS edge would otherwise count.
    Repeat until a full pass changes nothing.
+   **2b. Wide check** (owner 2026-12-22; `search/wide.go`): weights can't score an effect, so an item ranked past K was
+   never tried, and could beat the best set in its own row (Talisman of Arathor on bear, 23rd by weights; most specs had
+   one). The items the rows rank are raced in place around step 2's set once; the 24 furthest ahead are raced together
+   and a winner outside the tie group is adopted, until none wins. Every case runs it: a hiding case on the slots it
+   lost, a tank's allowing and raid cases only on the items they add (time). It races unenchanted, so an enchanted row
+   can still land just ahead of the best set.
 3. **Exhaustive check around the result:** race every combination of the **top 2 per slot**, single target only. That is
    2^14 ≈ 16k combinations, because rings, trinkets and weapons each count as one group, so it is not 2^17.
    **Split for parallel jobs** (owner decision 2026-12-06: adopted; `search/shard.go`, `run.yml`). One race of 16k lanes
@@ -131,23 +148,29 @@ For each spec, tier and encounter:
      result (owner, 2026-12-06): 1024, top 5 per chunk and the best 40 re-raced are part of the check's definition, and
      runs are only compared at the same three. The workflow's default is 8 shards, leaving job slots for Prepped's CI.
      Tested in `search/shard_test.go` with a fake racer whose results depend on the batch.
-   - The workflow: `prepare` exports and builds once, runs the search until step 3 needs combinations raced and writes them
-     as a plan; `shards-1` race it; `combine-1` reruns the search from the start, replaying every race an earlier stage
-     made from its memo file instead of racing it again (`engine.Memo`; the engine is deterministic at the seed, and the
-     memo's key holds the seed, precision and consumable plan), reads the shards' results, finishes the reference's steps
-     3 and 4 and stops at the allowing cases' checks (§5 step 6, each seeded from the reference's best set); `shards-2`
-     race those, and the **tasks** `combine-1` left them (below); and `combine-2` finishes, racing the allowing cases'
-     ends. A chunk missing from a shard's results fails the run.
+   - The workflow (`run.yml`): `prepare` exports and builds once and runs the search until a race belongs to a shard round,
+     and writes those races as a plan; the round's shard jobs (`shards-N`) race it; `combine-N` reruns the search from
+     the start, replaying every race an earlier job made from its memo file instead of racing it again (`engine.Memo`;
+     the engine is deterministic at the seed, and the memo's key holds the seed, precision and consumable plan), until
+     the next round. The rounds: the reference's wide check (step 2b, by slot); its step 3; the **tasks** (below); what
+     follows from the raid case's best set (its rows and hiding cases). `combine-4` finishes (a tank's by `combine-8`). Past the reference's own
+     search no one-job stage races more than its deciding races and enchant pass (2026-12-22, #84: the allowing and raid
+     cases had run one after another in `prepare` or `combine-1` and `combine-2`, 184 of Paladin Protection's 275
+     `prepare` minutes). A chunk missing from a shard's results fails the run.
    - **Tasks** (2026-12-07; `search/tasks.go`): the work that needs only the reference's final best set and enchants,
      each a chain of races: the reference's step 5b, each slot's rows (step 5), each hiding case (its reopen and step
-     5b), the consumable values (step 7) and the enchant values (step 4). Every stage but the last runs each task against
+     5b), each allowing case and the raid case (a whole search, its step 3's chunks raced inside it; step 6), the consumable values (step 7) and the enchant values (step 4). A task may follow from
+     another round's: the raid case's rows and hiding cases replay its search first. Every stage but the last runs each task against
      its memo with deferring on: a task it can't replay goes to the plan, unraced, beside the chunks. A shard job races
      its chunks, then reruns the search up to its tasks, replaying every earlier race from the memo files (a race it
      would have to make outside its tasks fails the job), races its tasks whole and hands on its memo. A task is the same
      race calls in the same order wherever it runs, so where it runs never changes a result. Step 5b's window
      (`NearShare` of the best set's figure, read from the near race's baseline) replays with it: the memo keeps each
-     race's baseline. A run with no checks (quick mode, tank runs included) leaves its tasks to `shards-1` and finishes
-     in `combine-1`; a healer run takes its own path and finishes in `prepare`.
+     race's baseline. A run with no checks (quick mode) is a round shorter and finishes in `combine-3`; a tank's
+     (step 5c) takes 4 to 8 rounds. A tank's rows and
+     wide check race in batches of 60 (`tankRowBatch`, 2026-12-22), a task each: its
+     lanes settle apart (§6), so the batches' results are the one race's. The costs that deal the work out are fitted to
+     the 2026-12-20 rerun's `.timing` files; they never change a result. A healer run takes its own path and finishes in `prepare`.
    - Test-only inputs keep a trial run short: `exhaustive_slots` (only the first n slots get a runner-up: 2^n − 1
      combinations) and `exhaustive_chunk`. A real run leaves them at 0 and 1024.
 4. **Enchant pass:** for each slot, race the enchants Prepped's rules make available (rep and pattern checks; Nexus
@@ -158,7 +181,7 @@ For each spec, tier and encounter:
    reputation), is raced in one race against **no enchant in that slot**, the other slots keeping step 4's enchants. Its
    gain is flagged **"≈"** by gear's rule: |gain| ≤ max(3 paired SE, 0.05 DPS), i.e. no gain the sim can tell from
    none. Rings are valued on the first ring. This runs after the consumable values, on the reference best set only; a
-   sharded run makes them in `shards-2`, as a task (step 3's tasks).
+   sharded run makes them as a task (step 3's tasks).
 5. **Per-slot rankings:** race each slot's alternatives with the best set as the **baseline**. Each row gets its delta and
    `paired_error_to_baseline`, and it is flagged **"≈"** when |delta| < 3 × that error. This is also the fallback order when a player filters an item out.
    **Which items get rows** (owner, #48, 2026-12-11), a per-spec input (`row_items` and `rows` on each line of
@@ -185,7 +208,9 @@ For each spec, tier and encounter:
      (Priest HOLY, DISCIPLINE), Rogue ASSASSINATION and Hunter SURVIVAL_MELEE until they have a setrace result
      (#48), and Warrior ARMS and Shaman ENHANCEMENT, whose narrowed rows skew Prepped's DPS-per-point fit (+24% and
      -40% against full rows, after #213's weapon-setup fix; owner 2026-12-12). Tanks and healers rank **more per slot**: tanks 20, healers 30 (the run-time estimate below the cost basis).
-   Narrowed or full, the reference **and the raid case** have rows (§7); the other filter cases have none.
+   Narrowed or full, the reference **and the raid case** have rows (§7); the other filter cases have none, but the raid
+   case's hiding cases (`search.RaidCases`, owner 2026-12-22: every raid ticked and reputation or darkmoon hidden)
+   carry the raid case's rows, so Prepped reads them there and not the reference's.
    **5b. Near alternatives** (decision: **near-ties within 0.5% of the best set's figure, shared by every role, owner
    2026-12-07**, was 2 DPS, user 2026-12-06; `search/near.go`). The rows only swap one
    slot, so a multi-slot alternative such as a set bonus never reaches Prepped. After each filter case's best set is final
@@ -211,8 +236,7 @@ For each spec, tier and encounter:
    it, and the miss is a warning in `report.md`; it never goes to Prepped. A positive alternative inside the tie group
    stays near, listed at diff 0.
    Cost: one in-place race of the set pieces and one race of the alternatives per case (and again per adoption). Each
-   case's step 5b is a task (step 3's tasks): a sharded run races the reference's and the hiding cases' in `shards-2`,
-   and the allowing cases' in `combine-2`, since they follow those cases' checks (no new stage). The in-place race
+   case's step 5b is a task, or part of its case's (step 3's tasks). The in-place race
    lists its challengers by set ID and slot name, so the request, and its memo key, are the same in every job
    (2026-12-07: they followed Go's map order, so each stage raced it again).
    Seen first on cat (2026-12-06; K 5 quick run, local): the best set wears the Feralheart Cap only. Step 5b races
@@ -221,6 +245,13 @@ For each spec, tier and encounter:
    is raced too but loses 3.8 ± 0.6 in that race (4.3 to 4.7 raced alone against the best set, enchanted or not), so it
    is not near; a hand race had put it at −1.8 ± 0.3 (setup not recorded). The reputation hiding case adopts a missed
    Feralheart 4-piece (+4.0 ± 0.6 over its reopened set).
+   **5c. Settling a tank's rows** (owner 2026-12-23; `search.Options.Settle`, `tankSettle`): a tank's searches race
+   at 2% and without enchants, its rows at 1% and with them, so some 1-3% wins show only in the rows: after the
+   2026-12-22 rerun 28 tank rows still beat their best set, by up to 3.4%. Now every row, and every step 5b alternative
+   the reference would only report, that wins outside the tie group is raced again together at the rows' precision; the
+   winner is adopted, the rest tried again beside it, until none wins. Then the enchant pass, step 5b and the rows run
+   again around the new best set, at most twice. The reference settles before any other case starts, since each starts
+   from its best set; the raid case settles the same way. DPS specs and healers don't: their rows only report.
 6. **Filter cases:** group the filter combinations by **which best-set items they remove**. Expect 2–5 distinct cases per spec,
    not 16. For each case, open up the slots that lost an item and the slots tied to them (other set pieces, or slots that carried
    hit-cap gear), keep everything else fixed, and race them. That takes minutes per case. A row that fits no case is tagged "estimated".
@@ -231,9 +262,8 @@ For each spec, tier and encounter:
    reference's exclusions: steps 1, 2, 3 (in an exhaustive run), 4, 5b and **rows** (#48, 2026-12-11: step 5's rows,
    narrowed or full as the spec's are, raced against the raid case's own best set, so raid trinkets and the like get a
    sim value; before, it had none and the addon ranked raid items by weights). Like the allowing cases it adopts a
-   missed alternative at step 5b; its rows are then raced inside that task, against the set it ends on (a task never
-   depends on another, so they can't be tasks of their own). In an exhaustive run that is in `combine-2`, the last
-   stage; in quick mode in `shards-1`. Emit writes them as the raid case's own `slots` (§10); a tank row under the
+   missed alternative at step 5b; its rows are then raced against the set it ends on, each slot a task of the round
+   after the case's own. Emit writes them as the raid case's own `slots` (§10); a tank row under the
    threat floor is left out there. Its keys are the filter states its best set serves (as the reference's, `ReferenceCombinations`) with all
    three raids added, e.g. `barrow+hyjal+onyxia+profession+pvp`; any other raid state (one or two raids, or raids with
    a hiding filter that hides one of its items) falls back to weights. An item a raid filter tags is never a
@@ -256,16 +286,20 @@ Cost basis, measured 2026-12-04 with `wowsimcli` v1.0.25 on an i7-12700KF:
   runner expect a few minutes per spec, tier and encounter, small beside the gear search.
 
 **A full rerun's wall clock** (#48, owner target: about 12 h for every line of `.github/sim-specs.txt`, weekly, on a
-public repo's 20 concurrent jobs). The 2026-12-11 raid rerun took ~22 h because simgear-follow ran at most 2 run.yml at
+public repo's 20 concurrent jobs). The 2026-12-11 raid rerun took ~22 h because rerun-follow ran at most 2 run.yml at
 once, and most of a run's time is its one-job stages (prepare, combine-1, combine-2): 5,700 job-minutes in all
 (4.8 h of 20 slots), but 2,590 minutes of critical path summed over the runs (43 h). Replaying its per-job timings
 through a 20-slot scheduler gives 23.4 h at 2 runs at once (it took ~22 h), 13.1 h at 4, 9.4 h at 5. With #48's
 changes (narrowed DPS rows with every trinket uncapped, about 1.5x to 2x today's row lanes: cat 234 to ~345, Combat
 465 to ~440; raid-case rows, about +20 min serial in `combine-2` per narrowed DPS run and +18 for the two full ones,
 and +5 min on the shard that races the reference's trinket rows; tanks 20 rows and healers 30 with their raid rows) it
-gives 11.9 h at 5 (12.8 h with a 3 min gap per job), 10.1 h at 6 (10.8 h) and 8.5 h at 8 (9.0 h). simgear-follow's `max` is **8** (owner 2026-12-12): a weekly run started Tuesday 9pm Pacific ends by about 6am. Every run still shares the account's 20 job slots with Prepped's CI and the owner's other repos, which wait while a rerun fills them. Tanks: rows go 15 to 20 per slot (main hand rows are setups, a main hand
+gives 11.9 h at 5 (12.8 h with a 3 min gap per job), 10.1 h at 6 (10.8 h) and 8.5 h at 8 (9.0 h). rerun-follow's `max` is **8** (owner 2026-12-12): a weekly run started Tuesday 9pm Pacific ends by about 6am. Every run still shares the account's 20 job slots with Prepped's CI and the owner's other repos, which wait while a rerun fills them. Tanks: rows go 15 to 20 per slot (main hand rows are setups, a main hand
 times the top off hands, so lanes grow about 1.55x: 457 to 707 on Paladin Protection); 30 would be 3x. Healers' whole
 run is one 3-5 min job, so 30 rows (about 3x the lanes, twice with the raid case) costs minutes.
+
+**One-job stages** (#84, 2026-12-22): on the 2026-12-20 rerun they were 275 of Paladin Protection's 439 minutes and 142 of
+Enhancement's 203. The filter cases, the wide check and the raid case's rows are shard work since (§5 step 3), at two
+more rounds of about 5 minutes' overhead each.
 
 **Desktop figures are only indicative.** A standard runner's 4 vCPUs are 2 cores with SMT. Throughput is measured on a GitHub
 runner in milestone 1, before any release cadence is promised.
@@ -590,7 +624,8 @@ and the memo (its key holds the tank profile).
 - The search reads a set's score as −TMI, so Delta = baseline TMI − challenger TMI (positive: less damage taken).
 - **Ties and noise:** the same rule as DPS. A swap wins only past 3 paired standard errors and `MinWin`. Lanes run from 1000
   iterations until each challenger's paired difference is settled (3 paired SE apart) or measured to the tie margin (its 95% ±
-  within the precision's share of the baseline's TMI), capped at 40000.
+  within the precision's share of the baseline's TMI), capped at 40000. A settled challenger leaves the race (owner
+  2026-12-22), about 28% less work at 2% and 60% less at 1%, estimated from the 2026-12-20 bear and Paladin rows.
 - **The floor decides first:** a set under it loses to one at or above it by `search.BelowFloor`. Two sets both under it are
   compared by paired TPS (threat first) until one clears it.
 - Tank rankings never come from upstream's bulk ranking.
@@ -661,6 +696,9 @@ What the logs say about the 12-07 warrior gap (+18.3% pooled), without new sims:
   (UBRS model). Owner 2026-12-20: 2% (about a quarter of the iterations), because on Umbrinoth (22 targets, 493 s) the
   bear's 1% run spent 2 h 32 min on the search and 1 h 17 min on the allowing cases and hit GitHub's 6 h job limit in
   prepare (runs 50611540774, -542822, -544963, all cancelled). More near ties are the cost.
+- **Rows at 1%** (`tankRowPrecision`, owner 2026-12-22): at 2% items had to differ by about 2.5-3% of TMI to be told
+  apart, and most of a bear's rings and trinkets read "≈ BiS". The rows and the wide check's deciding races (§5 step 2b)
+  run at 1%; the search stays at 2% (`search.Refiner`).
 - **Near-tie window: the shared 0.5%** (owner 2026-12-07), about 7 TMI on the first run's 1405. It sits near the TMI
   noise (the near alternatives' paired SE was 5.8-7.0 TMI at 1% precision), so bear near ties will be rare; accepted. It
   replaced a provisional 20 TMI (`NearTMI`, the tie rule's 3 paired SE).
@@ -735,7 +773,7 @@ Do all of this every time a raid (or a raid's loot) is added:
 1. Add its loot to Prepped (`tools/build_raid_loot.py`, `Prepped/data/RaidLoot.lua`) and its filter name to the raid
    case key here and in Prepped's `Sim.filterKey`.
 2. Bump the upstream pin if a newer wowsims/forever release models the raid's items.
-3. Rerun **every** spec in `.github/sim-specs.txt` (simgear-follow or a dispatch per line), not only the ones whose
+3. Rerun **every** spec in `.github/sim-specs.txt` (rerun-follow or a dispatch per line), not only the ones whose
    gear looks affected: a new raid changes every spec's best set.
 4. Every DPS spec keeps its sim (owner, 2026-12-11; #47). The earlier rule dropped a spec's sim while weights-only BiS
    cost under 1% of the sim's best set. The recheck (setrace run 48903002025, v1.0.37) found only Feral Cat (0.50% /
@@ -766,28 +804,27 @@ prepped-sim always follows the latest wowsims/forever release, and Tuesdays are 
     moves and the run summary says the PR couldn't be opened.
   - **A newest tag that fails the gate**: one issue naming the tags that failed and the step, and the tag the week fell
     back to; updated while it keeps failing, closed when the newest tag passes.
-- **Inputs** (`.github/scripts/sim-inputs.sh`): `upstream`, the tag the rerun runs on (the week's tag; the pin for a
-  SimGear rerun's record); `prepped-sim`, a hash of every package `cmd/prepped-sim` imports plus `go.mod` (less its
+- **Inputs** (`.github/scripts/sim-inputs.sh`): `upstream`, the tag the rerun runs on (the week's tag); `prepped-sim`, a hash of every package `cmd/prepped-sim` imports plus `go.mod` (less its
   wowsims/forever line), `go.sum` and the prepped-sim action, without tests, testdata or Markdown (so docs-only changes
   don't count), and `.github/sim-specs.txt`'s non-comment lines. The pin is left out of the hash because `upstream`
   already names the tag that ran: merging a bump PR for a tag the weekly rerun already ran on starts no second rerun.
   (The hash changed form on 2026-12-13, so the first Tuesday after counts `prepped-sim` as changed once.)
-  `simgear`, Prepped main's SimGear pin; `raidloot`, the blob ID of Prepped's `Prepped/data/RaidLoot.lua` (a new
+  `items`, a hash of Prepped's item data and stat weights (`PreppedData_<Class>/Data.lua` and `Weights.lua`, all
+  nine classes; it was `simgear`, the SimGear pin, until Prepped's items came from wowsims/forever, so the first Tuesday
+  after counts it as changed once); `raidloot`, the blob ID of Prepped's `Prepped/data/RaidLoot.lua` (a new
   raid); `export`, a hash of the blob IDs of Prepped's export side, which decides every run's candidates:
   `tools/sim_export.lua`, `tools/simexport_lib.lua` and `Prepped/data/*.lua` less `RaidLoot.lua` and the sim's own
   output (`data/sim/`, `SimRankings.lua`). Prepped's addon code (`Core.lua`, `UI.lua`, ...) is not an input: it
   changes almost daily.
 - **The record** of a full rerun is a ```` ```sim-inputs ```` block on its Prepped PR: in the body of a `weekly/<date>`
-  PR, and as a comment simgear-follow adds to a `simgear/*` PR that has none. The check compares with the record on
-  the newest `simgear/*` or `weekly/*` PR merged into Prepped's main, so a rerun counts once the owner merges it, and
-  a SimGear rerun counts as a full rerun. A merged rerun PR with no record (older than this) counts as changed.
+  PR, or a comment rerun-follow adds to one that has none. The check compares with the record on
+  the newest `weekly/*` PR merged into Prepped's main, so a rerun counts once it is merged. A merged rerun PR with no record (older than this) counts as changed.
 - **On a change**, with no rerun PR open in Prepped, it creates `weekly/<date>` from main (one empty commit), opens a
-  draft PR into main and starts simgear-follow, which runs every spec on that branch as it does for `simgear/*` (a
-  `simgear/*` PR goes first when both are open) and merges each sim PR into it. Once every spec is in with
+  draft PR into main and starts rerun-follow, which runs every spec on that branch and merges each sim PR into it. Once every spec is in with
   none failed and every check on the PR passed, it merges the PR into main (owner 2026-12-16: upstream updates merge on
   their own); a failure leaves it for the owner. Players get it only with a release, which stays the owner's.
 - **A new wowsims/forever release** is picked up on the next Tuesday: the week's tag is a sim input, so a new tag
-  alone reruns every spec on it, before the bump PR merges. simgear-follow dispatches every spec of a rerun with the
+  alone reruns every spec on it, before the bump PR merges. rerun-follow dispatches every spec of a rerun with the
   `upstream` of that rerun's record, so one rerun never mixes tags even if main's pin moves while it runs; with no
   record it leaves `run.yml` its default, the pin. A rerun PR still open on Tuesday holds the week back: nothing
   starts, and the next Tuesday checks again.
@@ -802,6 +839,40 @@ prepped-sim always follows the latest wowsims/forever release, and Tuesdays are 
   change stops the merge until the copy is updated. Copied options other than talents are not checked. The next weekly
   rerun then sees the new pin.
 - `workflow_dispatch` defaults to `dry_run`: it prints the inputs, the stored record and what it would do.
+
+### Specs a rerun can skip
+
+prepped-sim#84. Off unless this repository's variable `SKIP_UNCHANGED_SPECS` is `true`. On the first pass of a rerun
+PR, rerun-follow asks `.github/scripts/skip-specs.py` which specs can keep their rankings, lists them on the PR with
+every spec's reason, and counts them as done. No sims: a run is deterministic at its seed, so a spec is skipped only
+when **everything its last run was made from is unchanged**. Anything unknown or unreadable reruns.
+
+- **Its last run**: the `Sim-Run:` line handoff.sh writes in the commit of the spec's file (upstream tag, Prepped and
+  prepped-sim commits, run.yml inputs). A file edited since, or made before the line existed (2026-12-22), reruns. So
+  does one whose run has no stat weights or set worths, since a new run would try them again.
+- **prepped-sim**: no file changed but tests, docs, the pin and workflow scripts a run doesn't use. A change to the
+  search reruns every spec.
+- **Prepped's exports** for the spec, made at both commits and compared byte for byte.
+- **Upstream**, when the tag moved. Shared code (every package prepped-sim's commands import, followed, but the class
+  packages; `proto/`, `go.mod`) reruns every spec. The class's own package or `ui/specs` folder reruns the class. Another
+  class's package counts if it names one of the spec's item, enchant or set IDs or a set's name, or has an `init()`. In
+  the item databases: the spec's own items, preset gear included, and every other table but names and icons.
+
+**Why no probe.** Re-racing the old best set and its rows at the same seed, and skipping on equal numbers, was the
+first idea. It misses a change to an item, pair or set bonus the probe doesn't wear, which is exactly what could make a new
+best set, and shared code changes can hide one anywhere. Racing every combination the search tried is the full run.
+
+**What it saves**: of upstream's 35 releases from v1.0.90 to v1.0.125, 25 changed shared code. The other 10 would skip
+10 to 28 of the 28 specs, or none (v1.0.116, whose `item_idols.go` has an `init()`). A week's worth of releases always
+changed shared code, so the Tuesday rerun gains little; reruns in between and SimGear updates that touch few classes
+gain most.
+
+**Trusted, not checked**: the engine reads `db.bin` and the check `db.json`, which upstream generates together (one
+changing alone reruns everything); a class package changing shared state from a function `sim/register_all.go` calls; and the
+time limit on the set worths, which may stop at a different point on a slower runner.
+
+**To rerun a skipped spec**: dispatch run.yml for it with `prepped_ref` and `prepped_base` set to the rerun's branch, or
+name it in the repository variable `FORCE_SPECS` (comma separated, or `all`).
 
 ## 8. Getting Forever right
 
