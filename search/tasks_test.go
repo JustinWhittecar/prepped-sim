@@ -11,17 +11,23 @@ import (
 	"github.com/JustinWhittecar/prepped-sim/search"
 )
 
+// bothRacer: a gear and enchant racer, as engine.Racer is.
+type bothRacer interface {
+	search.Racer
+	search.EnchantRacer
+}
+
 // memoRacer: engine.Memo's part in a sharded run, on a fake: answers remembered by request, carried from job to job,
 // and with deferring on a request it doesn't hold panics with search.Deferred instead of racing.
 type memoRacer struct {
-	r         batchEnchantRacer
+	r         bothRacer
 	answers   map[string][]search.Result
 	dps       map[string]float64
 	deferring bool
 	raced     int // requests raced, not replayed
 }
 
-func newMemo(r batchEnchantRacer, answers map[string][]search.Result, dps map[string]float64) *memoRacer {
+func newMemo(r bothRacer, answers map[string][]search.Result, dps map[string]float64) *memoRacer {
 	m := &memoRacer{r: r, answers: map[string][]search.Result{}, dps: map[string]float64{}}
 	maps.Copy(m.answers, answers)
 	maps.Copy(m.dps, dps)
@@ -161,7 +167,7 @@ func taskOpts() search.Options {
 // pipeline: the Run workflow on shards shards: prepare, shards-1, combine-1, shards-2, ..., combine-4
 // (the last, which races what is left in place). Each job starts from the memo files and shard files of the jobs before it. It
 // returns the last stage's output and the requests each job raced.
-func pipeline(t *testing.T, cands []search.Candidate, r batchEnchantRacer, opts search.Options, shards int) (flowOut, map[string]int) {
+func pipeline(t *testing.T, cands []search.Candidate, r bothRacer, opts search.Options, shards int) (flowOut, map[string]int) {
 	t.Helper()
 	last := 2 // quick mode without the wide check: its tasks, then what follows from the raid case
 	if opts.Exhaustive {
@@ -169,6 +175,9 @@ func pipeline(t *testing.T, cands []search.Candidate, r batchEnchantRacer, opts 
 	}
 	if opts.Wide > 0 {
 		last++ // the reference's wide check before that
+	}
+	if opts.Settle > 0 {
+		last += 1 + 2*opts.Settle // the reference's rows before the cases, then each pass of its and the raid case's
 	}
 	answers, dps := map[string][]search.Result{}, map[string]float64{}
 	keep := func(m *memoRacer) {

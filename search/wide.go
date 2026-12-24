@@ -36,30 +36,16 @@ func wide(r Racer, best Set, cands []Candidate, opts Options, keep func(Candidat
 		return best, false
 	}
 	var pool []Candidate
-	twoHand := map[int]bool{}
 	for _, c := range cands {
-		twoHand[c.ID] = c.TwoHand
 		if keep == nil || keep(c) {
 			pool = append(pool, c)
 		}
 	}
-	unique := uniqueOf(cands)
-	valid := func(s Set) bool {
-		_, off := s["off hand"]
-		if (off && twoHand[s["main hand"]]) || !wearable(s, unique) {
-			return false
-		}
-		for _, slot := range []string{"finger", "trinket"} {
-			if a := s[slot+" 1"]; a != 0 && a == s[slot+" 2"] {
-				return false
-			}
-		}
-		return true
-	}
+	valid := validSet(cands)
 
 	var ahead []Result
 	bySlot, _ := rowCands(pool, opts.RowItems, 0, best)
-	for _, slot := range slotRows(best, bySlot, nil, opts.Wide, opts.RowItems != nil, unique) {
+	for _, slot := range slotRows(best, bySlot, nil, opts.Wide, opts.RowItems != nil, uniqueOf(cands)) {
 		batches := slot.batches(opts.RowBatch)
 		for i, batch := range batches {
 			ok := opts.Tasks.Do(r, batchTask("wide "+slot.slot, i, len(batches)), rowsCost(len(batch), 0), func() {
@@ -75,6 +61,17 @@ func wide(r Racer, best Set, cands []Candidate, opts Options, keep func(Candidat
 	if pending {
 		return best, true
 	}
+	// In a shard job a race its stage hadn't made waits for the next stage (Tasks.replayed).
+	ok := opts.Tasks.replayed(func() { best = adoptAhead(r, r.Race, best, ahead, cands) })
+	return best, !ok
+}
+
+// adoptAhead: best with the items of ahead (results that beat it) that win outside the tie group: its WideFinal best,
+// raced together, finely, with race, the winner adopted, until none wins. Each is tried again on every new best set.
+func adoptAhead(r Racer, race func(Set, []Set) []Result, best Set, ahead []Result, cands []Candidate) Set {
+	valid := validSet(cands)
+	twoHand := twoHanders(cands)
+	ahead = slices.Clone(ahead)
 	sort.SliceStable(ahead, func(i, j int) bool { return ahead[i].Delta > ahead[j].Delta })
 	var moves []move
 	for _, res := range ahead[:min(len(ahead), WideFinal)] {
@@ -98,11 +95,40 @@ func wide(r Racer, best Set, cands []Candidate, opts Options, keep func(Candidat
 		}
 		var win Set
 		var ok bool
-		fine(r, func() { win, ok = winner(r.Race(best, challengers)) })
+		fine(r, func() { win, ok = winner(race(best, challengers)) })
 		if !ok {
 			break
 		}
 		best = win
 	}
-	return best, false
+	return best
+}
+
+// twoHanders: cands' two-handers, by ID.
+func twoHanders(cands []Candidate) map[int]bool {
+	out := map[int]bool{}
+	for _, c := range cands {
+		if c.TwoHand {
+			out[c.ID] = true
+		}
+	}
+	return out
+}
+
+// validSet: whether a set can be worn: no off hand beside a two-hander, no two of a unique-equipped group, no ring or
+// trinket twice.
+func validSet(cands []Candidate) func(Set) bool {
+	unique, twoHand := uniqueOf(cands), twoHanders(cands)
+	return func(s Set) bool {
+		_, off := s["off hand"]
+		if (off && twoHand[s["main hand"]]) || !wearable(s, unique) {
+			return false
+		}
+		for _, slot := range []string{"finger", "trinket"} {
+			if a := s[slot+" 1"]; a != 0 && a == s[slot+" 2"] {
+				return false
+			}
+		}
+		return true
+	}
 }
