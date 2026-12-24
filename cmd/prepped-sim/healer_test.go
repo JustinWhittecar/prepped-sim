@@ -4,6 +4,7 @@ package main
 
 import (
 	"bytes"
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
@@ -13,6 +14,7 @@ import (
 	"github.com/JustinWhittecar/prepped-sim/emit"
 	"github.com/JustinWhittecar/prepped-sim/heal"
 	"github.com/JustinWhittecar/prepped-sim/search"
+	"github.com/wowsims/forever/sim/core/proto"
 )
 
 // upstreamDir: the checkout at the pinned tag (CI's ../src/forever; PREPPED_UPSTREAM overrides it).
@@ -205,5 +207,36 @@ func TestARestorationShamanRunIsGroupOnlyUnderItsOwnKey(t *testing.T) {
 	}
 	if !bytes.Contains(file, []byte("SHAMAN_RESTORATION")) || !bytes.Contains(file, []byte("group = {")) || bytes.Contains(file, []byte("tank = {")) {
 		t.Errorf("the file should set SHAMAN_RESTORATION with a group run alone:\n%s", file)
+	}
+}
+
+// A run's weights come from its own rows; rows too few to fit cost it the weights and nothing else.
+func TestAHealerRunsWeights(t *testing.T) {
+	rows := map[string][]search.Row{}
+	// Plain rings and cloth by ID, as if each point of healing power were worth 0.3 HPS and of Intellect 0.6.
+	var odd []int
+	for slot, ids := range map[string][]int{
+		"head":  {14140, 13102, 260212, 254137, 22267, 18727, 279931, 10041, 254135, 13986, 10033, 13866, 10630, 10751, 14130},
+		"legs":  {11841, 18386, 254125, 14137, 22752, 13170, 13206, 14144, 12965, 280066, 18346, 9484, 11123, 18745, 13865},
+		"waist": {19047, 18405, 18327, 254077, 274605, 275827, 12466, 20097, 19094, 254073, 12083, 13403, 18475, 18740, 20098},
+	} {
+		for _, id := range ids {
+			s, ok := heal.PlainStats(id)
+			if !ok {
+				odd = append(odd, id)
+			}
+			rows[slot] = append(rows[slot], search.Row{ID: id, Delta: 0.3*s[proto.Stat_StatHealingPower] + 0.6*s[proto.Stat_StatIntellect] - 20})
+		}
+	}
+	if len(odd) > 0 {
+		t.Fatalf("not plain items: %v", odd)
+	}
+	e := healerEP("Priest HOLY tank", rows, "v1.0.111")
+	if e == nil || math.Abs(e.Values["StatIntellect"]-2) > 1e-6 || math.Abs(e.Fit.PerEP-0.3) > 1e-6 || e.Upstream != "v1.0.111" || e.Fit.Rows != 45 {
+		t.Fatalf("%+v", e)
+	}
+	delete(rows, "head")
+	if e := healerEP("Priest HOLY tank", rows, "v1.0.111"); e != nil {
+		t.Errorf("30 rows gave weights: %+v", e)
 	}
 }

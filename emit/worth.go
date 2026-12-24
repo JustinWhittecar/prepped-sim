@@ -10,8 +10,8 @@ import (
 // Worth: a spec's set bonuses' and item effects' worths (package worth), written as setValues, effects, worthMetric,
 // worthGear, worthUpstream, worthPerEP and worthPerThreatEP.
 type Worth struct {
-	Metric   string // "dps" or "tmi"
-	Gear     string // the reference gear, a file under the upstream checkout
+	Metric   string // "dps", "tmi" or "hps" (a healer's)
+	Gear     string // the reference gear, a file under the upstream checkout; a healer's, the run's best set
 	Upstream string // the tag they were measured at
 	// PerEP: what 1 EP is worth in Metric; ThreatPerEP: what 1 threat EP is worth in TPS. 0: not known, not written.
 	PerEP, ThreatPerEP float64
@@ -19,7 +19,7 @@ type Worth struct {
 	Effects            map[int]WorthValue         // by item ID
 }
 
-// WorthValue: a worth in the metric (more is better in both) and its standard error.
+// WorthValue: a worth in the metric (more is better in all) and its standard error.
 type WorthValue struct {
 	V, SE  float64
 	Threat *WorthValue // a tank's, in TPS
@@ -30,7 +30,7 @@ type WorthValue struct {
 // so ones it can't write cost the run those fields and nothing else.
 func (w Worth) Check() error {
 	switch w.Metric {
-	case "dps", "tmi":
+	case "dps", "tmi", "hps":
 	default:
 		return fmt.Errorf("worth: unknown metric %q", w.Metric)
 	}

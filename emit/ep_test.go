@@ -130,3 +130,31 @@ func TestRefusesEPItCannotWrite(t *testing.T) {
 		}
 	}
 }
+
+// A healer's weights are fitted to its rows: their own metric, and how good the fit is.
+func TestAHealersFittedWeights(t *testing.T) {
+	healer := func() *emit.EP {
+		return &emit.EP{Values: map[string]float64{"StatHealingPower": 1, "StatIntellect": 2.36}, Stdev: map[string]float64{"StatHealingPower": 0, "StatIntellect": 0.09},
+			Gear: "the run's ranked items", Metric: "hps", Reference: "StatHealingPower", Upstream: "v1.0.111",
+			Fit: &emit.EPFit{Rows: 292, R2: 0.90123, RMSE: 1.06, PerEP: 0.195}}
+	}
+	r := cat()
+	r.EP = healer()
+	check(t, lua(t, r), "FERAL_CAT.preraid.single", `
+eq(R.ep.StatIntellect, 2.36, "Intellect") eq(R.epMetric, "hps", "metric") eq(R.epReference, "StatHealingPower", "reference")
+eq(R.epFit.rows, 292, "rows") eq(R.epFit.r2, 0.9012, "r2") eq(R.epFit.rmse, 1.06, "rmse") eq(R.epFit.perEP, 0.195, "HPS a point")
+`)
+	r.EP = catEP()
+	check(t, lua(t, r), "FERAL_CAT.preraid.single", `eq(R.epFit, nil, "measured, not fitted")`)
+	for name, change := range map[string]func(*emit.EP){
+		"no fit": func(e *emit.EP) { e.Fit = nil }, "a DPS fit": func(e *emit.EP) { e.Metric = "dps" },
+		"predicts nothing": func(e *emit.EP) { e.Fit.R2 = 0 }, "worth nothing": func(e *emit.EP) { e.Fit.PerEP = 0 },
+		"not a number": func(e *emit.EP) { e.Fit.RMSE = math.NaN() },
+	} {
+		e := healer()
+		change(e)
+		if e.Check() == nil {
+			t.Errorf("%s: written", name)
+		}
+	}
+}

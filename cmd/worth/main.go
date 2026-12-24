@@ -5,7 +5,8 @@
 //	worth -spec "Druid FERAL_CAT" -upstream ../src/forever -consumables consumables.json \
 //	  -candidates candidates.json[,raid_candidates.json] -out worth.json
 //
-// A spec with no EP (ep.Skipped: the healers, Smite) writes nothing and exits 0.
+// A spec with no EP (ep.Skipped: the healers, Smite) writes nothing and exits 0; a healer's run measures its own
+// (cmd/prepped-sim's healerWorths), on its best set.
 package main
 
 import (
