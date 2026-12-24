@@ -2,6 +2,8 @@ package main
 
 import (
 	"fmt"
+	"math"
+	"slices"
 	"time"
 
 	"github.com/JustinWhittecar/prepped-sim/emit"
@@ -30,6 +32,16 @@ func otherEnchants(r search.EnchantRacer, out search.Outcome, cases []emit.Case,
 	}
 	setups := search.WeaponSetups(out.Best, out.Rows, sets, cands, exclude, rows)
 	others = search.OtherWeaponEnchants(r, engine.WeaponKind, out.Best, out.Enchants, known, exclude, setups)
+	// A gain that isn't a number would fail the whole file, and a tank's BelowFloor mark isn't a gain: no values for that kind.
+	others = slices.DeleteFunc(others, func(o search.OtherEnchants) bool {
+		bad := slices.ContainsFunc(o.Values, func(v search.EnchantValue) bool {
+			return math.IsNaN(v.Gain) || math.Abs(v.Gain) >= search.BelowFloor/2
+		})
+		if bad {
+			fmt.Printf("::warning::no enchant values for %s: a gain isn't one\n", o.Kind)
+		}
+		return bad
+	})
 	fmt.Printf("enchant values for other weapons: %d kinds, %s\n", len(others), time.Since(start).Round(time.Second))
 	return others
 }
