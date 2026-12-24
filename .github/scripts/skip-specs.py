@@ -13,7 +13,7 @@ file edited by hand, or made before that line existed, always reruns. Then, in o
 
   skip-specs.py --specs FILE --sim DIR --prepped DIR --ref REF --upstream DIR --tag TAG [--force "all"|"A X,B Y"]
 prints one line per spec: "skip<TAB>spec<TAB>why" or "run<TAB>spec<TAB>why". The three folders are git checkouts with
-history (a tag the upstream one lacks is fetched from its origin); PREPPED_TEST_DATA=backup as in run.yml.
+history (a tag the upstream one lacks is fetched from its origin); PREPPED_TEST_DATA=backup, which only refs from before Prepped dropped SimGear read.
 """
 import argparse
 import json

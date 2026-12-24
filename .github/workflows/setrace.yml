@@ -1,6 +1,6 @@
 name: Set race
 # Issue #40, SPEC §7's 1% rule: for every DPS spec in .github/sim-specs.txt (those in profile/specmap.json, not
-# tank/specs.json), race Prepped's weights-only BiS (Bis.pick on SimGear's weights, no sim) against the sim's best set,
+# tank/specs.json), race Prepped's weights-only BiS (Bis.pick on Prepped's weights, no sim) against the sim's best set,
 # whole, at common seeds, on the reference case and the raid case (cmd/setrace). The summary job puts every row in one
 # table in the job summary and the setrace-summary artifact. A DPS spec keeps its sim only while the gap is over 1% in
 # either case; tanks and healers always keep theirs.
@@ -97,8 +97,6 @@ jobs:
               working-directory: prepped
               env:
                   SPEC: ${{ matrix.spec }}
-                  # Prepped's own snapshot of SimGear's data, as run.yml's export reads it.
-                  PREPPED_TEST_DATA: backup
               run: |
                   read -r class specname <<< "$SPEC"
                   slug="$(printf '%s_%s' "$class" "$specname" | tr '[:upper:]' '[:lower:]')"

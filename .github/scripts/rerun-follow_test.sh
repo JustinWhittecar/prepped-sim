@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Tests simgear-follow.sh's merge step (owner 2026-12-16: an upstream update PR merges into Prepped's main once every
+# Tests rerun-follow.sh's merge step (owner 2026-12-16: an upstream update PR merges into Prepped's main once every
 # spec's sim is in with none failed and every check passed) against a fake gh that answers from fixtures and logs
-# every call. Run from anywhere: bash .github/scripts/simgear-follow_test.sh. Exits non-zero if anything failed.
+# every call. Run from anywhere: bash .github/scripts/rerun-follow_test.sh. Exits non-zero if anything failed.
 # shellcheck disable=SC2015 # ok() always succeeds
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -21,7 +21,7 @@ for i in "${!args[@]}"; do [ "${args[$i]}" = --jq ] && jqf=${args[$((i + 1))]}; 
 out() { if [ -n "$jqf" ]; then jq -r "$jqf" <<< "$1"; else echo "$1"; fi; }
 case "$*" in
     "pr list"*"--base"*) out "${FX_SIMS:-[]}" ;;
-    "pr list"*) out '[{"number":274,"headRefName":"simgear/0.22.0","createdAt":"2026-12-15T05:25:01Z"}]' ;;
+    "pr list"*) out '[{"number":274,"headRefName":"weekly/2026-12-15","createdAt":"2026-12-15T05:25:01Z"}]' ;;
     "run list"*) out "$FX_RUNS" ;;
     "api repos/"*"/check-runs"*) [ -z "${FX_API_FAILS:-}" ] || exit 1; out "${FX_COMMIT_RUNS:-{\"check_runs\":[]\}}" ;;
     "api repos/"*"/status"*) out "${FX_STATUSES:-{\"statuses\":[]\}}" ;;
@@ -34,14 +34,14 @@ GH
 chmod +x "$tmp/bin/gh"
 printf 'FERAL_CAT\nFURY\n' > "$tmp/specs"
 runs() { # conclusions for FERAL_CAT and FURY
-    printf '[{"displayTitle":"FERAL_CAT @ simgear/0.22.0","status":"completed","conclusion":"%s","databaseId":1},{"displayTitle":"FURY @ simgear/0.22.0","status":"%s","conclusion":"%s","databaseId":2}]' "$1" "$2" "$3"
+    printf '[{"displayTitle":"FERAL_CAT @ weekly/2026-12-15","status":"completed","conclusion":"%s","databaseId":1},{"displayTitle":"FURY @ weekly/2026-12-15","status":"%s","conclusion":"%s","databaseId":2}]' "$1" "$2" "$3"
 }
 PASSED='{"headRefOid":"abc123","statusCheckRollup":[{"status":"COMPLETED","conclusion":"SUCCESS"},{"status":"COMPLETED","conclusion":"SUCCESS"}]}'
 FAILED='{"headRefOid":"abc123","statusCheckRollup":[{"status":"COMPLETED","conclusion":"SUCCESS"},{"status":"COMPLETED","conclusion":"FAILURE"}]}'
 run() {
     : > "$tmp/gh.log"
     PATH="$tmp/bin:$PATH" GH_LOG="$tmp/gh.log" REPO=o/prepped SPECS="$tmp/specs" MAX=8 GH_TOKEN=x PREPPED_TOKEN=y \
-        SUMMARY=/dev/stdout bash "$here/simgear-follow.sh" > "$tmp/out" 2>&1
+        SUMMARY=/dev/stdout bash "$here/rerun-follow.sh" > "$tmp/out" 2>&1
 }
 logged() { grep -qF -- "$1" "$tmp/gh.log"; }
 
@@ -110,7 +110,7 @@ FX_RUNS='[]' FX_COMMENTS=$(comments true FURY) FORCE_SPECS="ARMS, FURY" run || f
 FX_RUNS='[]' FX_COMMENTS=$(comments true FURY) FORCE_SPECS=all run || fail "force all exited non-zero"
 [ "$(dispatched)" = "spec=FERAL_CAT spec=FURY " ] && ok "all forced: every spec reruns" || fail "force all: $(cat "$tmp/gh.log")"
 
-cat_done='[{"displayTitle":"FERAL_CAT @ simgear/0.22.0","status":"completed","conclusion":"success","databaseId":1}]'
+cat_done='[{"displayTitle":"FERAL_CAT @ weekly/2026-12-15","status":"completed","conclusion":"success","databaseId":1}]'
 FX_RUNS=$cat_done FX_COMMENTS=$(comments true FURY) FX_CHECKS=$PASSED run || fail "skip merge exited non-zero"
 logged "pr merge 274" && logged "1 of 2 specs merged into this branch, 1 unchanged" && ok "the rest in, one unchanged: reported and merged" || fail "skip merge: $(cat "$tmp/gh.log")"
 
