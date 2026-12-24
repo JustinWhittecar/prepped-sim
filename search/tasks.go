@@ -104,6 +104,16 @@ func (t *Tasks) Do(r Racer, name string, cost float64, f func()) bool {
 	return t.try(name, cost, f)
 }
 
+// replayed runs f, races between tasks that a stage makes in place. False: this is a shard job and the memo doesn't
+// hold them (it raced every task they follow from itself, so no stage has got here yet): the run stops there.
+func (t *Tasks) replayed(f func()) bool {
+	if t == nil || t.Only == nil || t.depth > 0 {
+		f()
+		return true
+	}
+	return replay(f)
+}
+
 // try: f, or false if it hit a deferred race (then recorded pending).
 func (t *Tasks) try(name string, cost float64, f func()) bool {
 	if replay(f) {

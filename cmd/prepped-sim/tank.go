@@ -31,6 +31,11 @@ const (
 	tankRowWork  = 1.7
 )
 
+// tankSettle: how many times a tank's final rows may change its best set (search.Options.Settle, step 5c), owner
+// 2026-12-23: after the 2026-12-22 rerun 28 tank rows still beat their best set by up to 3.4%. run.yml has the rounds
+// for 2.
+const tankSettle = 2
+
 // tankMode: tank mode's player (the tank spec map's) and profile (spec §6): upstream's default tank encounter, the
 // Barrow Deeps/Umbrinoth preset with its healing model (tank.Umbrinoth), and the threat floor from the calibration at
 // calPath (floor > 0 overrides it).
