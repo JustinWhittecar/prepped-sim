@@ -27,7 +27,8 @@ case "$*" in
     "api repos/"*"/status"*) out "${FX_STATUSES:-{\"statuses\":[]\}}" ;;
     "pr view"*statusCheckRollup*) out "$FX_CHECKS" ;;
     "pr view"*isDraft*) out "{\"isDraft\":${FX_DRAFT:-false},\"headRefOid\":\"abc123\"}" ;;
-    "pr view"*comments*) out '{"comments":[]}' ;;
+    "pr view"*comments*) [ -z "${FX_VIEW_FAILS:-}" ] || exit 1; out "${FX_COMMENTS:-{\"comments\":[]\}}" ;;
+    "pr comment"*) [ -z "${FX_COMMENT_FAILS:-}" ] || exit 1 ;;
 esac
 GH
 chmod +x "$tmp/bin/gh"
@@ -71,5 +72,50 @@ FX_RUNS=$(runs success completed success) FX_CHECKS='{"headRefOid":"abc123","sta
 
 FX_RUNS=$(runs success completed success) FX_CHECKS=$PASSED FX_API_FAILS=1 run || fail "unreadable exited non-zero"
 ! logged "pr merge" && grep -q "can't read its checks" "$tmp/out" && ok "commit checks unreadable: not merged" || fail "unreadable: $(cat "$tmp/out")"
+
+# Specs that keep their rankings (skip-specs.py; prepped-sim#84). FURY is unchanged; nothing has run yet.
+printf '#!/usr/bin/env bash\necho planned >> "$GH_LOG"\nprintf "run\\tFERAL_CAT\\tits class changed\\nskip\\tFURY\\tsame inputs\\n"\n' > "$tmp/plan"
+printf '#!/usr/bin/env bash\nexit 1\n' > "$tmp/noplan"
+chmod +x "$tmp/plan" "$tmp/noplan"
+comments() { # who wrote the skips block (true: this workflow's account), the block's specs
+    jq -cn --argjson me "$1" --arg s "$2" '{body: "", comments: [
+        {viewerDidAuthor: true, body: "```sim-inputs\nupstream v1.0.2\n```"},
+        {viewerDidAuthor: $me, body: ("```sim-skips\n" + $s + "\n```")}]}'
+}
+inputs_only='{"body":"```sim-inputs\nupstream v1.0.2\n```","comments":[]}'
+dispatched() { grep -F "workflow run" "$tmp/gh.log" | grep -o 'spec=[A-Z_]*' | tr '\n' ' '; }
+
+FX_RUNS='[]' FX_COMMENTS=$inputs_only SKIP_CMD="$tmp/plan" run || fail "off exited non-zero"
+[ "$(dispatched)" = "spec=FERAL_CAT spec=FURY " ] && ! logged planned && ok "off by default: every spec reruns" || fail "off: $(cat "$tmp/gh.log")"
+
+export SKIP_UNCHANGED=true
+FX_RUNS='[]' FX_COMMENTS=$inputs_only SKIP_CMD="$tmp/plan" run || fail "skip exited non-zero: $(cat "$tmp/out")"
+[ "$(dispatched)" = "spec=FERAL_CAT " ] && logged '```sim-skips' && logged "its class changed" && grep -q "1 unchanged (rankings kept)" "$tmp/out" &&
+    ok "an unchanged spec: not dispatched, listed on the PR with every reason" || fail "skip: $(cat "$tmp/gh.log" "$tmp/out")"
+
+FX_RUNS='[]' FX_COMMENTS=$(comments true FURY) SKIP_CMD="$tmp/plan" run || fail "read back exited non-zero"
+[ "$(dispatched)" = "spec=FERAL_CAT " ] && ! logged planned && ok "a later pass reads the list back" || fail "read back: $(cat "$tmp/gh.log")"
+
+FX_RUNS='[]' FX_COMMENTS=$(comments true "") SKIP_CMD="$tmp/plan" run || fail "empty list exited non-zero"
+[ "$(dispatched)" = "spec=FERAL_CAT spec=FURY " ] && ! logged planned && ok "an empty list: nothing skipped, not worked out again" || fail "empty list: $(cat "$tmp/gh.log")"
+
+FX_RUNS='[]' FX_COMMENTS=$(comments false $'FURY\nFERAL_CAT') SKIP_CMD="$tmp/noplan" run || fail "stranger exited non-zero"
+[ "$(dispatched)" = "spec=FERAL_CAT spec=FURY " ] && ok "somebody else's comment skips nothing; nor does a failed plan" || fail "stranger: $(cat "$tmp/gh.log")"
+
+FX_RUNS='[]' FX_COMMENTS=$inputs_only FX_COMMENT_FAILS=1 SKIP_CMD="$tmp/plan" run || fail "comment failure exited non-zero"
+[ "$(dispatched)" = "spec=FERAL_CAT spec=FURY " ] && ok "a list that can't be recorded skips nothing" || fail "comment failure: $(cat "$tmp/gh.log")"
+
+FX_RUNS='[]' FX_COMMENTS=$(comments true FURY) FORCE_SPECS="ARMS, FURY" run || fail "force exited non-zero"
+[ "$(dispatched)" = "spec=FERAL_CAT spec=FURY " ] && ok "a forced spec reruns" || fail "force: $(cat "$tmp/gh.log")"
+FX_RUNS='[]' FX_COMMENTS=$(comments true FURY) FORCE_SPECS=all run || fail "force all exited non-zero"
+[ "$(dispatched)" = "spec=FERAL_CAT spec=FURY " ] && ok "all forced: every spec reruns" || fail "force all: $(cat "$tmp/gh.log")"
+
+cat_done='[{"displayTitle":"FERAL_CAT @ weekly/2026-12-15","status":"completed","conclusion":"success","databaseId":1}]'
+FX_RUNS=$cat_done FX_COMMENTS=$(comments true FURY) FX_CHECKS=$PASSED run || fail "skip merge exited non-zero"
+logged "pr merge 274" && logged "1 of 2 specs merged into this branch, 1 unchanged" && ok "the rest in, one unchanged: reported and merged" || fail "skip merge: $(cat "$tmp/gh.log")"
+
+FX_RUNS=$(runs success completed failure) FX_COMMENTS=$(comments true FURY) FX_CHECKS=$PASSED run || fail "failed skip exited non-zero"
+! logged "pr merge" && grep -q "1 spec(s) failed" "$tmp/out" && ok "a skipped spec run by hand counts by its run" || fail "failed skip: $(cat "$tmp/gh.log")"
+unset SKIP_UNCHANGED
 
 [ "$fails" = 0 ] && echo "all passed" || { echo "$fails failed"; exit 1; }

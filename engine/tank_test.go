@@ -103,3 +103,16 @@ func TestTankPotionsEachTakeDamageOff(t *testing.T) {
 		t.Errorf("Mighty Rage Potion %+v: raced against itself (never drunk)", rage)
 	}
 }
+
+// A tank's lanes settle apart: a challenger's result is the same whatever races beside it, so rows can race in
+// batches (search.Options.RowBatch).
+func TestTankRaceResultsDoNotDependOnTheField(t *testing.T) {
+	r := bearRacer(t, 0)
+	cs := []search.Set{{"main hand": 18420}, {"main hand": 18420, "chest": 14637, "legs": 15062}, {"main hand": 18420, "chest": 14637, "head": 8345}}
+	together := r.Race(bearSet, cs)
+	for i, c := range cs {
+		if alone := r.Race(bearSet, []search.Set{c})[0]; alone.Delta != together[i].Delta || alone.PairedErr != together[i].PairedErr {
+			t.Errorf("challenger %d alone %+v, with the others %+v", i, alone, together[i])
+		}
+	}
+}

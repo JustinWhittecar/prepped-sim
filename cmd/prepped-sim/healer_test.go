@@ -66,7 +66,7 @@ func TestAHealerRunRanksBothProfilesIntoOneFile(t *testing.T) {
 	}
 	for _, r := range res.Runs {
 		if r.Spec != "HOLY" || r.Tier != "preraid" || r.Role != "healer" || r.Profile != r.Encounter || r.Class != "PRIEST" ||
-			r.EncounterName != r.Profile+" healer" || !strings.Contains(r.Demand, "UBRS boss kills") || !strings.Contains(r.Demand, " HPS") {
+			r.EncounterName != r.Profile+" healer" || !strings.Contains(r.Demand, map[string]string{heal.UBRS: "UBRS", heal.Raid: "raid"}[heal.Reference]+" boss kills") || !strings.Contains(r.Demand, " HPS") {
 			t.Errorf("%s: provenance %+v", r.Encounter, r.Provenance)
 		}
 		for _, slot := range []string{"finger", "trinket", "head", "back", "main hand"} {

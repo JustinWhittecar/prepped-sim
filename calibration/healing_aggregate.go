@@ -5,7 +5,7 @@ import (
 	"sort"
 )
 
-// HealDemand: the committed aggregate file (heal/demand_ubrs.json). Every number is over kills; nothing names a
+// HealDemand: a committed aggregate file (heal/demand_ubrs.json, heal/demand_raid.json). Every number is over kills; nothing names a
 // player, and no row belongs to one player.
 type HealDemand struct {
 	Schema     int        `json:"schema"`
@@ -49,6 +49,9 @@ type HealProfile struct {
 	EffectiveHPS  Dist      `json:"effectiveHPS"`  // per kill: healing received from players over fight length, overhealing excluded
 	OverhealFrac  float64   `json:"overhealFrac"`  // overhealing / (effective + overhealing), all kills' sums
 	HealersFrac   float64   `json:"healersFrac"`   // share of the effective healing that came from the kills' healers
+	// OneHealer: raid files only (raid.go): the load one healer carried. A file without it gives one healer the profile's
+	// whole intake (heal.DemandFor).
+	OneHealer *OneHealer `json:"oneHealer,omitempty"`
 }
 
 // HealerStats: the kills' healers, pooled (one sample per healer and kill).

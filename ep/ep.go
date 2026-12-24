@@ -221,6 +221,8 @@ type File struct {
 	Seed       int64  `json:"seed"`
 	EP         Values `json:"ep"`
 	Stdev      Values `json:"stdev"`
+	// Weight: what 1 EP is worth in the metric (PointWorth), which puts a worth (package worth) in EP points.
+	Weight float64 `json:"weight,omitempty"`
 	// Threat: a tank's TPS weights from the same runs, over the spec.ts reference stat; nil for DPS specs.
 	Threat *Threat `json:"threat,omitempty"`
 	Preset string  `json:"preset,omitempty"` // the preset the drift check compared against; empty: none
@@ -232,9 +234,10 @@ type File struct {
 // Threat: a tank's threat EP beside its TMI EP. TMI alone reads 0 for the stats that only make threat (Strength, attack
 // power, weapon DPS).
 type Threat struct {
-	Reference string `json:"reference"`
-	EP        Values `json:"ep"`
-	Stdev     Values `json:"stdev"`
+	Reference string  `json:"reference"`
+	EP        Values  `json:"ep"`
+	Stdev     Values  `json:"stdev"`
+	Weight    float64 `json:"weight,omitempty"` // as File.Weight, in TPS
 }
 
 // DriftValue: one stat past the drift check's tolerance: our EP and upstream's preset EP, both over the same
@@ -350,6 +353,19 @@ func FromResult(res *proto.StatWeightsResult, w Weigh, metric string) (Values, V
 		}
 	}
 	return ep, sd, nil
+}
+
+// PointWorth: how much of metric one point of its reference stat gives in res, which FromResult divided by: DPS or TPS
+// more, or TMI less, in upstream's own units.
+func PointWorth(res *proto.StatWeightsResult, w Weigh, metric string) float64 {
+	values := res.GetDps()
+	switch metric {
+	case TMI:
+		values = res.GetTmi()
+	case TPS:
+		values = res.GetTps()
+	}
+	return math.Abs(at(values.GetWeights().GetStats(), int(Reference(w, metric))))
 }
 
 func at(xs []float64, i int) float64 {

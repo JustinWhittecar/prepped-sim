@@ -21,6 +21,12 @@ var slots = map[string]proto.ItemSlot{
 	"main hand": proto.ItemSlot_ItemSlotMainHand, "off hand": proto.ItemSlot_ItemSlotOffHand, "ranged": proto.ItemSlot_ItemSlotRanged,
 }
 
+// Slot: upstream's equipment slot for a search.Set position.
+func Slot(pos string) (proto.ItemSlot, bool) {
+	s, ok := slots[pos]
+	return s, ok
+}
+
 // Build: the request for player (the spec map's template: class, race, talents, rotation, consumables) wearing set
 // with enchants on its items, at a fixed seed. Single target: one level-63 raid boss, 5 min ± 20%.
 func Build(player *proto.Player, set search.Set, enchants search.Enchants, seed int64) (*proto.RaidSimRequest, error) {
