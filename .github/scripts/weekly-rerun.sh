@@ -273,9 +273,10 @@ fi
 commit=$(GH_TOKEN=$PREPPED_TOKEN gh api "repos/$PREPPED_REPO/git/commits" \
     -f "message=Weekly sim rerun $date: item data from wowsims/forever $SIM_UPSTREAM" \
     -f "tree=$tree" -f "parents[]=$main" --jq .sha)
+# The record is the branch's, regenerated item data included: that is what main holds once this PR is merged. Read from the
+# commit, before the branch: a failed read then leaves no branch behind.
+current=$(PREPPED_REF=$commit sim_inputs)
 GH_TOKEN=$PREPPED_TOKEN gh api "repos/$PREPPED_REPO/git/refs" -f "ref=refs/heads/$branch" -f "sha=$commit" --silent
-# The record is the branch's, regenerated item data included: that is what main holds once this PR is merged.
-current=$(PREPPED_REF=$branch sim_inputs)
 body=$(weekly_body)
 url=$(GH_TOKEN=$PREPPED_TOKEN gh pr create -R "$PREPPED_REPO" --base main --head "$branch" --draft \
     --title "Weekly sim rerun $date" --body "$body")

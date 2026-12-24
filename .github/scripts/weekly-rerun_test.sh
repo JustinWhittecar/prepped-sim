@@ -41,8 +41,9 @@ case "$*" in
     "pr view"*) out "${FX_VIEW:-{\"body\":\"\",\"comments\":[]\}}" ;;
     "api repos/"*"/contents/tools?ref="*) out "${FX_TOOLS:-$DEF_TOOLS}" ;;
     "api repos/"*"/contents/Prepped/data?ref="*) out "${FX_DATA:-$DEF_DATA}" ;;
-    "api repos/"*"/contents/Prepped/data/RaidLoot.lua"*) out "{\"sha\":\"$FX_RAIDLOOT\"}" ;;
+    "api repos/"*"/contents/Prepped/data/RaidLoot.lua"*) [ -z "${FX_LOOTFAIL:-}" ] || { echo '{"message":"Server Error"}'; exit 1; }; out "{\"sha\":\"$FX_RAIDLOOT\"}" ;;
     "api repos/o/prepped/commits/weekly/"*) out '{"sha":"beef"}' ;;
+    "api repos/o/prepped/commits/c1"*) [ -z "${FX_READFAIL:-}" ] || exit 1; out '{"sha":"beef"}' ;;
     "api repos/"*"/commits/"*) out '{"sha":"0123456789abcdef"}' ;;
     "api repos/"*"/git/matching-refs/heads/"*) out "${FX_REFS:-[]}" ;;
     "api repos/"*"/git/ref/heads/main"*) out '{"object":{"sha":"m1"}}' ;;
@@ -210,6 +211,15 @@ if grep -q "raidloot (r0 -> r1)" "$tmp/out" && logged "ref=refs/heads/weekly/202
 else fail "raid loot change: $(cat "$tmp/out"; cat "$tmp/gh.log")"; fi
 grep -A5 '```sim-inputs' "$tmp/gh.log" | grep -q "raidloot r1" && ok "the PR body holds the new record" || fail "no record in the PR body"
 if logged "pr merge" || logged "pr ready"; then fail "touched a PR's merge state"; fi
+
+# The new commit can't be read back: stopped before there is a branch, so the next try starts clean.
+weekly FX_MERGED="$merged" FX_VIEW="$(stored "$i_now" r0)" NOW="2026-12-16 05:01 UTC" FX_READFAIL=1 || true
+if logged "git/commits " && ! logged "git/refs " && ! logged "pr create" && ! logged "workflow run"; then ok "record unreadable: no branch left behind"
+else fail "record unreadable: $(cat "$tmp/out"; cat "$tmp/gh.log")"; fi
+
+# gh prints a failed read's error body: not a raid loot value. Called in $( ), as weekly-rerun.sh does: set -e is off there.
+if rec=$(env PATH="$tmp/bin:$PATH" GH_LOG=/dev/null PREPPED_REPO=o/prepped SIM_DIR="$sim" FX_ITEMS=i3 FX_RAIDLOOT=r1 FX_LOOTFAIL=1 \
+    bash -c ". '$here/sim-inputs.sh'; r=\$(sim_inputs) && echo \"\$r\"" 2>/dev/null); then fail "raid loot read failed, record made: $rec"; else ok "a failed raid loot read makes no record"; fi
 
 # New item data, and the branch name taken: weekly/<date>-2.
 weekly FX_MERGED="$merged" FX_VIEW="$(stored i2 r1)" NOW="2026-12-16 05:01 UTC" FX_REFS='[{"ref":"refs/heads/weekly/2026-12-15"}]'
