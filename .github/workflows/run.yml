@@ -1,5 +1,5 @@
 name: Run
-# The run's title names its spec and Prepped ref, so simgear-follow.yml can tell which specs already ran for a branch.
+# The run's title names its spec and Prepped ref, so rerun-follow.yml can tell which specs already ran for a branch.
 run-name: ${{ inputs.spec }} @ ${{ inputs.prepped_ref }}
 # Spec §2 and §5: one spec's search on a GitHub runner, from Prepped's exports, at an upstream tag.
 on:
@@ -58,6 +58,10 @@ on:
                 description: Items ranked per slot (of the row items); .github/sim-specs.txt sets more for tanks and healers
                 type: number
                 default: 15
+            warm_start:
+                description: Start the search from the best set Prepped last shipped for the spec (at prepped_ref) instead of the weights' picks (§5 step 1); healers ignore it
+                type: boolean
+                default: false
             ep_preset:
                 description: TEST ONLY (empty for a real run) - check the EP against this upstream preset (<file under ui/specs>:<export name>) instead of the spec's own, to watch the drift check record a warning
                 type: string
@@ -69,18 +73,23 @@ concurrency:
     cancel-in-progress: false
 env:
     GOTOOLCHAIN: local
-# Sharded (spec §2, §5 steps 3 and 5b): the exhaustive check is too big for one job (GitHub's 6 h limit), so it races
-# in chunks of a fixed size, spread over a matrix of shard jobs. prepare exports and builds once and runs the search
-# until step 3 needs combinations raced (the reference's check), and hands their plan on; shards-1 race it; combine-1
-# reruns the search from the start, replaying every race prepare made from its memo file (the engine is deterministic
-# at the fixed seed), reads the shards' results, finishes the reference's steps 3 and 4, and stops again at the
-# allowing cases' checks (step 6). It also leaves the run's tasks to the next round (search/tasks.go): the reference's
-# step 5b, each slot's rows, each hiding case, the consumable and enchant values. shards-2 race the checks' chunks and
-# the tasks, each task whole in one shard job that replays the run up to it from the memo files; combine-2 finishes
-# the run, replaying every earlier job's races and racing the allowing cases' ends (their step 3 was in shards-2).
-# A stage with nothing left to race finishes the run itself, and the later jobs skip (quick mode: prepare leaves its
-# tasks to shards-1 and combine-1 finishes). The chunks and tasks, not the shard count, decide which challengers race
-# together, so any shard count gives the same outputs.
+# Sharded (spec §2, §5 steps 3 and 5b): a run is too big for one job (GitHub's 6 h limit), so its work is split over a
+# matrix of shard jobs, up to eight rounds. A stage (prepare, combine-N) runs the search from the start, replaying every
+# race an earlier job made from the memo files (the engine is deterministic at the fixed seed), until it needs races only
+# a shard round should make, and writes those as the next round's plan; with nothing left it finishes the run and the
+# later jobs skip.
+#   prepare    exports and builds once, and runs the reference's search (§5 steps 1 and 2).
+#   round 1    the reference's wide check (step 2b), by slot.
+#   round 2    its exhaustive check, in chunks of a fixed size (step 3).
+#   round 3    the run's tasks (search/tasks.go), each whole in one shard job: the reference's step 5b, its rows by slot,
+#              each hiding case, each allowing case and the raid case (a whole search each), the consumable and enchant
+#              values.
+#   round 4    what follows from the raid case's best set: its rows by slot and its hiding cases.
+#   combine-4  finishes the run.
+# Quick mode has no exhaustive check, so a round less: combine-3 finishes. A tank (step 5c, search.Options.Settle) ranks
+# the reference's rows in a round of their own before the other tasks, and again after each time a row's winner is
+# adopted (at most twice), then the raid case's the same way: 4 to 8 rounds. The chunks and tasks, not the
+# shard count, decide which challengers race together, so any shard count gives the same outputs.
 jobs:
     prepare:
         runs-on: ubuntu-latest
@@ -147,10 +156,8 @@ jobs:
               env:
                   CLASS: ${{ steps.names.outputs.class }}
                   SPECNAME: ${{ steps.names.outputs.specname }}
+                  WARM_START: ${{ inputs.warm_start }}
                   IN: ${{ steps.names.outputs.run }}/inputs
-                  # Prepped's own snapshot of SimGear's data (PreppedBackup_<Class>), as Prepped's CI reads it:
-                  # the runner has no WoW AddOns folder, and SimGear is on CurseForge only.
-                  PREPPED_TEST_DATA: backup
               run: |
                   luajit tools/sim_export.lua "$CLASS" "$SPECNAME" > "$IN/candidates.json"
                   luajit tools/sim_export.lua "$CLASS" "$SPECNAME" consumables > "$IN/consumables.json"
@@ -172,6 +179,13 @@ jobs:
                       luajit tools/sim_export.lua "$CLASS" "$SPECNAME" raids > "$IN/raid_candidates.json"
                   else
                       echo "::notice::Prepped's sim_export.lua at this ref has no raids mode: no raid case"
+                  fi
+                  if [ "$WARM_START" = true ]; then
+                      if [ -f "Prepped/data/sim/$SPECNAME.lua" ]; then
+                          cp "Prepped/data/sim/$SPECNAME.lua" "$IN/warm-start.lua"
+                      else
+                          echo "::warning::Prepped has no data/sim/$SPECNAME.lua at this ref: cold start"
+                      fi
                   fi
                   git rev-parse HEAD > "$IN/prepped-commit.txt"
 
@@ -407,11 +421,406 @@ jobs:
                   row-items: ${{ inputs.row_items }}
                   rows: ${{ inputs.rows }}
 
-    # Two rounds are enough: the reference's check, then the allowing cases' and the raid case's (each seeded from the
-    # reference's best set, so they wait for it, but not for each other). A third round would be a change to the search: fail.
     combine-2:
         needs: [prepare, combine-1, shards-2]
         if: ${{ !cancelled() && needs.combine-1.outputs.pending == 'true' && needs.shards-2.result == 'success' }}
+        runs-on: ubuntu-latest
+        timeout-minutes: 360
+        outputs:
+            pending: ${{ steps.stage.outputs.pending }}
+            matrix: ${{ steps.stage.outputs.matrix }}
+            shards: ${{ steps.stage.outputs.shards }}
+        steps:
+            - *checkout
+            - *upstream
+            - *work
+            - *handoffs
+            - *sort
+            - name: Search (round 3)
+              id: stage
+              uses: ./prepped-sim/.github/actions/prepped-sim
+              with:
+                  mode: stage
+                  name: combine-2
+                  spec: ${{ inputs.spec }}
+                  k: ${{ inputs.k }}
+                  exhaustive: ${{ inputs.exhaustive }}
+                  exhaustive-chunk: ${{ inputs.exhaustive_chunk }}
+                  exhaustive-slots: ${{ inputs.exhaustive_slots }}
+                  shards: ${{ inputs.shards }}
+                  slug: ${{ needs.prepare.outputs.slug }}
+                  row-items: ${{ inputs.row_items }}
+                  rows: ${{ inputs.rows }}
+
+    shards-3:
+        needs: [prepare, combine-2]
+        if: ${{ !cancelled() && needs.combine-2.outputs.pending == 'true' }}
+        runs-on: ubuntu-latest
+        timeout-minutes: 360
+        strategy:
+            fail-fast: true
+            matrix:
+                shard: ${{ fromJSON(needs.combine-2.outputs.matrix) }}
+        steps:
+            - *checkout
+            - *upstream
+            - *work
+            - *handoffs
+            - name: Place the plan
+              env:
+                  PLAN: combine-2.plan
+              run: cp "$RUNNER_TEMP/handoff-in/$PLAN" "$RUNNER_TEMP/run/plan.json"
+            - *sort
+            - name: Race shard ${{ matrix.shard }}
+              uses: ./prepped-sim/.github/actions/prepped-sim
+              with:
+                  mode: shard
+                  name: shard-3-${{ matrix.shard }}
+                  shard: ${{ matrix.shard }}
+                  shards: ${{ needs.combine-2.outputs.shards }}
+                  spec: ${{ inputs.spec }}
+                  k: ${{ inputs.k }}
+                  exhaustive: ${{ inputs.exhaustive }}
+                  exhaustive-chunk: ${{ inputs.exhaustive_chunk }}
+                  exhaustive-slots: ${{ inputs.exhaustive_slots }}
+                  slug: ${{ needs.prepare.outputs.slug }}
+                  row-items: ${{ inputs.row_items }}
+                  rows: ${{ inputs.rows }}
+
+    combine-3:
+        needs: [prepare, combine-2, shards-3]
+        if: ${{ !cancelled() && needs.combine-2.outputs.pending == 'true' && needs.shards-3.result == 'success' }}
+        runs-on: ubuntu-latest
+        timeout-minutes: 360
+        outputs:
+            pending: ${{ steps.stage.outputs.pending }}
+            matrix: ${{ steps.stage.outputs.matrix }}
+            shards: ${{ steps.stage.outputs.shards }}
+        steps:
+            - *checkout
+            - *upstream
+            - *work
+            - *handoffs
+            - *sort
+            - name: Search (round 4)
+              id: stage
+              uses: ./prepped-sim/.github/actions/prepped-sim
+              with:
+                  mode: stage
+                  name: combine-3
+                  spec: ${{ inputs.spec }}
+                  k: ${{ inputs.k }}
+                  exhaustive: ${{ inputs.exhaustive }}
+                  exhaustive-chunk: ${{ inputs.exhaustive_chunk }}
+                  exhaustive-slots: ${{ inputs.exhaustive_slots }}
+                  shards: ${{ inputs.shards }}
+                  slug: ${{ needs.prepare.outputs.slug }}
+                  row-items: ${{ inputs.row_items }}
+                  rows: ${{ inputs.rows }}
+
+    shards-4:
+        needs: [prepare, combine-3]
+        if: ${{ !cancelled() && needs.combine-3.outputs.pending == 'true' }}
+        runs-on: ubuntu-latest
+        timeout-minutes: 360
+        strategy:
+            fail-fast: true
+            matrix:
+                shard: ${{ fromJSON(needs.combine-3.outputs.matrix) }}
+        steps:
+            - *checkout
+            - *upstream
+            - *work
+            - *handoffs
+            - name: Place the plan
+              env:
+                  PLAN: combine-3.plan
+              run: cp "$RUNNER_TEMP/handoff-in/$PLAN" "$RUNNER_TEMP/run/plan.json"
+            - *sort
+            - name: Race shard ${{ matrix.shard }}
+              uses: ./prepped-sim/.github/actions/prepped-sim
+              with:
+                  mode: shard
+                  name: shard-4-${{ matrix.shard }}
+                  shard: ${{ matrix.shard }}
+                  shards: ${{ needs.combine-3.outputs.shards }}
+                  spec: ${{ inputs.spec }}
+                  k: ${{ inputs.k }}
+                  exhaustive: ${{ inputs.exhaustive }}
+                  exhaustive-chunk: ${{ inputs.exhaustive_chunk }}
+                  exhaustive-slots: ${{ inputs.exhaustive_slots }}
+                  slug: ${{ needs.prepare.outputs.slug }}
+                  row-items: ${{ inputs.row_items }}
+                  rows: ${{ inputs.rows }}
+
+    combine-4:
+        needs: [prepare, combine-3, shards-4]
+        if: ${{ !cancelled() && needs.combine-3.outputs.pending == 'true' && needs.shards-4.result == 'success' }}
+        runs-on: ubuntu-latest
+        timeout-minutes: 360
+        outputs:
+            pending: ${{ steps.stage.outputs.pending }}
+            matrix: ${{ steps.stage.outputs.matrix }}
+            shards: ${{ steps.stage.outputs.shards }}
+        steps:
+            - *checkout
+            - *upstream
+            - *work
+            - *handoffs
+            - *sort
+            - name: Search (round 5)
+              id: stage
+              uses: ./prepped-sim/.github/actions/prepped-sim
+              with:
+                  mode: stage
+                  name: combine-4
+                  spec: ${{ inputs.spec }}
+                  k: ${{ inputs.k }}
+                  exhaustive: ${{ inputs.exhaustive }}
+                  exhaustive-chunk: ${{ inputs.exhaustive_chunk }}
+                  exhaustive-slots: ${{ inputs.exhaustive_slots }}
+                  shards: ${{ inputs.shards }}
+                  slug: ${{ needs.prepare.outputs.slug }}
+                  row-items: ${{ inputs.row_items }}
+                  rows: ${{ inputs.rows }}
+
+    shards-5:
+        needs: [prepare, combine-4]
+        if: ${{ !cancelled() && needs.combine-4.outputs.pending == 'true' }}
+        runs-on: ubuntu-latest
+        timeout-minutes: 360
+        strategy:
+            fail-fast: true
+            matrix:
+                shard: ${{ fromJSON(needs.combine-4.outputs.matrix) }}
+        steps:
+            - *checkout
+            - *upstream
+            - *work
+            - *handoffs
+            - name: Place the plan
+              env:
+                  PLAN: combine-4.plan
+              run: cp "$RUNNER_TEMP/handoff-in/$PLAN" "$RUNNER_TEMP/run/plan.json"
+            - *sort
+            - name: Race shard ${{ matrix.shard }}
+              uses: ./prepped-sim/.github/actions/prepped-sim
+              with:
+                  mode: shard
+                  name: shard-5-${{ matrix.shard }}
+                  shard: ${{ matrix.shard }}
+                  shards: ${{ needs.combine-4.outputs.shards }}
+                  spec: ${{ inputs.spec }}
+                  k: ${{ inputs.k }}
+                  exhaustive: ${{ inputs.exhaustive }}
+                  exhaustive-chunk: ${{ inputs.exhaustive_chunk }}
+                  exhaustive-slots: ${{ inputs.exhaustive_slots }}
+                  slug: ${{ needs.prepare.outputs.slug }}
+                  row-items: ${{ inputs.row_items }}
+                  rows: ${{ inputs.rows }}
+
+    combine-5:
+        needs: [prepare, combine-4, shards-5]
+        if: ${{ !cancelled() && needs.combine-4.outputs.pending == 'true' && needs.shards-5.result == 'success' }}
+        runs-on: ubuntu-latest
+        timeout-minutes: 360
+        outputs:
+            pending: ${{ steps.stage.outputs.pending }}
+            matrix: ${{ steps.stage.outputs.matrix }}
+            shards: ${{ steps.stage.outputs.shards }}
+        steps:
+            - *checkout
+            - *upstream
+            - *work
+            - *handoffs
+            - *sort
+            - name: Search (round 6)
+              id: stage
+              uses: ./prepped-sim/.github/actions/prepped-sim
+              with:
+                  mode: stage
+                  name: combine-5
+                  spec: ${{ inputs.spec }}
+                  k: ${{ inputs.k }}
+                  exhaustive: ${{ inputs.exhaustive }}
+                  exhaustive-chunk: ${{ inputs.exhaustive_chunk }}
+                  exhaustive-slots: ${{ inputs.exhaustive_slots }}
+                  shards: ${{ inputs.shards }}
+                  slug: ${{ needs.prepare.outputs.slug }}
+                  row-items: ${{ inputs.row_items }}
+                  rows: ${{ inputs.rows }}
+
+    shards-6:
+        needs: [prepare, combine-5]
+        if: ${{ !cancelled() && needs.combine-5.outputs.pending == 'true' }}
+        runs-on: ubuntu-latest
+        timeout-minutes: 360
+        strategy:
+            fail-fast: true
+            matrix:
+                shard: ${{ fromJSON(needs.combine-5.outputs.matrix) }}
+        steps:
+            - *checkout
+            - *upstream
+            - *work
+            - *handoffs
+            - name: Place the plan
+              env:
+                  PLAN: combine-5.plan
+              run: cp "$RUNNER_TEMP/handoff-in/$PLAN" "$RUNNER_TEMP/run/plan.json"
+            - *sort
+            - name: Race shard ${{ matrix.shard }}
+              uses: ./prepped-sim/.github/actions/prepped-sim
+              with:
+                  mode: shard
+                  name: shard-6-${{ matrix.shard }}
+                  shard: ${{ matrix.shard }}
+                  shards: ${{ needs.combine-5.outputs.shards }}
+                  spec: ${{ inputs.spec }}
+                  k: ${{ inputs.k }}
+                  exhaustive: ${{ inputs.exhaustive }}
+                  exhaustive-chunk: ${{ inputs.exhaustive_chunk }}
+                  exhaustive-slots: ${{ inputs.exhaustive_slots }}
+                  slug: ${{ needs.prepare.outputs.slug }}
+                  row-items: ${{ inputs.row_items }}
+                  rows: ${{ inputs.rows }}
+
+    combine-6:
+        needs: [prepare, combine-5, shards-6]
+        if: ${{ !cancelled() && needs.combine-5.outputs.pending == 'true' && needs.shards-6.result == 'success' }}
+        runs-on: ubuntu-latest
+        timeout-minutes: 360
+        outputs:
+            pending: ${{ steps.stage.outputs.pending }}
+            matrix: ${{ steps.stage.outputs.matrix }}
+            shards: ${{ steps.stage.outputs.shards }}
+        steps:
+            - *checkout
+            - *upstream
+            - *work
+            - *handoffs
+            - *sort
+            - name: Search (round 7)
+              id: stage
+              uses: ./prepped-sim/.github/actions/prepped-sim
+              with:
+                  mode: stage
+                  name: combine-6
+                  spec: ${{ inputs.spec }}
+                  k: ${{ inputs.k }}
+                  exhaustive: ${{ inputs.exhaustive }}
+                  exhaustive-chunk: ${{ inputs.exhaustive_chunk }}
+                  exhaustive-slots: ${{ inputs.exhaustive_slots }}
+                  shards: ${{ inputs.shards }}
+                  slug: ${{ needs.prepare.outputs.slug }}
+                  row-items: ${{ inputs.row_items }}
+                  rows: ${{ inputs.rows }}
+
+    shards-7:
+        needs: [prepare, combine-6]
+        if: ${{ !cancelled() && needs.combine-6.outputs.pending == 'true' }}
+        runs-on: ubuntu-latest
+        timeout-minutes: 360
+        strategy:
+            fail-fast: true
+            matrix:
+                shard: ${{ fromJSON(needs.combine-6.outputs.matrix) }}
+        steps:
+            - *checkout
+            - *upstream
+            - *work
+            - *handoffs
+            - name: Place the plan
+              env:
+                  PLAN: combine-6.plan
+              run: cp "$RUNNER_TEMP/handoff-in/$PLAN" "$RUNNER_TEMP/run/plan.json"
+            - *sort
+            - name: Race shard ${{ matrix.shard }}
+              uses: ./prepped-sim/.github/actions/prepped-sim
+              with:
+                  mode: shard
+                  name: shard-7-${{ matrix.shard }}
+                  shard: ${{ matrix.shard }}
+                  shards: ${{ needs.combine-6.outputs.shards }}
+                  spec: ${{ inputs.spec }}
+                  k: ${{ inputs.k }}
+                  exhaustive: ${{ inputs.exhaustive }}
+                  exhaustive-chunk: ${{ inputs.exhaustive_chunk }}
+                  exhaustive-slots: ${{ inputs.exhaustive_slots }}
+                  slug: ${{ needs.prepare.outputs.slug }}
+                  row-items: ${{ inputs.row_items }}
+                  rows: ${{ inputs.rows }}
+
+    combine-7:
+        needs: [prepare, combine-6, shards-7]
+        if: ${{ !cancelled() && needs.combine-6.outputs.pending == 'true' && needs.shards-7.result == 'success' }}
+        runs-on: ubuntu-latest
+        timeout-minutes: 360
+        outputs:
+            pending: ${{ steps.stage.outputs.pending }}
+            matrix: ${{ steps.stage.outputs.matrix }}
+            shards: ${{ steps.stage.outputs.shards }}
+        steps:
+            - *checkout
+            - *upstream
+            - *work
+            - *handoffs
+            - *sort
+            - name: Search (round 8)
+              id: stage
+              uses: ./prepped-sim/.github/actions/prepped-sim
+              with:
+                  mode: stage
+                  name: combine-7
+                  spec: ${{ inputs.spec }}
+                  k: ${{ inputs.k }}
+                  exhaustive: ${{ inputs.exhaustive }}
+                  exhaustive-chunk: ${{ inputs.exhaustive_chunk }}
+                  exhaustive-slots: ${{ inputs.exhaustive_slots }}
+                  shards: ${{ inputs.shards }}
+                  slug: ${{ needs.prepare.outputs.slug }}
+                  row-items: ${{ inputs.row_items }}
+                  rows: ${{ inputs.rows }}
+
+    shards-8:
+        needs: [prepare, combine-7]
+        if: ${{ !cancelled() && needs.combine-7.outputs.pending == 'true' }}
+        runs-on: ubuntu-latest
+        timeout-minutes: 360
+        strategy:
+            fail-fast: true
+            matrix:
+                shard: ${{ fromJSON(needs.combine-7.outputs.matrix) }}
+        steps:
+            - *checkout
+            - *upstream
+            - *work
+            - *handoffs
+            - name: Place the plan
+              env:
+                  PLAN: combine-7.plan
+              run: cp "$RUNNER_TEMP/handoff-in/$PLAN" "$RUNNER_TEMP/run/plan.json"
+            - *sort
+            - name: Race shard ${{ matrix.shard }}
+              uses: ./prepped-sim/.github/actions/prepped-sim
+              with:
+                  mode: shard
+                  name: shard-8-${{ matrix.shard }}
+                  shard: ${{ matrix.shard }}
+                  shards: ${{ needs.combine-7.outputs.shards }}
+                  spec: ${{ inputs.spec }}
+                  k: ${{ inputs.k }}
+                  exhaustive: ${{ inputs.exhaustive }}
+                  exhaustive-chunk: ${{ inputs.exhaustive_chunk }}
+                  exhaustive-slots: ${{ inputs.exhaustive_slots }}
+                  slug: ${{ needs.prepare.outputs.slug }}
+                  row-items: ${{ inputs.row_items }}
+                  rows: ${{ inputs.rows }}
+
+    # Eight rounds are enough (above). A ninth would be a change to the search: fail.
+    combine-8:
+        needs: [prepare, combine-7, shards-8]
+        if: ${{ !cancelled() && needs.combine-7.outputs.pending == 'true' && needs.shards-8.result == 'success' }}
         runs-on: ubuntu-latest
         timeout-minutes: 360
         steps:
@@ -420,11 +829,11 @@ jobs:
             - *work
             - *handoffs
             - *sort
-            - name: Search (round 3)
+            - name: Search (round 9)
               uses: ./prepped-sim/.github/actions/prepped-sim
               with:
                   mode: stage
-                  name: combine-2
+                  name: combine-8
                   final: 'true'
                   spec: ${{ inputs.spec }}
                   k: ${{ inputs.k }}
@@ -442,12 +851,18 @@ jobs:
     # pull requests, given to that one step only. Its own job, so the sim jobs never hold the token. One handoff per
     # spec at a time across refs: they push the same sim/<SPEC> branch.
     handoff:
-        needs: [prepare, combine-1, combine-2]
+        needs: [prepare, combine-1, combine-2, combine-3, combine-4, combine-5, combine-6, combine-7, combine-8]
         if: >-
             ${{ !cancelled() && inputs.open_pr && (
             (needs.prepare.result == 'success' && needs.prepare.outputs.pending == 'false') ||
             (needs.combine-1.result == 'success' && needs.combine-1.outputs.pending == 'false') ||
-            needs.combine-2.result == 'success') }}
+            (needs.combine-2.result == 'success' && needs.combine-2.outputs.pending == 'false') ||
+            (needs.combine-3.result == 'success' && needs.combine-3.outputs.pending == 'false') ||
+            (needs.combine-4.result == 'success' && needs.combine-4.outputs.pending == 'false') ||
+            (needs.combine-5.result == 'success' && needs.combine-5.outputs.pending == 'false') ||
+            (needs.combine-6.result == 'success' && needs.combine-6.outputs.pending == 'false') ||
+            (needs.combine-7.result == 'success' && needs.combine-7.outputs.pending == 'false') ||
+            needs.combine-8.result == 'success') }}
         runs-on: ubuntu-latest
         timeout-minutes: 15
         permissions:
@@ -485,6 +900,9 @@ jobs:
                   K: ${{ inputs.k }}
                   EXHAUSTIVE: ${{ inputs.exhaustive }}
                   EXHAUSTIVE_SLOTS: ${{ inputs.exhaustive_slots }}
+                  EXHAUSTIVE_CHUNK: ${{ inputs.exhaustive_chunk }}
+                  EP_PRESET: ${{ inputs.ep_preset }}
+                  WARM_START: ${{ inputs.warm_start }}
                   ROW_ITEMS: ${{ inputs.row_items }}
                   ROWS: ${{ inputs.rows }}
                   ARTIFACT_NAME: prepped-sim-${{ needs.prepare.outputs.slug }}-${{ github.run_id }}
@@ -502,22 +920,22 @@ jobs:
                   export SUMMARY="$GITHUB_STEP_SUMMARY"
                   .github/scripts/handoff.sh
 
-    # A run for a SimGear update or weekly rerun branch (simgear-follow.yml dispatched it): when it ends, however it
+    # A run for a weekly rerun branch (rerun-follow.yml dispatched it): when it ends, however it
     # ends, start the follower's next pass, so it merges this run's PR and dispatches the next spec now. GitHub's schedule for the
     # follower is only a backstop: it never fired on its first day (owner 2026-12-09). workflow_dispatch is the one
     # event GITHUB_TOKEN may start.
     next:
-        needs: [prepare, combine-1, combine-2, handoff]
-        if: ${{ always() && (startsWith(inputs.prepped_ref, 'simgear/') || startsWith(inputs.prepped_ref, 'weekly/')) }}
+        needs: [prepare, combine-1, combine-2, combine-3, combine-4, combine-5, combine-6, combine-7, combine-8, handoff]
+        if: ${{ always() && startsWith(inputs.prepped_ref, 'weekly/') }}
         runs-on: ubuntu-latest
         timeout-minutes: 5
         permissions:
             actions: write
         steps:
-            - name: Start simgear-follow's next pass
+            - name: Start rerun-follow's next pass
               env:
                   GH_TOKEN: ${{ github.token }}
                   GH_REPO: ${{ github.repository }}
                   # This run is still in progress while its last job runs: tell the follower it has ended, and how.
                   OK: ${{ needs.handoff.result == 'success' }}
-              run: gh workflow run simgear-follow.yml --ref main -f "finished_run=$GITHUB_RUN_ID" -f "finished_ok=$OK"
+              run: gh workflow run rerun-follow.yml --ref main -f "finished_run=$GITHUB_RUN_ID" -f "finished_ok=$OK"

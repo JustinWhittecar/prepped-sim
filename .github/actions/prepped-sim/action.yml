@@ -81,6 +81,10 @@ runs:
               FINAL: ${{ inputs.final }}
               ROW_ITEMS: ${{ inputs.row-items }}
               ROWS: ${{ inputs.rows }}
+              # Collect garbage less often (#84): the live heap is small next to a runner's 16 GB. The soft limit makes
+              # it collect more again if a run ever nears it. Neither changes a result.
+              GOGC: '400'
+              GOMEMLIMIT: 10GiB
           run: |
               set -o pipefail
               RUN="$RUNNER_TEMP/run"
@@ -98,6 +102,9 @@ runs:
               # The raid case's pool (run.yml's export, when Prepped has a raids mode): every job of the run reads it,
               # so each replays the same raid case.
               if [ -f "$RUN/inputs/raid_candidates.json" ]; then args+=(-raid-candidates "$RUN/inputs/raid_candidates.json"); fi
+              # A warm start (run.yml's warm_start): the file is there only when asked for, and every job reads it, since
+              # a shard replays the search from its start.
+              if [ -f "$RUN/inputs/warm-start.lua" ]; then args+=(-warm-start "$RUN/inputs/warm-start.lua"); fi
               # A tank spec (tank/specs.json, spec §6 "Tanks") runs in tank mode against upstream's default tank encounter
               # (Barrow Deeps/Umbrinoth), its threat floor from the UBRS calibration. Only
               # the specs marked ship run on CI (every tank spec, owner 2026-12-10, #39), and in quick mode: tank

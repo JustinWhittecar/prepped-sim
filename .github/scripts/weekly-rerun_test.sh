@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Tests weekly-rerun.sh, sim-inputs.sh, upstream-gate.sh and simgear-follow.sh's branch choice, record and tag against a fixture prepped-sim
+# Tests weekly-rerun.sh, sim-inputs.sh, upstream-gate.sh and rerun-follow.sh's branch choice, record and tag against a fixture prepped-sim
 # repo and a fake gh that answers from fixtures and logs every call. Run from anywhere:
 # bash .github/scripts/weekly-rerun_test.sh. Exits non-zero if anything failed.
 # shellcheck disable=SC2015,SC2016 # ok() always succeeds; backticks are Markdown
@@ -26,6 +26,7 @@ case "$*" in
     "pr list -R o/psim"*) out "${FX_BUMP:-[]}" ;;
     "api repos/o/psim/contents/go.mod"*) out "{\"content\":\"$(printf '%s\n' "${FX_GOMOD:-$DEF_GOMOD}" | base64 -w0)\"}" ;;
     "api repos/o/psim/git/matching-refs/heads/upstream/latest"*) out "${FX_BUMPREFS:-[]}" ;;
+    "api repos/"*"/git/trees/"*"?recursive=1"*) out "${FX_TREE:-$(itemtree "$FX_ITEMS")}" ;;
     "api repos/"*"/git/trees"*) out '{"sha":"tr1"}' ;;
     "issue list"*) out "${FX_ISSUES:-[]}" ;;
     "pr list"*"--state open"*) out "${FX_OPEN:-[]}" ;;
@@ -33,7 +34,6 @@ case "$*" in
     "pr view"*) out "${FX_VIEW:-{\"body\":\"\",\"comments\":[]\}}" ;;
     "api repos/"*"/contents/tools?ref="*) out "${FX_TOOLS:-$DEF_TOOLS}" ;;
     "api repos/"*"/contents/Prepped/data?ref="*) out "${FX_DATA:-$DEF_DATA}" ;;
-    "api repos/"*"/contents/tools/simgear-pin.txt"*) out "{\"content\":\"$(printf '# pin\n%s\n' "$FX_SIMGEAR" | base64 -w0)\"}" ;;
     "api repos/"*"/contents/Prepped/data/RaidLoot.lua"*) out "{\"sha\":\"$FX_RAIDLOOT\"}" ;;
     "api repos/"*"/commits/"*) out '{"sha":"0123456789abcdef"}' ;;
     "api repos/"*"/git/matching-refs/heads/"*) out "${FX_REFS:-[]}" ;;
@@ -49,7 +49,11 @@ GH
 chmod +x "$tmp/bin/gh"
 # Prepped's tools/ and Prepped/data listings (contents API), for the export part.
 listing() { jq -n --args '$ARGS.positional as $a | [range(0; $a | length; 3) | {path: $a[.], sha: $a[. + 1], type: $a[. + 2]}]' "$@"; }
-DEF_TOOLS=$(listing tools/sim_export.lua x1 file tools/simexport_lib.lua x2 file tools/smoke.lua x3 file tools/simgear-pin.txt x4 file)
+itemtree() { # blob, [files, default 18]: Prepped's recursive tree, nine classes' PreppedData_* and a file that doesn't count
+    jq -n --arg b "$1" --argjson n "${2:-18}" '{truncated: false, tree: ([range(9) | "PreppedData_C\(["a","b","c","d","e","f","g","h","i"][.])/" + ("Data.lua", "Weights.lua")][:$n] | map({path: ., sha: $b}))}'
+}
+export -f itemtree
+DEF_TOOLS=$(listing tools/sim_export.lua x1 file tools/simexport_lib.lua x2 file tools/smoke.lua x3 file)
 DEF_DATA=$(listing Prepped/data/Excluded.lua e1 file Prepped/data/Overrides.lua o1 file Prepped/data/RaidLoot.lua r1 file \
     Prepped/data/SimRankings.lua s1 file Prepped/data/sim d1 dir)
 DEF_GOMOD=$(printf 'module github.com/o/psim\n\ngo 1.27.0\n\nrequire (\n\tgithub.com/wowsims/forever v1.0.37\n\tgoogle.golang.org/protobuf v1.36.12\n)\n')
@@ -115,7 +119,7 @@ xcase() { # label, want same|diff, FX_ overrides...
 }
 xcase "RaidLoot, SimRankings, data/sim change" same FX_DATA="$(listing Prepped/data/Excluded.lua e1 file Prepped/data/Overrides.lua o1 file \
     Prepped/data/RaidLoot.lua r2 file Prepped/data/SimRankings.lua s2 file Prepped/data/sim d2 dir)"
-xcase "tools/smoke.lua or the pin change" same FX_TOOLS="$(listing tools/sim_export.lua x1 file tools/simexport_lib.lua x2 file tools/smoke.lua x9 file tools/simgear-pin.txt x8 file)"
+xcase "tools/smoke.lua change" same FX_TOOLS="$(listing tools/sim_export.lua x1 file tools/simexport_lib.lua x2 file tools/smoke.lua x9 file)"
 xcase "Excluded.lua change" diff FX_DATA="$(listing Prepped/data/Excluded.lua e2 file Prepped/data/Overrides.lua o1 file \
     Prepped/data/RaidLoot.lua r1 file Prepped/data/SimRankings.lua s1 file Prepped/data/sim d1 dir)"
 xcase "a new data file" diff FX_DATA="$(listing Prepped/data/Excluded.lua e1 file Prepped/data/Overrides.lua o1 file Prepped/data/New.lua n1 file \
@@ -125,57 +129,66 @@ xcase "simexport_lib.lua change" diff FX_TOOLS="$(listing tools/sim_export.lua x
 h=$(xh FX_TOOLS="$(listing tools/sim_export.lua x1 file)")
 [ -z "$h" ] && ok "export: a missing export script gives no hash (the record then fails)" || fail "export with a missing script: $h"
 
-rec=$(printf 'notes\n```sim-inputs\nupstream v1\n```\nmore\n```sim-inputs\r\nupstream v2\r\nsimgear 0.19.3\r\n```\r\n' | last_record)
-[ "$(record_get upstream <<< "$rec")" = v2 ] && [ "$(record_get simgear <<< "$rec")" = 0.19.3 ] &&
+# The items part: every class's Data.lua and Weights.lua, or nothing.
+ih() { env PATH="$tmp/bin:$PATH" GH_LOG=/dev/null "$@" bash -c ". '$here/sim-inputs.sh'; prepped_items_hash o/prepped c1" 2> /dev/null; }
+i_now=$(ih FX_ITEMS=i3)
+[ -n "$i_now" ] && [ "$(ih FX_ITEMS=i4)" != "$i_now" ] && ok "items hash follows the data ($i_now)" || fail "items hash: $i_now"
+[ "$(ih FX_TREE="$(itemtree i3 | jq '.tree += [{path: "PreppedData_Ca/PreppedData_Ca.toc", sha: "t"}, {path: "Prepped/Core.lua", sha: "t"}]')")" = "$i_now" ] &&
+    ok "items: a toc or addon code change doesn't count" || fail "items: counts other files"
+[ -z "$(ih FX_TREE="$(itemtree i3 17)")" ] && ok "items: a missing class file gives no hash (the record then fails)" || fail "items: 17 files accepted"
+[ -z "$(ih FX_TREE="$(itemtree i3 | jq '.truncated = true')")" ] && ok "items: a cut-off listing gives no hash" || fail "items: truncated accepted"
+
+rec=$(printf 'notes\n```sim-inputs\nupstream v1\n```\nmore\n```sim-inputs\r\nupstream v2\r\nitems i3\r\n```\r\n' | last_record)
+[ "$(record_get upstream <<< "$rec")" = v2 ] && [ "$(record_get items <<< "$rec")" = i3 ] &&
     ok "last_record takes the last block (CRLF too)" || fail "last_record: '$rec'"
 
 # weekly-rerun.sh with the fixtures; DRY_RUN unset (a real pass) unless given.
 weekly() {
     : > "$tmp/gh.log"
     env PATH="$tmp/bin:$PATH" GH_LOG="$tmp/gh.log" GH_TOKEN=fake PREPPED_TOKEN=pat PREPPED_REPO=o/prepped SIM_REPO=o/psim \
-        SIM_DIR="$sim" FX_SIMGEAR=0.19.3 FX_RAIDLOOT=r1 "$@" bash "$here/weekly-rerun.sh" > "$tmp/out" 2>&1 ||
+        SIM_DIR="$sim" FX_ITEMS=i3 FX_RAIDLOOT=r1 "$@" bash "$here/weekly-rerun.sh" > "$tmp/out" 2>&1 ||
         { echo "(exit $?)" >> "$tmp/out"; }
 }
 logged() { grep -qF -- "$1" "$tmp/gh.log"; }
 stored() { # a merged rerun PR whose body records these inputs (UP: its upstream, default v1.0.37)
-    local r; r=$(printf 'upstream %s\nprepped-sim %s\nsimgear %s\nraidloot %s\nexport %s\n' "${UP:-v1.0.37}" "$h_now" "$1" "$2" "${3:-$x_now}")
+    local r; r=$(printf 'upstream %s\nprepped-sim %s\nitems %s\nraidloot %s\nexport %s\n' "${UP:-v1.0.37}" "$h_now" "$1" "$2" "${3:-$x_now}")
     jq -n --arg b "$(record_block "$r")" '{body: $b, comments: []}'
 }
-merged='[{"number":178,"headRefName":"simgear/raid-rerun","mergedAt":"2026-12-11T00:00:00Z"},{"number":100,"headRefName":"simgear/0.19.2","mergedAt":"2026-12-01T00:00:00Z"},{"number":120,"headRefName":"feature/x","mergedAt":"2026-12-12T00:00:00Z"}]'
+merged='[{"number":178,"headRefName":"weekly/2026-12-08","mergedAt":"2026-12-11T00:00:00Z"},{"number":100,"headRefName":"weekly/2026-12-01","mergedAt":"2026-12-01T00:00:00Z"},{"number":120,"headRefName":"feature/x","mergedAt":"2026-12-12T00:00:00Z"}]'
 
 # The schedule guard: each cron goes on only under its offset; a delay doesn't matter.
 weekly SCHEDULE="0 5 * * 3" NOW="2026-07-08 04:00 UTC"
 grep -q "nothing to do" "$tmp/out" && [ ! -s "$tmp/gh.log" ] && ok "PDT: the 05:00 UTC cron stops" || fail "PDT 05 cron: $(cat "$tmp/out")"
-weekly SCHEDULE="0 4 * * 3" NOW="2026-07-08 05:40 UTC" FX_MERGED="$merged" FX_VIEW="$(stored 0.19.3 r1)"
+weekly SCHEDULE="0 4 * * 3" NOW="2026-07-08 05:40 UTC" FX_MERGED="$merged" FX_VIEW="$(stored "$i_now" r1)"
 grep -q "Weekly sim rerun check (2026-07-07 22:40 PDT)" "$tmp/out" && ok "PDT: the 04:00 UTC cron goes on, late too" || fail "PDT 04 cron: $(cat "$tmp/out")"
 weekly SCHEDULE="0 4 * * 3" NOW="2026-12-16 04:00 UTC"
 grep -q "nothing to do" "$tmp/out" && ok "PST: the 04:00 UTC cron stops" || fail "PST 04 cron: $(cat "$tmp/out")"
-weekly SCHEDULE="0 5 * * 3" NOW="2026-12-16 05:01 UTC" FX_MERGED="$merged" FX_VIEW="$(stored 0.19.3 r1)"
+weekly SCHEDULE="0 5 * * 3" NOW="2026-12-16 05:01 UTC" FX_MERGED="$merged" FX_VIEW="$(stored "$i_now" r1)"
 grep -q "2026-12-15 21:01 PST" "$tmp/out" && ok "PST: the 05:00 UTC cron goes on (Tuesday 9pm)" || fail "PST 05 cron: $(cat "$tmp/out")"
 
 # Nothing changed: no branch, no PR, no dispatch.
-weekly FX_MERGED="$merged" FX_VIEW="$(stored 0.19.3 r1)"
+weekly FX_MERGED="$merged" FX_VIEW="$(stored "$i_now" r1)"
 if grep -q "Nothing changed" "$tmp/out" && ! logged "pr create" && ! logged "workflow run" && ! logged "git/refs "; then
     ok "unchanged inputs: no rerun"; else fail "unchanged: $(cat "$tmp/out")"; fi
 logged "pr view 178" && ok "compares with the newest merged rerun PR (#178)" || fail "compared with: $(grep 'pr view' "$tmp/gh.log")"
 
-# A new raid (raid loot changed): branch, draft PR with the record, simgear-follow started.
-weekly FX_MERGED="$merged" FX_VIEW="$(stored 0.19.3 r0)" NOW="2026-12-16 05:01 UTC"
+# A new raid (raid loot changed): branch, draft PR with the record, rerun-follow started.
+weekly FX_MERGED="$merged" FX_VIEW="$(stored "$i_now" r0)" NOW="2026-12-16 05:01 UTC"
 if grep -q "raidloot (r0 -> r1)" "$tmp/out" && logged "ref=refs/heads/weekly/2026-12-15" && logged "--draft" &&
-    logged "pr create -R o/prepped --base main --head weekly/2026-12-15" && logged "workflow run simgear-follow.yml -R o/psim --ref main" &&
-    logged "parents[]=m1"; then ok "raid loot change: weekly/2026-12-15 draft PR + simgear-follow"
+    logged "pr create -R o/prepped --base main --head weekly/2026-12-15" && logged "workflow run rerun-follow.yml -R o/psim --ref main" &&
+    logged "parents[]=m1"; then ok "raid loot change: weekly/2026-12-15 draft PR + rerun-follow"
 else fail "raid loot change: $(cat "$tmp/out"; cat "$tmp/gh.log")"; fi
 grep -A5 '```sim-inputs' "$tmp/gh.log" | grep -q "raidloot r1" && ok "the PR body holds the new record" || fail "no record in the PR body"
 if logged "pr merge" || logged "pr ready"; then fail "touched a PR's merge state"; fi
 
-# A SimGear change, and the branch name taken: weekly/<date>-2.
-weekly FX_MERGED="$merged" FX_VIEW="$(stored 0.19.2 r1)" NOW="2026-12-16 05:01 UTC" FX_REFS='[{"ref":"refs/heads/weekly/2026-12-15"}]'
-grep -q "simgear (0.19.2 -> 0.19.3)" "$tmp/out" && ok "SimGear change detected" || fail "simgear change: $(cat "$tmp/out")"
+# New item data, and the branch name taken: weekly/<date>-2.
+weekly FX_MERGED="$merged" FX_VIEW="$(stored i2 r1)" NOW="2026-12-16 05:01 UTC" FX_REFS='[{"ref":"refs/heads/weekly/2026-12-15"}]'
+grep -q "items (i2 -> $i_now)" "$tmp/out" && ok "item data change detected" || fail "items change: $(cat "$tmp/out")"
 # (the fake answers every matching-refs call the same, so it can't show the -2 suffix landing; just that it looked)
 logged "git/matching-refs/heads/weekly/2026-12-15-2" && ok "a taken branch name moves on to -2" || fail "branch suffix: $(cat "$tmp/gh.log")"
 
 # Prepped's export side changed: a rerun.
-weekly FX_MERGED="$merged" FX_VIEW="$(stored 0.19.3 r1 0000)"
+weekly FX_MERGED="$merged" FX_VIEW="$(stored "$i_now" r1 0000)"
 grep -q "export (0000 -> $x_now)" "$tmp/out" && logged "pr create" && ok "export change: rerun" || fail "export change: $(cat "$tmp/out")"
 
 # No record on the newest merged rerun: counts as changed.
@@ -188,7 +201,7 @@ if grep -q "Would start" "$tmp/out" && grep -q '```sim-inputs' "$tmp/out" && ! g
     ok "dry run: prints, changes nothing"; else fail "dry run: $(cat "$tmp/gh.log")"; fi
 
 # This week's tag (the gate's) newer than the pin: the rerun runs on it, and the rolling bump PR moves the pin to it.
-weekly FX_MERGED="$merged" FX_VIEW="$(stored 0.19.3 r1)" SIM_UPSTREAM=v1.0.44 UPSTREAM_NEWEST=v1.0.44
+weekly FX_MERGED="$merged" FX_VIEW="$(stored "$i_now" r1)" SIM_UPSTREAM=v1.0.44 UPSTREAM_NEWEST=v1.0.44
 grep -q "upstream (v1.0.37 -> v1.0.44)" "$tmp/out" && logged "pr create -R o/prepped" && ok "a new tag alone: rerun" ||
     fail "new tag rerun: $(cat "$tmp/out")"
 grep -A5 '```sim-inputs' "$tmp/gh.log" | grep -q "upstream v1.0.44" && ok "the rerun's record names the week's tag" || fail "record tag: $(cat "$tmp/gh.log")"
@@ -197,22 +210,22 @@ if logged "ref=refs/heads/upstream/latest" && logged "pr create -R o/psim --base
     grep -q 'google.golang.org/protobuf v1.36.12' "$tmp/gh.log"; then ok "bump PR: upstream/latest from main, UPSTREAM_TAG and go.mod moved, draft"
 else fail "bump PR: $(cat "$tmp/out"; cat "$tmp/gh.log")"; fi
 if logged "issue create" || logged "pr merge" || logged "pr ready"; then fail "bump: an issue, or touched a merge: $(cat "$tmp/gh.log")"; else ok "bump: no issue, nothing merged"; fi
-weekly FX_MERGED="$merged" FX_VIEW="$(stored 0.19.3 r1)" SIM_UPSTREAM=v1.0.45 FX_BUMP='[{"number":12}]' \
+weekly FX_MERGED="$merged" FX_VIEW="$(stored "$i_now" r1)" SIM_UPSTREAM=v1.0.45 FX_BUMP='[{"number":12}]' \
     FX_BUMPREFS='[{"ref":"refs/heads/upstream/latest"}]'
 if logged "api -X PATCH repos/o/psim/git/refs/heads/upstream/latest" && logged "pr edit 12 -R o/psim --title Pin wowsims/forever v1.0.45" &&
     ! logged "pr create -R o/psim"; then ok "next week's tag: the same bump PR and branch moved"
 else fail "bump update: $(cat "$tmp/gh.log")"; fi
-weekly FX_MERGED="$merged" FX_VIEW="$(stored 0.19.3 r1)" SIM_UPSTREAM=v1.0.44 FX_PRFAIL=1
+weekly FX_MERGED="$merged" FX_VIEW="$(stored "$i_now" r1)" SIM_UPSTREAM=v1.0.44 FX_PRFAIL=1
 grep -q "couldn't open the bump PR" "$tmp/out" && logged "pr create -R o/prepped" && ok "bump PR refused: said so, the rerun still starts" ||
     fail "bump PR refused: $(cat "$tmp/out")"
-weekly FX_MERGED="$merged" FX_VIEW="$(stored 0.19.3 r1)" SIM_UPSTREAM=v1.0.44 DRY_RUN=true
-if logged "git/trees" || logged "pr create" || logged "git/refs "; then fail "dry run bump: $(cat "$tmp/gh.log")"
+weekly FX_MERGED="$merged" FX_VIEW="$(stored "$i_now" r1)" SIM_UPSTREAM=v1.0.44 DRY_RUN=true
+if logged "o/psim/git/trees" || logged "pr create" || logged "git/refs "; then fail "dry run bump: $(cat "$tmp/gh.log")"
 else grep -q "Would move upstream/latest" "$tmp/out" && ok "dry run: bump reported, nothing pushed" || fail "dry run bump: $(cat "$tmp/out")"; fi
-weekly FX_MERGED="$merged" FX_VIEW="$(stored 0.19.3 r1)" FX_BUMP='[{"number":12}]'
-logged "pr close 12 -R o/psim" && ! logged "git/trees" && ok "this week's tag is the pin: bump PR closed" || fail "bump close: $(cat "$tmp/gh.log")"
+weekly FX_MERGED="$merged" FX_VIEW="$(stored "$i_now" r1)" FX_BUMP='[{"number":12}]'
+logged "pr close 12 -R o/psim" && ! logged "o/psim/git/trees" && ok "this week's tag is the pin: bump PR closed" || fail "bump close: $(cat "$tmp/gh.log")"
 
 # Merging the bump PR after the rerun on its tag: the pin and the record agree, no second rerun.
-UP=v1.0.44 stored_44=$(UP=v1.0.44 stored 0.19.3 r1)
+UP=v1.0.44 stored_44=$(UP=v1.0.44 stored "$i_now" r1)
 echo v1.0.44 > "$sim/UPSTREAM_TAG"; sed -i 's/forever v1.0.37/forever v1.0.44/' "$sim/go.mod"; commit "bump merged"
 weekly FX_MERGED="$merged" FX_VIEW="$stored_44"
 grep -q "Nothing changed" "$tmp/out" && ok "bump PR merged after its rerun: no rerun" || fail "bump merged: $(cat "$tmp/out")"
@@ -220,15 +233,15 @@ echo v1.0.37 > "$sim/UPSTREAM_TAG"; sed -i 's/forever v1.0.44/forever v1.0.37/' 
 
 # The gate's failures: one issue, updated, closed once clean; the old release issue closed.
 gate='[{"number":8,"body":"<!-- weekly-rerun: upstream gate -->"}]'
-weekly FX_MERGED="$merged" FX_VIEW="$(stored 0.19.3 r1)" SIM_UPSTREAM=v1.0.44 UPSTREAM_NEWEST=v1.0.45 GATE_FAILURES="v1.0.45: go test failed"
+weekly FX_MERGED="$merged" FX_VIEW="$(stored "$i_now" r1)" SIM_UPSTREAM=v1.0.44 UPSTREAM_NEWEST=v1.0.45 GATE_FAILURES="v1.0.45: go test failed"
 if logged "issue create -R o/psim --title wowsims/forever v1.0.45 fails prepped-sim's checks (simming v1.0.44)" &&
     logged "v1.0.45: go test failed"; then ok "newest tag fails: issue names it and the fallback"
 else fail "gate issue: $(cat "$tmp/gh.log")"; fi
-weekly FX_MERGED="$merged" FX_VIEW="$(stored 0.19.3 r1)" SIM_UPSTREAM=v1.0.44 UPSTREAM_NEWEST=v1.0.46 GATE_FAILURES="v1.0.46: go vet failed" FX_ISSUES="$gate"
+weekly FX_MERGED="$merged" FX_VIEW="$(stored "$i_now" r1)" SIM_UPSTREAM=v1.0.44 UPSTREAM_NEWEST=v1.0.46 GATE_FAILURES="v1.0.46: go vet failed" FX_ISSUES="$gate"
 logged "issue edit 8 -R o/psim --title wowsims/forever v1.0.46" && ! logged "issue create" && ok "still failing: the same issue updated" || fail "gate issue update: $(cat "$tmp/gh.log")"
-weekly FX_MERGED="$merged" FX_VIEW="$(stored 0.19.3 r1)" SIM_UPSTREAM=v1.0.46 FX_ISSUES="$gate"
+weekly FX_MERGED="$merged" FX_VIEW="$(stored "$i_now" r1)" SIM_UPSTREAM=v1.0.46 FX_ISSUES="$gate"
 logged "issue close 8" && ok "clean week: gate issue closed" || fail "gate issue close: $(cat "$tmp/gh.log")"
-weekly FX_MERGED="$merged" FX_VIEW="$(stored 0.19.3 r1)" FX_ISSUES='[{"number":7,"body":"<!-- weekly-rerun: upstream release -->"}]'
+weekly FX_MERGED="$merged" FX_VIEW="$(stored "$i_now" r1)" FX_ISSUES='[{"number":7,"body":"<!-- weekly-rerun: upstream release -->"}]'
 logged "issue close 7" && ok "the old release-available issue is closed" || fail "old issue: $(cat "$tmp/gh.log")"
 
 # The schedule phase: go=true or go=false, nothing else.
@@ -265,36 +278,36 @@ grep -qx "tag=v1.0.37" "$tmp/gate.out" && grep -qx "newest=v1.0.37" "$tmp/gate.o
 [ "$(cat "$sim/UPSTREAM_TAG")" = v1.0.37 ] && ok "gate: checkout's pin left as it was" || fail "gate moved the pin"
 
 # A rerun PR already open: nothing started.
-weekly FX_OPEN='[{"number":5,"headRefName":"simgear/0.19.4"}]'
+weekly FX_OPEN='[{"number":5,"headRefName":"weekly/2026-12-08"}]'
 grep -q "a rerun PR is open" "$tmp/out" && ! logged "pr create" && ok "open rerun PR: nothing started" || fail "open PR: $(cat "$tmp/out")"
 
-# simgear-follow.sh: which branch it follows, and the record.
+# rerun-follow.sh: which branch it follows, and the record.
 printf 'Druid FERAL_CAT|exhaustive=true\n' > "$tmp/specs"
 follow() {
     : > "$tmp/gh.log"
     env PATH="$tmp/bin:$PATH" GH_LOG="$tmp/gh.log" GH_TOKEN=fake REPO=o/prepped SPECS="$tmp/specs" MAX=2 \
-        SIM_DIR="$sim" FX_SIMGEAR=0.19.4 FX_RAIDLOOT=r1 "$@" bash "$here/simgear-follow.sh" > "$tmp/out" 2>&1 ||
+        SIM_DIR="$sim" FX_ITEMS=i3 FX_RAIDLOOT=r1 "$@" bash "$here/rerun-follow.sh" > "$tmp/out" 2>&1 ||
         { echo "(exit $?)" >> "$tmp/out"; }
 }
-both='[{"number":5,"headRefName":"weekly/2026-12-15","createdAt":"2026-12-16T05:00:00Z"},{"number":6,"headRefName":"simgear/0.19.4","createdAt":"2026-12-10T00:00:00Z"},{"number":8,"headRefName":"simgear/0.19.3","createdAt":"2026-12-09T00:00:00Z"}]'
+both='[{"number":5,"headRefName":"weekly/2026-12-15","createdAt":"2026-12-16T05:00:00Z"},{"number":6,"headRefName":"simgear/0.19.4","createdAt":"2026-12-10T00:00:00Z"},{"number":4,"headRefName":"weekly/2026-12-08","createdAt":"2026-12-09T00:00:00Z"}]'
 weekly_only='[{"number":5,"headRefName":"weekly/2026-12-15","createdAt":"2026-12-16T05:00:00Z"}]'
-follow FX_OPEN="$weekly_only"
-grep -qx "No open SimGear update PR in o/prepped: nothing to do." "$tmp/out" && ok "default PREFIXES: as before, weekly PRs ignored" || fail "default prefixes: $(cat "$tmp/out")"
-follow FX_OPEN="$both" PREFIXES="simgear/ weekly/"
-grep -q "### SimGear update o/prepped#6 (simgear/0.19.4)" "$tmp/out" && ok "simgear/ first, newest of them (#6)" || fail "priority: $(cat "$tmp/out")"
-logged "prepped_ref=simgear/0.19.4" && ok "dispatches on the simgear branch" || fail "dispatch: $(cat "$tmp/gh.log")"
-follow FX_OPEN="$weekly_only" PREFIXES="simgear/ weekly/" PREPPED_TOKEN=pat RECORD=true
-if grep -q "### Sim rerun o/prepped#5 (weekly/2026-12-15)" "$tmp/out" && logged "pr comment 5" && grep -q "simgear 0.19.4" "$tmp/gh.log" &&
-    logged "contents/tools/simgear-pin.txt?ref=weekly/2026-12-15"; then ok "weekly PR followed, record added from its branch"
+follow FX_OPEN='[{"number":6,"headRefName":"simgear/0.19.4","createdAt":"2026-12-10T00:00:00Z"}]'
+grep -qx "No open rerun PR (weekly/) in o/prepped: nothing to do." "$tmp/out" && ok "no weekly PR: nothing to do" || fail "no weekly PR: $(cat "$tmp/out")"
+follow FX_OPEN="$both"
+grep -q "### Sim rerun o/prepped#5 (weekly/2026-12-15)" "$tmp/out" && ok "the newest weekly PR (#5)" || fail "which PR: $(cat "$tmp/out")"
+logged "prepped_ref=weekly/2026-12-15" && ok "dispatches on the weekly branch" || fail "dispatch: $(cat "$tmp/gh.log")"
+follow FX_OPEN="$weekly_only" PREPPED_TOKEN=pat RECORD=true
+if grep -q "### Sim rerun o/prepped#5 (weekly/2026-12-15)" "$tmp/out" && logged "pr comment 5" && grep -q "items $i_now" "$tmp/gh.log" &&
+    logged "/commits/weekly/2026-12-15"; then ok "weekly PR followed, record added from its branch"
 else fail "weekly follow: $(cat "$tmp/out"; cat "$tmp/gh.log")"; fi
-follow FX_OPEN="$weekly_only" PREFIXES="simgear/ weekly/" PREPPED_TOKEN=pat RECORD=true FX_VIEW="$(stored 0.19.3 r1)"
+follow FX_OPEN="$weekly_only" PREPPED_TOKEN=pat RECORD=true FX_VIEW="$(stored "$i_now" r1)"
 if logged "pr comment"; then fail "recorded twice: $(cat "$tmp/gh.log")"; else ok "a PR with a record gets no second one"; fi
-follow FX_OPEN="$weekly_only" PREFIXES="simgear/ weekly/" PREPPED_TOKEN=pat
+follow FX_OPEN="$weekly_only" PREPPED_TOKEN=pat
 if logged "pr comment"; then fail "recorded without RECORD"; else ok "no record without RECORD=true"; fi
 
-follow FX_OPEN="$weekly_only" PREFIXES="simgear/ weekly/" FX_VIEW="$(UP=v1.0.44 stored 0.19.3 r1)"
+follow FX_OPEN="$weekly_only" FX_VIEW="$(UP=v1.0.44 stored "$i_now" r1)"
 logged "upstream_tag=v1.0.44" && ok "dispatches on the rerun record's tag" || fail "follow tag: $(cat "$tmp/gh.log")"
-follow FX_OPEN="$weekly_only" PREFIXES="simgear/ weekly/"
+follow FX_OPEN="$weekly_only"
 if logged "upstream_tag="; then fail "no record, but a tag: $(cat "$tmp/gh.log")"; else ok "no record: run.yml's default (the pin)"; fi
 
 if [ "$fails" -gt 0 ]; then echo "$fails failed"; exit 1; fi

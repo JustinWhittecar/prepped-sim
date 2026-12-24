@@ -36,12 +36,17 @@ const TMIScale = 1000
 // tankBlock: one lane's block: per-iteration score (-TMI) and TPS.
 type tankBlock struct{ score, tps []float64 }
 
-// tankRule runs every lane together, from rounds.FloorIterations, until each challenger's paired difference from
-// the baseline is settled (TieSE paired SE apart) or measured to the tie margin (its 95% ± within the precision's
-// share of the baseline's TMI, or MinWin), or the cap.
+// tankRule runs the lanes from rounds.FloorIterations until each challenger's paired difference from the baseline is
+// settled (TieSE paired SE apart) or measured to the tie margin (its 95% ± within the precision's share of the
+// baseline's TMI, or MinWin), or the cap. A challenger leaves the race when its own is (owner 2026-12-22: until then
+// every lane ran as long as the closest one), so it holds fewer iterations than the baseline: its first ones, paired.
 type tankRule struct {
 	score, tps [][]float64
 	targetPct  float64
+	// base: the baseline's score sums; diffs: each challenger's paired difference sums. Folded block by block, in the
+	// order the values are kept, so they are the sums over all of them to the bit.
+	base  rounds.Sums
+	diffs []rounds.Sums
 }
 
 func (t *tankRule) Extract(_ int32, result *proto.RaidSimResult) tankBlock {
@@ -54,7 +59,18 @@ func (t *tankRule) Extract(_ int32, result *proto.RaidSimResult) tankBlock {
 }
 
 func (t *tankRule) Decide(_ int32, live []int32, blocks []tankBlock) rounds.Decision {
-	for i, lane := range live {
+	var leave []int32
+	if t.diffs == nil {
+		t.diffs = make([]rounds.Sums, len(t.score))
+	}
+	for i, lane := range live { // blocks[0] is the baseline's: it never leaves
+		if lane == 0 {
+			for _, v := range blocks[i].score {
+				t.base.Add(v)
+			}
+		} else {
+			t.diffs[lane].AddDifferences(blocks[i].score, blocks[0].score)
+		}
 		t.score[lane] = append(t.score[lane], blocks[i].score...)
 		t.tps[lane] = append(t.tps[lane], blocks[i].tps...)
 	}
@@ -62,25 +78,28 @@ func (t *tankRule) Decide(_ int32, live []int32, blocks []tankBlock) rounds.Deci
 	if n < rounds.FloorIterations {
 		return rounds.Decision{}
 	}
-	var base rounds.Sums
-	for _, v := range t.score[0] {
-		base.Add(v)
-	}
-	margin := max(t.targetPct/100*math.Abs(base.Mean()), search.MinWin)
-	for lane := 1; lane < len(t.score); lane++ {
-		var d rounds.Sums
-		d.AddDifferences(t.score[lane], t.score[0])
+	margin := max(t.targetPct/100*math.Abs(t.base.Mean()), search.MinWin)
+	challengers := 0
+	for _, lane := range live { // ascending, as Leave must be
+		if lane == 0 {
+			continue
+		}
+		challengers++
+		d := t.diffs[lane]
 		se := d.Stdev() / math.Sqrt(float64(d.N))
-		if math.Abs(d.Mean()) <= search.TieSE*se && rounds.Z95*se > margin {
-			return rounds.Decision{}
+		if math.Abs(d.Mean()) > search.TieSE*se || rounds.Z95*se <= margin {
+			leave = append(leave, lane)
 		}
 	}
-	return rounds.Decision{End: true}
+	if len(leave) == challengers {
+		return rounds.Decision{End: true}
+	}
+	return rounds.Decision{Leave: leave}
 }
 
 // tankLanes: every lane's per-iteration score and TPS, lane 0 the baseline; reqs[i] builds lane i's request.
 func (r *Racer) tankLanes(reqs func(lane int32) *proto.RaidSimRequest, lanes int) ([][]float64, [][]float64) {
-	rule := &tankRule{score: make([][]float64, lanes), tps: make([][]float64, lanes), targetPct: r.Precision}
+	rule := &tankRule{score: make([][]float64, lanes), tps: make([][]float64, lanes), targetPct: r.precision()}
 	first := reqs(0)
 	if e := core.RunLanes(core.RunLanesOptions[tankBlock]{
 		LaneCount: int32(lanes), LaneRequest: reqs, MaxIterations: maxIterations,
@@ -132,8 +151,9 @@ func (r *Racer) raceTank(baseline search.Set, baseEnchants search.Enchants, chal
 	return out
 }
 
-// tankResult: one challenger against the baseline, with the floor (see above).
+// tankResult: one challenger against the baseline, with the floor (see above), over the iterations the challenger ran.
 func (r *Racer) tankResult(set search.Set, baseScore, score, baseTPS, tps []float64) search.Result {
+	baseScore, baseTPS = baseScore[:len(score)], baseTPS[:len(tps)]
 	paired := func(a, b []float64) (float64, float64) {
 		var d rounds.Sums
 		d.AddDifferences(a, b)

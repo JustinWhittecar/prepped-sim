@@ -14,6 +14,8 @@
 #                   Prepped/Prepped.toc must list, or the addon would never load it
 #   RUN_URL, ARTIFACT_URL, ARTIFACT_NAME, K, EXHAUSTIVE, EXHAUSTIVE_SLOTS, PREPPED_COMMIT, SIM_COMMIT
 #   ROW_ITEMS, ROWS  which items got per-slot rows (full, narrow) and how many per slot (#48)
+#   EXHAUSTIVE_CHUNK, EP_PRESET, WARM_START, PREPPED_COMMIT, SIM_COMMIT and the others above: what the run was made from, written
+#                   as the commit's "Sim-Run:" line, which skip-specs.py compares a later rerun with
 #   GIT_URL         (tests) where to clone and push; default https://github.com/$REPO.git
 #   SUMMARY         where to write the outcome in Markdown (the step summary); default /dev/null
 #   WORK            scratch directory; default $RUNNER_TEMP/prepped (or a mktemp directory)
@@ -94,12 +96,18 @@ git add "$DEST"
 export GIT_AUTHOR_NAME=JustinWhittecar GIT_COMMITTER_NAME=JustinWhittecar
 export GIT_AUTHOR_EMAIL=132640557+JustinWhittecar@users.noreply.github.com
 export GIT_COMMITTER_EMAIL="$GIT_AUTHOR_EMAIL"
+sim_run="$(jq -cn --arg spec "$SPEC" --arg up "$tag" --arg p "${PREPPED_COMMIT:-}" --arg s "${SIM_COMMIT:-}" \
+    --arg k "${K:-}" --arg ex "${EXHAUSTIVE:-}" --arg slots "${EXHAUSTIVE_SLOTS:-0}" --arg chunk "${EXHAUSTIVE_CHUNK:-}" \
+    --arg rows "${ROWS:-}" --arg items "${ROW_ITEMS:-}" --arg preset "${EP_PRESET:-}" --arg warm "${WARM_START:-false}" \
+    '{spec: $spec, upstream: $up, prepped: $p, sim: $s, args: {k: $k, exhaustive: $ex, exhaustive_slots: $slots,
+      exhaustive_chunk: $chunk, rows: $rows, row_items: $items, ep_preset: $preset, warm_start: $warm}}')"
 git commit --quiet -F - << EOF
 Sim rankings: $SPEC_KEY from prepped-sim run $run_id
 
 Regenerated $DEST by prepped-sim: upstream $tag, seed $seed, k ${K:-?}, exhaustive ${EXHAUSTIVE:-?}, rows ${ROWS:-?} ${ROW_ITEMS:-?}.
 Run: $RUN_URL
 
+Sim-Run: $sim_run
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 EOF
 if ! g push --quiet --force origin "HEAD:refs/heads/$HEAD_BRANCH" 2>&1; then
