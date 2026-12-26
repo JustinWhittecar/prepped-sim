@@ -394,6 +394,24 @@ func ranked(cands []Candidate) map[string][]Candidate {
 	return bySlot
 }
 
+// OtherSetup: how many main hands of the weapon setup the best set doesn't wear always get a row.
+const OtherSetup = 5
+
+// mainHands: list (main hands, best by weights first) cut to its first n, and past them until each setup has its least:
+// the two-handers and the one-handers are ranked apart, because a one-hander's rank leaves out what its off hand adds.
+// Ranked together, enough two-handers left no one-hander in the top, and Fury's dual wield was never raced (2026-12-26).
+func mainHands(list []Candidate, least func(twoHand bool) int, n int) []Candidate {
+	var out []Candidate
+	count := map[bool]int{}
+	for i, c := range list {
+		if i < n || count[c.TwoHand] < least(c.TwoHand) {
+			count[c.TwoHand]++
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
 // slotRow: one slot's rows, to race (one race per slot).
 type slotRow struct {
 	slot        string
@@ -427,8 +445,9 @@ func slotRows(best Set, bySlot map[string][]Candidate, calib map[int]bool, n int
 	for _, id := range best {
 		worn[id] = narrowed
 	}
-	// top: the slot's row items, n of them (every trinket when narrowed), then its calibration items and its worn
-	// item past the cap.
+	wearsTwoHand := best["off hand"] == 0 && best["main hand"] != 0
+	// top: the slot's row items, n of them (every trinket when narrowed; main hands: mainHands), then its calibration
+	// items and its worn item past the cap.
 	top := func(slot string) []Candidate {
 		var items, past []Candidate
 		for _, c := range bySlot[slot] {
@@ -442,8 +461,16 @@ func slotRows(best Set, bySlot map[string][]Candidate, calib map[int]bool, n int
 			return append(items, past...)
 		}
 		out := slices.Clone(items[:n])
+		if slot == "main hand" && len(bySlot["off hand"]) > 0 {
+			out = mainHands(items, func(twoHand bool) int {
+				if twoHand == wearsTwoHand {
+					return n
+				}
+				return min(n, OtherSetup)
+			}, n)
+		}
 		for _, c := range items[n:] {
-			if worn[c.ID] {
+			if worn[c.ID] && !slices.ContainsFunc(out, func(o Candidate) bool { return o.ID == c.ID }) {
 				out = append(out, c)
 			}
 		}
@@ -563,17 +590,22 @@ type group struct {
 }
 
 // groupsOf: one group per export slot, with its top K by weights (rings and trinkets as pairs; the main and
-// off hand as one group, so a two-hander races a main hand + off hand pair), then one per item set with two or
+// off hand as one group, so a two-hander races a main hand + off hand pair: K of each, mainHands), then one per item set with two or
 // more pieces among them. Moves keep weights' order, so a slot's first is its seed. A pair never holds two of one
 // unique-equipped group; if every pair would, the slot wears one.
 func groupsOf(cands []Candidate, k int) []group {
 	unique := uniqueOf(cands)
+	hasOffHand := slices.ContainsFunc(cands, func(c Candidate) bool { return c.Slot == "off hand" })
 	top := map[string][]Candidate{}
 	var slots []string
 	for slot, list := range ranked(cands) {
 		// A pair slot always offers two that can be worn together, so K 1 still fills both rings: past K, items are
 		// added until two are outside each other's unique-equipped group.
 		need := len(positions(slot))
+		if slot == "main hand" && hasOffHand {
+			top[slot] = mainHands(list, func(bool) int { return k }, 0)
+			continue
+		}
 		var kept []Candidate
 		apart, groups := 0, map[int]bool{} // items not sharing a group with an earlier one
 		for _, c := range list {

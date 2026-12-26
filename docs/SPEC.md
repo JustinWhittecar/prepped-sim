@@ -133,6 +133,9 @@ For each spec, tier and encounter:
    and a winner outside the tie group is adopted, until none wins. Every case runs it: a hiding case on the slots it
    lost, a tank's allowing and raid cases only on the items they add (time). It races unenchanted, so an enchanted row
    can still land just ahead of the best set.
+   Two-handers and one-handers are ranked apart (2026-12-26): the top K of each are raced, and main-hand rows always
+   keep the best 5 of the setup the best set doesn't wear. A one-hander's weights leave out what its off hand adds, so
+   ranked together, Fury's top 15 were all two-handers and dual wield was never raced.
 3. **Exhaustive check around the result:** race every combination of the **top 2 per slot**, single target only. That is
    2^14 ≈ 16k combinations, because rings, trinkets and weapons each count as one group, so it is not 2^17.
    **Split for parallel jobs** (owner decision 2026-12-06: adopted; `search/shard.go`, `run.yml`). One race of 16k lanes
