@@ -101,7 +101,9 @@ func TestBreaksAreWellFormed(t *testing.T) {
 // the last postCapEP 0 (nothing past the last breakpoint), and the pre-cap EP the table divides by must be the HitRating
 // EP of the preset the spec's defaults use.
 func TestTableIsUpstreams(t *testing.T) {
-	hard := regexp.MustCompile(`withPseudoStat\(PseudoStat\.PseudoStat(MeleeHit|RangedHit|SpellHit|SchoolHit)\w*Percent\w*,\s*([\d.]+)\)`)
+	// statCaps: Stats.fromMap({}, { [PseudoStat.PseudoStatMeleeHitPercent]: 8, ... }): group 1 is the pseudo stats' map.
+	hard := regexp.MustCompile(`(?s)statCaps:\s*Stats\.fromMap\(\s*\{[^{}]*\},\s*\{([^{}]*)\}`)
+	hardHit := regexp.MustCompile(`\[PseudoStat\.PseudoStat(?:MeleeHit|RangedHit|SpellHit|SchoolHit)Percent\w*\]:\s*([\d.]+)`)
 	soft := regexp.MustCompile(`(?s)StatCap\.fromPseudoStat\(PseudoStat\.PseudoStat(MeleeHit|RangedHit|SpellHit)Percent,\s*\{\s*breakpoints:\s*\[([^\]]*)\],.*?postCapEPs:\s*\[([^\]]*)\]`)
 	for _, spec := range caps.Specs() {
 		h, _ := caps.For(spec)
@@ -109,14 +111,21 @@ func TestTableIsUpstreams(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		src := string(b)
+		src := uncomment(string(b))
 		var breaks, posts []float64
 		if m := soft.FindStringSubmatch(src); m != nil {
 			breaks = nums(t, m[2])
 			posts = nums(t, m[3])
-		} else if m := hard.FindStringSubmatch(src); m != nil {
-			breaks = nums(t, m[2])
+		} else if m := hard.FindStringSubmatch(src); m != nil && hardHit.MatchString(m[1]) {
+			hits := hardHit.FindAllStringSubmatch(m[1], -1)
+			breaks = nums(t, hits[0][1])
 			posts = []float64{0}
+			// A spec capping several schools (priest/dps) caps them alike; the table holds one number.
+			for _, x := range hits[1:] {
+				if !same(nums(t, x[1]), breaks) {
+					t.Errorf("%s: upstream's hit caps differ by school: %s", spec, m[1])
+				}
+			}
 		} else {
 			t.Errorf("%s: no hit cap in %s/spec.ts", spec, h.Source)
 			continue
@@ -137,6 +146,12 @@ func TestTableIsUpstreams(t *testing.T) {
 			}
 		}
 	}
+}
+
+// uncomment: TypeScript source without its comments, so a cap upstream commented out doesn't count as set.
+func uncomment(src string) string {
+	src = regexp.MustCompile(`(?s)/\*.*?\*/`).ReplaceAllString(src, "")
+	return regexp.MustCompile(`(?m)(^|\s)//.*$`).ReplaceAllString(src, "")
 }
 
 // preCapEP: the HitRating EP x 10 of the preset upstream's spec.ts defaults use (epWeights: Presets.X.epWeights).

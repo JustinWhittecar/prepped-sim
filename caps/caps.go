@@ -51,9 +51,9 @@ type Hit struct {
 // The EP upstream's spec.ts pairs with its soft caps by default (its defaults' epWeights), per percent of hit:
 // HitRating's EP x 10 hit rating per percent (Mechanics.HIT_RATING_PER_HIT_PERCENT).
 const (
-	furyPreCap  = 2.14 * 10 // warrior/dps presets.ts BiSFuryEpWeights (the default since v1.0.95, upstream fb623a7690)
+	furyPreCap  = 2.41 * 10 // warrior/dps presets.ts BiSFuryEpWeights at v1.0.172 (2.14 at v1.0.128)
 	roguePreCap = 2.42 * 10 // rogue/dps presets.ts EP_PRESET_COMBAT_SINISTER
-	enhPreCap   = 7.7 * 10  // shaman/enhancement presets.ts PreBiSEpWeights
+	enhPreCap   = 7.7 * 10  // shaman/enhancement presets.ts PreRaidEpWeights
 )
 
 var (
