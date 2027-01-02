@@ -51,24 +51,20 @@ type Hit struct {
 // The EP upstream's spec.ts pairs with its soft caps by default (its defaults' epWeights), per percent of hit:
 // HitRating's EP x 10 hit rating per percent (Mechanics.HIT_RATING_PER_HIT_PERCENT).
 const (
-	furyPreCap  = 2.41 * 10 // warrior/dps presets.ts BiSFuryEpWeights at v1.0.172 (2.14 at v1.0.128)
-	roguePreCap = 2.42 * 10 // rogue/dps presets.ts EP_PRESET_COMBAT_SINISTER
-	enhPreCap   = 7.7 * 10  // shaman/enhancement presets.ts PreRaidEpWeights
+	furyPreCap = 2.41 * 10 // warrior/dps presets.ts BiSFuryEpWeights at v1.0.172 (2.14 at v1.0.128)
+	enhPreCap  = 7.7 * 10  // shaman/enhancement presets.ts PreRaidEpWeights
 )
 
 var (
 	warriorDPS = Hit{Pool: Melee, Breaks: Breaks{Caps: []float64{8, 27}, Past: []float64{0.57 * 10 / furyPreCap}},
 		TwoHand: &Breaks{Caps: []float64{8}}, Source: "warrior/dps"}
-	// Rogue's past share is 1.264 (post-cap EP above pre-cap), exported as is; Prepped clamps it to 1 as a stopgap
-	// until wowsims/forever#1552 is resolved.
-	rogueDPS = Hit{Pool: Melee, Breaks: Breaks{Caps: []float64{8, 27}, Past: []float64{3.06 * 10 / roguePreCap}}, Source: "rogue/dps"}
-	hunter   = Hit{Pool: Ranged, Breaks: Breaks{Caps: []float64{8}}, Source: "hunter/dps"}
-	warlock  = Hit{Pool: Spell, Breaks: Breaks{Caps: []float64{17}}, Source: "warlock/dps"}
+	hunter  = Hit{Pool: Ranged, Breaks: Breaks{Caps: []float64{8}}, Source: "hunter/dps"}
+	warlock = Hit{Pool: Spell, Breaks: Breaks{Caps: []float64{17}}, Source: "warlock/dps"}
 )
 
 // bySpec: Prepped's spec keys (the -spec flag) to upstream's caps at the pinned tag (UPSTREAM_TAG). A spec not listed
 // has none: upstream caps no hit for it (healers, Protection Paladin, and the melee Hunter: hunter/dps caps ranged
-// hit only).
+// hit only; Rogue: its caps are commented out since v1.0.186, and the owner follows upstream, 2027-01-02).
 var bySpec = map[string]Hit{
 	"Druid FERAL_CAT":      {Pool: Melee, Breaks: Breaks{Caps: []float64{8}}, Source: "druid/feralcat"},
 	"Druid FERAL_BEAR":     {Pool: Melee, Breaks: Breaks{Caps: []float64{8}}, Source: "druid/feralbear"},
@@ -84,9 +80,6 @@ var bySpec = map[string]Hit{
 	"Mage FROST":          {Pool: Spell, School: proto.PseudoStat_PseudoStatSchoolHitPercentFrost, Breaks: Breaks{Caps: []float64{17}}, Source: "mage/dps"},
 	"Paladin RETRIBUTION": {Pool: Melee, Breaks: Breaks{Caps: []float64{8}}, Source: "paladin/retribution"},
 	"Priest SHADOW":       {Pool: Spell, School: proto.PseudoStat_PseudoStatSchoolHitPercentShadow, Breaks: Breaks{Caps: []float64{17}}, Source: "priest/dps"},
-	"Rogue ASSASSINATION": rogueDPS,
-	"Rogue COMBAT":        rogueDPS,
-	"Rogue SUBTLETY":      rogueDPS,
 	"Shaman ELEMENTAL":    {Pool: Spell, School: proto.PseudoStat_PseudoStatSchoolHitPercentNature, Breaks: Breaks{Caps: []float64{17}}, Source: "shaman/elemental"},
 	"Shaman ENHANCEMENT":  {Pool: Melee, Breaks: Breaks{Caps: []float64{8, 20, 27}, Past: []float64{2.24 * 10 / enhPreCap, 1.73 * 10 / enhPreCap}}, Source: "shaman/enhancement"},
 	"Warlock AFFLICTION":  warlock,
