@@ -231,6 +231,17 @@ logged "git/matching-refs/heads/weekly/2026-12-15-2" && ok "a taken branch name 
 weekly FX_MERGED="$merged" FX_VIEW="$(stored "$i_now" r1 0000)"
 grep -q "export (0000 -> $x_now)" "$tmp/out" && logged "pr create" && ok "export change: rerun" || fail "export change: $(cat "$tmp/out")"
 
+# The gate fell back to a tag older than the last merged rerun's (the pin lags the weeks' tags): rankings would go
+# backwards, so nothing starts and the run fails. The same for a record that names no tag. v1.0.100 > v1.0.44 as versions.
+weekly FX_MERGED="$merged" FX_VIEW="$(UP=v1.0.100 stored i2 r1)" SIM_UPSTREAM=v1.0.44
+if grep -q "older than v1.0.100" "$tmp/out" && grep -q "(exit 1)" "$tmp/out" && ! logged "pr create -R o/prepped" &&
+    ! logged "workflow run" && ! logged "repos/o/prepped/git/refs "; then ok "older tag than the last rerun's: no rerun, the run fails"
+else fail "older tag: $(cat "$tmp/out"; cat "$tmp/gh.log")"; fi
+weekly FX_MERGED="$merged" FX_VIEW="$(UP=unknown stored i2 r1)"
+grep -q "(exit 1)" "$tmp/out" && ! logged "pr create -R o/prepped" && ok "a record with no readable tag: no rerun" || fail "unreadable tag: $(cat "$tmp/out")"
+weekly FX_MERGED="$merged" FX_VIEW="$(UP=v1.0.44 stored i2 r1)" SIM_UPSTREAM=v1.0.44
+logged "pr create -R o/prepped" && ok "the same tag as the last rerun's: rerun" || fail "same tag: $(cat "$tmp/out")"
+
 # No record on the newest merged rerun: counts as changed.
 weekly FX_MERGED="$merged"
 grep -q "no sim-inputs record" "$tmp/out" && logged "pr create" && ok "no record: rerun" || fail "no record: $(cat "$tmp/out")"
