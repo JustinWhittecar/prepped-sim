@@ -823,6 +823,8 @@ prepped-sim always follows the latest wowsims/forever release, and Tuesdays are 
 - **The record** of a full rerun is a ```` ```sim-inputs ```` block on its Prepped PR: in the body of a `weekly/<date>`
   PR, or a comment rerun-follow adds to one that has none. The check compares with the record on
   the newest `weekly/*` PR merged into Prepped's main, so a rerun counts once it is merged. A merged rerun PR with no record (older than this) counts as changed.
+- **Never an older tag**: when the week's tag is older than the one in that record (the gate fell back to a pin that lags it,
+  as on 2026-12-30: v1.0.128 after v1.0.146), no rerun starts and the run fails.
 - **On a change**, with no rerun PR open in Prepped, it creates `weekly/<date>` from main with one commit, Prepped's item
   data regenerated at the week's tag (below), opens a
   draft PR into main and starts rerun-follow, which runs every spec on that branch and merges each sim PR into it. Once every spec is in with

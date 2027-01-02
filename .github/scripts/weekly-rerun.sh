@@ -10,7 +10,8 @@
 #   3. A rerun PR (weekly/*) already open in Prepped: rerun-follow is on it, or it waits for the owner.
 #      Nothing to start.
 #   4. Compare this pass's sim inputs (sim-inputs.sh: for prepped-sim's checkout and Prepped's main) with the record
-#      on the newest rerun PR merged into Prepped's main. Same: nothing to do. Different, or no record: create
+#      on the newest rerun PR merged into Prepped's main. An older upstream tag than the record's: stop, and fail the
+#      run. Same: nothing to do. Different, or no record: create
 #      weekly/<date> in Prepped from main with one commit, Prepped's item data regenerated from this week's tag
 #      (item-data.sh; empty if nothing moved), so the items and the sims share a tag; open a draft PR into main with
 #      the record in its body, and start rerun-follow, which reruns every spec on it and merges each sim PR into it.
@@ -193,6 +194,19 @@ else
     say "No rerun PR merged into $PREPPED_REPO main: counts as changed."
 fi
 say ""
+# Never back to an older tag than players' rankings came from: the gate falls back to the pin, which can lag the tag of
+# the last merged rerun. A record whose tag can't be read stops here too.
+if [ -n "$stored" ]; then
+    was=$(record_get upstream <<< "$stored")
+    if ! grep -qE '^v[0-9]+\.[0-9]+\.[0-9]+$' <<< "$was"; then
+        say "**The last rerun's record names no wowsims/forever tag ('$was'): can't tell if $SIM_UPSTREAM is older. No rerun started.**"
+        exit 1
+    fi
+    if [ "$(printf '%s\n%s\n' "$was" "$SIM_UPSTREAM" | sort -V | tail -n1)" != "$SIM_UPSTREAM" ]; then
+        say "**$SIM_UPSTREAM is older than $was, which the last merged rerun ran on: no rerun started.** Fix prepped-sim for a newer tag, then start this workflow by hand."
+        exit 1
+    fi
+fi
 changed=
 for k in $SIM_INPUT_KEYS; do
     now=$(record_get "$k" <<< "$current"); was=$(record_get "$k" <<< "$stored")
