@@ -1,11 +1,11 @@
 {
-  "engine": "wowsims/forever v1.0.128",
+  "engine": "wowsims/forever v1.0.186",
   "comment": "Spec map (spec §4): Prepped spec key -> upstream player (protojson: class, talents, the spec oneof and its options, race) and APL file (under the upstream checkout). Values are upstream's own presets at the pinned tag (ui/specs/*/presets.ts, spec.ts, builds/). confidence: confident = one upstream preset is the obvious match; unsure = a guess between presets, or upstream's default rotation is a Simple rotation built on the APL, not the APL itself. settings (optional): an upstream setup (full .siml or .build.json) whose player options, reaction and channel-clip timings, distance and facing the row takes; the row's own player fields win. apl: .siml (an .apl.siml or a full setup), .apl.json or .build.json. Only rows with a race (owner's choice per spec; milestone 2's are provisional, upstream's own) can run.",
   "specs": [
     {"prepped": "Druid FERAL_CAT", "confidence": "confident",
-     "source": "druid/feralcat: CatTalents, JVMES_APL (Adaptive Cat), DefaultOptions, OtherDefaults reactionTime 150 + reactionTimeMax 350 (v1.0.30, upstream 705ea7d8: each reaction drawn evenly between the two; also ui/sim/player/player.ts's default for every spec); race Tauren (owner 2026-12-04)",
+     "source": "druid/feralcat: CatTalents, JVMES_APL (Adaptive Cat), DefaultOptions, OtherDefaults reactionTime 150 + reactionTimeMax 350 (v1.0.30, upstream 705ea7d8: each reaction drawn evenly between the two; also ui/sim/player/player.ts's default for every spec); race Night Elf, OtherDefaults' since v1.0.186 (owner 2027-01-02: follow upstream; Tauren before)",
      "apl": "ui/specs/druid/feralcat/apls/adaptive.apl.siml",
-     "player": {"name": "Cat", "class": "ClassDruid", "race": "RaceTauren", "talentsString": "050021-53200032123012125001-055",
+     "player": {"name": "Cat", "class": "ClassDruid", "race": "RaceNightElf", "talentsString": "050021-53200032123012125001-055",
                 "reactionTimeMs": 150, "reactionTimeMaxMs": 350, "consumables": {}, "feralCatDruid": {"options": {"assumeBleedActive": true}}}},
     {"prepped": "Druid BALANCE", "confidence": "confident",
      "source": "druid/balance: defaults.siml (StandardTalents, StandardRotation); settings: defaults.siml; race: upstream preset's, provisional (milestone 2, 2026-12-07: owner to confirm)",
@@ -79,7 +79,7 @@
      "source": "shaman/enhancement: defaults.siml (the Default build since v1.0.34, which replaced builds/default.build.json; talents and rotation); settings: defaults.siml (Windfury Weapon imbue, reaction 100 ms); race: upstream preset's, provisional (milestone 2, 2026-12-07: owner to confirm)",
      "apl": "ui/specs/shaman/enhancement/defaults.siml",
      "settings": "ui/specs/shaman/enhancement/defaults.siml",
-     "player": {"class": "ClassShaman", "talentsString": "053303102-055030110051212151-01", "enhancementShaman": {}, "race": "RaceDwarf"}},
+     "player": {"class": "ClassShaman", "talentsString": "053303102-055030110051212151-01", "enhancementShaman": {}, "race": "RaceWindshaperSkyborne"}},
     {"prepped": "Warlock AFFLICTION", "confidence": "unsure",
      "source": "warlock/dps: builds/aff_wrack.build.json (Aff (Wrack)); SM/Ruin (sm_ruin.build.json) is the other affliction-heavy build; settings: the same build (demon, armor, shards); channel clip: OtherDefaults; reaction: player.ts's default; race: upstream preset's, provisional (milestone 2, 2026-12-07: owner to confirm)",
      "apl": "ui/specs/warlock/dps/builds/aff_wrack.build.json",

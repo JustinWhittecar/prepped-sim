@@ -60,7 +60,7 @@ func TestRestorationShamanIsUpstreamsDefault(t *testing.T) {
 	}
 
 	talents := find(t, spec, "default talents", `talents: Presets\.(\w+)\.data`)
-	if want := find(t, presets, "talents "+talents, `export const `+talents+` = [^\n]*talentsString: '([^']+)'`); p.TalentsString != want {
+	if want := find(t, presets, "talents "+talents, `export const `+talents+` = PresetUtils\.makePresetTalents\('[^']*', '([^']+)'\)`); p.TalentsString != want {
 		t.Errorf("talents %s, upstream's default is %s", p.TalentsString, want)
 	}
 

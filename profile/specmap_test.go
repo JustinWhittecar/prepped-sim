@@ -25,7 +25,7 @@ func upstreamDir() string {
 	return filepath.Join("..", "..", "src", "forever")
 }
 
-// The cat row must give the player the command hard-coded before the spec map: Tauren, upstream's Cat talents, the
+// The cat row must give the player the reference cat: Night Elf (upstream's preset since v1.0.186), upstream's Cat talents, the
 // adaptive APL, reactions drawn between 150 and 350 ms (upstream's OtherDefaults from v1.0.30), bleeds assumed.
 func TestCatSpecMapRowIsTheReferenceCat(t *testing.T) {
 	got, err := profile.SpecPlayer("Druid FERAL_CAT", upstream)
@@ -43,7 +43,7 @@ func TestCatSpecMapRowIsTheReferenceCat(t *testing.T) {
 		t.Fatal("the adaptive APL read with no priority list")
 	}
 	want := &proto.Player{
-		Name: "Cat", Class: proto.Class_ClassDruid, Race: proto.Race_RaceTauren,
+		Name: "Cat", Class: proto.Class_ClassDruid, Race: proto.Race_RaceNightElf,
 		TalentsString: "050021-53200032123012125001-055", Rotation: f.Rotation(), ReactionTimeMs: 150,
 		ReactionTimeMaxMs: 350,
 		Consumables:       &proto.ConsumesSpec{},
